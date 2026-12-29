@@ -1,4 +1,4 @@
-"""Synthetic tests for the offline, Debian-only gauge experiment."""
+"""Synthetic tests for the offline, Debian-only gauge and LVTS experiments."""
 
 from pathlib import Path
 import shutil
@@ -6,13 +6,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from crypt_menu import COMMON, menu, scripts  # noqa: E402
 from titan2_gauge import (  # noqa: E402
     BUS, GAUGE, PMIC, check_config, check_delta, check_disk, check_power,
-    enable_gauge, gauge_menu, sha,
+    PERFORMANCE, SENSORS, check_thermal, check_thermal_config,
+    enable_gauge, enable_thermal, gauge_menu, sha,
 )
 
 CONFIG = b"""CONFIG_POWER_SUPPLY=y
@@ -67,6 +69,73 @@ class GaugeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'config mismatch'):
             check_disk(files, CONFIG + b'\n')
 
+    def test_thermal_drivers_required(self):
+        config = b"""CONFIG_THERMAL=y
+CONFIG_THERMAL_OF=y
+CONFIG_MTK_LVTS_THERMAL=y
+CONFIG_NVMEM_MTK_DEVINFO=y
+"""
+        check_thermal_config(config)
+        for option in config.splitlines():
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                check_thermal_config(config.replace(option, option[:-1] + b'm'))
+
+    @unittest.skipUnless(all(shutil.which(cmd) for cmd in
+                             ('dtc', 'fdtget', 'fdtput')), 'needs dtc tools')
+    def test_thermal_fixture(self):
+        dts = b"""/dts-v1/;
+/ {
+    efuse {
+        compatible = "mediatek,mt6878-devinfo";
+        first: lvts-data1@1ac { reg = <0x1ac 0x30>; };
+        second: lvts-data2@140 { reg = <0x140 0x14>; };
+    };
+    soc@0 {
+        performance-controller@11bc00 {
+            compatible = "mediatek,mt6878-cpufreq-hw";
+            status = "disabled";
+        };
+        thermal-sensor@10315000 {
+            compatible = "mediatek,mt6878-lvts-ap";
+            reg = <0x10315000 0x1000>;
+            status = "disabled";
+            nvmem-cells = <&first &second>;
+            nvmem-cell-names = "lvts-calib-data-1", "lvts-calib-data-2";
+        };
+        thermal-sensor@10316000 {
+            compatible = "mediatek,mt6878-lvts-mcu";
+            reg = <0x10316000 0x1000>;
+            status = "disabled";
+            nvmem-cells = <&first &second>;
+            nvmem-cell-names = "lvts-calib-data-1", "lvts-calib-data-2";
+        };
+    };
+};
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'base.dtb'
+            out = Path(tmp) / 'thermal.dtb'
+            blob = subprocess.check_output(
+                ['dtc', '-q', '-I', 'dts', '-O', 'dtb', '-'], input=dts)
+            src.write_bytes(blob)
+            # Power checks use a separate board fixture below.
+            with patch('titan2_gauge.check_power') as power:
+                self.assertNotEqual(enable_thermal(src, out), blob)
+                self.assertEqual(power.call_args_list,
+                                 [call(src, 'okay'), call(out, 'okay')])
+            self.assertEqual(src.read_bytes(), blob)
+            check_thermal(out, 'okay')
+            for node, prop, fmt, value in (
+                    (PERFORMANCE, 'status', 's', 'okay'),
+                    ('/efuse/lvts-data1@1ac', 'reg', 'x', '140'),
+                    (list(SENSORS)[0], 'nvmem-cells', 'x', '2'),
+                    (list(SENSORS)[1], 'status', 's', 'okay')):
+                src.write_bytes(blob)
+                subprocess.run(['fdtput', '-t', fmt, src, node, prop, value],
+                               check=True)
+                with self.subTest(node=node), self.assertRaises(ValueError):
+                    check_thermal(src, 'disabled')
+
     @unittest.skipUnless(all(shutil.which(cmd) for cmd in
                              ('dtc', 'fdtget', 'fdtput')), 'needs dtc tools')
     def test_board_fixture(self):
@@ -85,6 +154,7 @@ class GaugeTests(unittest.TestCase):
                 compatible = "mediatek,mt6375";
                 reg = <0x34>;
                 status = "disabled";
+                tcpc { status = "disabled"; };
                 charger { compatible = "mediatek,mt6375-chg"; };
             };
         };
@@ -104,6 +174,7 @@ class GaugeTests(unittest.TestCase):
                 enable_gauge(src, out)
             for node, prop, fmt, value in (
                     (PMIC, 'status', 's', 'okay'),
+                    (PMIC + '/tcpc', 'status', 's', 'okay'),
                     (BUS, 'status', 's', 'disabled'),
                     (GAUGE, 'compatible', 's', 'other'),
                     (GAUGE, 'reg', 'x', '56')):

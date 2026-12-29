@@ -120,7 +120,11 @@ The [installed-system audit](docs/system-audit.md) covers the console,
 package checks, expected runtime files and driver gaps. Charging, thermal
 control, network updates and graphics remain unverified.
 
-1. Verify the isolated battery gauge, then thermal management and power.
+The [SH366100 trial](docs/power.md) produced live battery readings on
+encrypted Debian. The charger and CPU performance controller remain
+disabled in the Linux tree.
+
+1. Verify SoC temperatures, CPU frequency policies and input power separately.
    Preserve USB rescue and check unplugged cold boot.
 2. Test optional USB networking alongside the serial console and verify
    Debian updates. Bring up Wi-Fi and graphics separately.

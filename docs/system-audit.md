@@ -7,6 +7,9 @@ The installed console is usable. Charging, thermal management, network
 updates and an accelerated desktop still need work. No subsequent hardware
 change is implied by the offline results below.
 
+See the [subsequent gauge trial and power plan](power.md) for the current
+handset state. Earlier observations below apply to the pre-gauge boot.
+
 ## Base system
 
 | Check | Result on this boot |
@@ -111,7 +114,7 @@ a disk or network attached. The synthetic UFS regression used the normal
 menus and passed all nine cases. Both rescue boots recorded zero writes.
 Neither simulation exercised a real fuel gauge.
 
-A physical test needs separate approval, the matching rollback image and
+A further physical test needs separate approval, the matching rollback image and
 a working Fastboot route. Verify normal unlock and USB login, sample the
 four readings repeatedly and check driver errors. Report missing, stale
 or implausible data. Record current units and sign before drawing any

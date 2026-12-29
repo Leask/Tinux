@@ -16,13 +16,13 @@
 
 新版支援[手動開啟 USB 登入](usb-login.md)，每次開機預設關閉。保留原先配對映像和更新版兩套紀錄。檢查舊版時要用對應的程式版本。不要為了升級 USB 工具重跑安裝器。
 
-更新後已從 Mac 透過 [USB 終端](usb-login.md#handset-observations)登入實機，核對 LUKS2、兩個掛載點、交換檔與失敗服務數為零。優先釐清供電。實機裝置樹中的 MT6375 父節點與 SH366100 電量計都停用，無法確認是否正在充電。
+更新後已從 Mac 透過 [USB 終端](usb-login.md#handset-observations)登入實機，核對 LUKS2、兩個掛載點、交換檔與失敗服務數為零。優先釐清供電。當時裝置樹中的 MT6375 父節點與 SH366100 電量計都停用。後續電量計更新見下文。
 
 實機已載入 [Debian SELinux 預設策略](selinux.md)，目前為 permissive。新安裝仍須另外部署。正常開機後先檢查 PID 1 的安全上下文，接著核對 USB 登入與交換檔的稽核事件。強制執行先在可拋棄的虛擬機測試，保留獨立救援入口。請勿發布稽核原始記錄。
 
-目前實機的 `boot_a` 已完成第二次單獨更新，加入[專用 GPT 讀取工具](encryption.md#delay-before-the-disk-passphrase)並保留手動 USB 登入。請分開保留本版、前一版 USB 選單與原始配對映像。新版 `crypto.tar` 必須包含 ARM64 版 GNU dd。舊映像用對應版本檢查，已更新的選單不應重複套用。
+第二次單獨更新 `boot_a` 時，加入[專用 GPT 讀取工具](encryption.md#delay-before-the-disk-passphrase)並保留手動 USB 登入。請分開保留本版、前一版 USB 選單與原始配對映像。新版 `crypto.tar` 必須包含 ARM64 版 GNU dd。舊映像用對應版本檢查，已更新的選單不應重複套用。
 
-接手前先看[實機系統與驅動盤點](system-audit.md)。新登入已驗證 C.UTF-8，實機仍讀不到電量。另有一份未簽署的離線電量計候選映像，只有 Debian 入口使用修改後的裝置樹。尚未在實機啟動，保留現行選單以便還原。先做供電、散熱和選用的 USB 網路，再處理 Wi-Fi 與圖形。第一輪 GNOME 採用 Debian 13 穩定庫。
+接手前先看[實機系統與驅動盤點](system-audit.md)。新登入已驗證 C.UTF-8。目前實機使用[電量計版](power.md)，只有 Debian 入口選用新的裝置樹。SH366100 已可讀取，Linux 仍未接管充電。已核對兩份可回退的電量計版副本。SoC 測溫版只通過離線驗證。先做供電、散熱和選用的 USB 網路，再處理 Wi-Fi 與圖形。第一輪 GNOME 採用 Debian 13 穩定庫。
 
 ## 證據和限制
 

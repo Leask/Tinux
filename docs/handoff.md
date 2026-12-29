@@ -38,9 +38,8 @@ source revision. Never rerun the installer to refresh the USB helper.
 
 On the next disk boot the [USB terminal](usb-login.md#handset-observations)
 confirmed the encrypted root, both mounts, swap and zero failed units.
-Investigate power before longer sessions. Both the charger parent and
-the fuel gauge were disabled in the live device tree. No battery level
-or charging state was available.
+The charger parent and fuel gauge were both disabled at that point.
+The subsequent gauge-only update is recorded below.
 
 The installed system now has the [Debian SELinux policy](selinux.md)
 in permissive mode. A new install still needs a separate policy rollout.
@@ -48,19 +47,19 @@ Check the PID 1 context after a normal boot and review audit events for
 USB login and swap before testing enforcement in a disposable guest.
 Preserve an independent rescue path. Keep raw audit data private.
 
-The latest working `boot_a` is a second disk-only update. It uses a
+The second disk-only update uses a
 [dedicated GPT reader](encryption.md#delay-before-the-disk-passphrase)
-and retains manual USB login. Use its own backup for rollback. Preserve
+and retains manual USB login. Preserve
 the previous USB build and the original pair separately. A matching
 `crypto.tar` now includes the ARM64 coreutils reader. Inspect older
 archives with their original source revision. Do not apply the updater
 again to an already updated menu.
 
 Read the [installed system and driver audit](system-audit.md) before the
-next trial. New logins use C.UTF-8. The current handset has no battery
-readout. A separate, unsigned gauge candidate passed offline comparison.
-Only its Debian entry selects the modified tree. It has not been booted.
-Keep the working menu for rollback. Next priorities are power, thermal
+next trial. New logins use C.UTF-8. The current working menu is the
+[Debian-only gauge update](power.md). Two matching private copies were
+verified. Keep both and the earlier images. The isolated LVTS candidate
+was checked offline only. Next priorities are power, thermal
 management and optional USB networking, followed by Wi-Fi and graphics.
 Use Debian Stable packages for the first GNOME trial.
 

@@ -1,6 +1,7 @@
-"""Prepare a Debian-only Titan 2 fuel gauge experiment, entirely offline."""
+"""Prepare a Debian-only Titan 2 gauge or thermal experiment, entirely offline."""
 
 import argparse
+from functools import partial
 import os
 from pathlib import Path
 import subprocess
@@ -22,6 +23,49 @@ from usb_wire import sha  # noqa: E402
 BUS = '/soc@0/i2c@11d71000'
 GAUGE = BUS + '/fuel-gauge@55'
 PMIC = '/soc@0/i2c@11280000/pmic@34'
+PERFORMANCE = '/soc@0/performance-controller@11bc00'
+SENSORS = {
+    '/soc@0/thermal-sensor@10315000': 'ap',
+    '/soc@0/thermal-sensor@10316000': 'mcu',
+}
+
+
+def read_property(path: Path, node: str, prop: str, fmt: str = 's') -> str:
+    return subprocess.check_output(
+        ['fdtget', '-t', fmt, path, node, prop], text=True,
+    ).strip()
+
+
+def check_thermal_config(config: bytes) -> None:
+    needed = {b'CONFIG_THERMAL=y', b'CONFIG_THERMAL_OF=y',
+              b'CONFIG_NVMEM_MTK_DEVINFO=y', b'CONFIG_MTK_LVTS_THERMAL=y'}
+    require(needed.issubset(config.splitlines()), 'missing thermal support')
+
+
+def check_thermal(path: Path, status: str) -> None:
+    read = partial(read_property, path)
+
+    require(read(PERFORMANCE, 'status') == 'disabled'
+            and read(PERFORMANCE, 'compatible') == 'mediatek,mt6878-cpufreq-hw',
+            'unexpected performance controller')
+    require(read('/efuse', 'compatible') == 'mediatek,mt6878-devinfo',
+            'unexpected calibration source')
+    cells = []
+    for name, region in (('lvts-data1@1ac', '1ac 30'),
+                         ('lvts-data2@140', '140 14')):
+        node = '/efuse/' + name
+        require(read(node, 'reg', 'x') == region, 'wrong calibration region')
+        cells.append(read(node, 'phandle', 'x'))
+    require(len(set(cells)) == 2, 'duplicate calibration phandle')
+    for node, kind in SENSORS.items():
+        require(read(node, 'compatible') == 'mediatek,mt6878-lvts-' + kind
+                and read(node, 'reg', 'x') == node.split('@')[-1] + ' 1000'
+                and read(node, 'status') == status,
+                'unexpected LVTS controller')
+        require(read(node, 'nvmem-cells', 'x').split() == cells
+                and read(node, 'nvmem-cell-names')
+                == 'lvts-calib-data-1 lvts-calib-data-2',
+                'incorrect LVTS calibration references')
 
 
 def check_config(data: bytes) -> None:
@@ -37,10 +81,7 @@ def check_config(data: bytes) -> None:
 
 
 def check_power(path: Path, status: str) -> None:
-    def read(node: str, prop: str, fmt: str = 's') -> str:
-        return subprocess.check_output(
-            ['fdtget', '-t', fmt, path, node, prop], text=True,
-        ).strip()
+    read = partial(read_property, path)
 
     props = subprocess.check_output(['fdtget', '-p', path, BUS]).splitlines()
     require(b'status' not in props or read(BUS, 'status') == 'okay',
@@ -51,22 +92,38 @@ def check_power(path: Path, status: str) -> None:
     require(read(PMIC, 'compatible') == 'mediatek,mt6375'
             and read(PMIC, 'reg', 'x') == '34'
             and read(PMIC, 'status') == 'disabled'
+            and read(PMIC + '/tcpc', 'status') == 'disabled'
             and read(PMIC + '/charger', 'compatible') == 'mediatek,mt6375-chg',
             'unexpected charger configuration')
 
 
-def check_delta(before: bytes, after: bytes) -> None:
+def check_delta(before: bytes, after: bytes, *, count: int = 1) -> None:
     changes = [(a.strip(), b.strip()) for a, b in zip(
         before.splitlines(), after.splitlines(), strict=True) if a != b]
-    require(changes == [(b'status = "disabled";', b'status = "okay";')],
-            'expected just one status change')
+    require(changes == [(b'status = "disabled";', b'status = "okay";')] * count,
+            f'expected {count} status change(s)')
+
+
+def tree(path: Path) -> bytes:
+    return subprocess.check_output(
+        ['dtc', '-q', '-I', 'dtb', '-O', 'dts', path])
+
+
+def enable_thermal(source: Path, dest: Path) -> bytes:
+    check_thermal(source, 'disabled')
+    check_power(source, 'okay')
+    with dest.open('xb') as stream:
+        stream.write(source.read_bytes())
+    for node in SENSORS:
+        subprocess.run(['fdtput', '-t', 's', dest, node, 'status', 'okay'],
+                       check=True)
+    check_thermal(dest, 'okay')
+    check_power(dest, 'okay')
+    check_delta(tree(source), tree(dest), count=2)
+    return dest.read_bytes()
 
 
 def enable_gauge(source: Path, dest: Path) -> bytes:
-    def tree(path: Path) -> bytes:
-        return subprocess.check_output(
-            ['dtc', '-q', '-I', 'dtb', '-O', 'dts', path])
-
     check_power(source, 'disabled')
     with dest.open('xb') as stream:
         stream.write(source.read_bytes())
@@ -118,16 +175,29 @@ def build(args: argparse.Namespace) -> None:
     files = (menu(False, False), args.disk_kernel.read_bytes(),
              args.kernel.read_bytes(), args.dtb.read_bytes(), initrd.read_bytes())
     expected = dict(zip(LINUX_NAMES, files, strict=True))
+    config = args.disk_config.read_bytes()
+    if args.thermal:
+        # Start only from a pinned, gauge-only menu. Check the Debian tree
+        # against the original rescue tree before accepting it as a base.
+        old_gauge = folder / 'gauge.dtb'
+        check_thermal_config(config)
+        check_power(args.dtb, 'disabled')
+        check_power(old_gauge, 'okay')
+        check_delta(tree(args.dtb), tree(old_gauge))
+        expected['extlinux.conf'] = gauge_menu()
+        expected[GAUGE_NAMES[-1]] = old_gauge.read_bytes()
     loader = args.loader.read_bytes()
     _, version = v4(args.stock.read_bytes())
     audit(original, loader, expected, version, 0x40000000)
     base = (args.pair / 'rescue/receiver.img').read_bytes()
-    check_disk(extension(base, expected['linux/initramfs']),
-               args.disk_config.read_bytes())
+    check_disk(extension(base, expected['linux/initramfs']), config)
     verify_board(args.dtb, 'okay')
     out.mkdir(mode=0o700)
     gauge = out / 'gauge.dtb'
-    expected[GAUGE_NAMES[-1]] = enable_gauge(args.dtb, gauge)
+    if args.thermal:
+        expected[GAUGE_NAMES[-1]] = enable_thermal(old_gauge, gauge)
+    else:
+        expected[GAUGE_NAMES[-1]] = enable_gauge(args.dtb, gauge)
     verify_board(gauge, 'okay')
     expected['extlinux.conf'] = gauge_menu()
     pack(args, out, initrd, expected['extlinux.conf'], False, gauge=gauge)
@@ -141,6 +211,8 @@ if __name__ == '__main__':
     os.umask(0o077)
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('out', type=Path)
+    cli.add_argument('--thermal', action='store_true',
+                     help='enable both LVTS blocks on a gauge-only menu')
     for key in ('source-disk', 'pair', 'loader', 'packer', 'dtb', 'stock',
                 'kernel', 'disk-kernel', 'disk-config'):
         cli.add_argument('--' + key, type=Path, required=True)
