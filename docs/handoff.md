@@ -42,6 +42,12 @@ Investigate power before longer sessions. Both the charger parent and
 the fuel gauge were disabled in the live device tree. No battery level
 or charging state was available.
 
+The installed system now has the [Debian SELinux policy](selinux.md)
+in permissive mode. A new install still needs a separate policy rollout.
+Check the PID 1 context after a normal boot and review audit events for
+USB login and swap before testing enforcement in a disposable guest.
+Preserve an independent rescue path. Keep raw audit data private.
+
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |

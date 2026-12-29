@@ -39,6 +39,7 @@
 !/docs/ram.md
 !/docs/recovery.md
 !/docs/rescue.md
+!/docs/selinux.md
 !/docs/storage.md
 !/docs/ufs-trial.md
 !/docs/ufs.md
@@ -90,6 +91,7 @@
 !/tools/check.sh
 !/tools/check_crypt_pair.py
 !/tools/check_index.py
+!/tools/check_selinux.sh
 !/tools/crypt_device.sh
 !/tools/crypt_format.sh
 !/tools/crypt_init.sh

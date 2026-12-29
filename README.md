@@ -57,6 +57,13 @@ locally before changing hosts. [Setup and safety](docs/usb-login.md)
 cover the plaintext connection and the offline update for an existing
 encrypted installation.
 
+## SELinux on the installed phone
+
+The [permissive rollout](docs/selinux.md) added the Debian default
+policy and auditd to the running encrypted system. After reboot the
+operator no longer saw the policy warning between unlock and login.
+The base installer is unchanged. Enforcement remains untested.
+
 ## Start without a phone
 
 From a Git checkout with Python 3.11+, Git, Bash and a POSIX shell, run
