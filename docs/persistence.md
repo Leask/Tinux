@@ -9,37 +9,51 @@ again after restoration. No persistent installation has been performed.
 
 ## Filesystem layout
 
-| Btrfs top level | Normal mount | Purpose |
-| --- | --- | --- |
-| `@` | `/` | Debian, including `/etc`, `/usr`, `/var` and the package database. |
-| `@home` | `/home` | Personal files survive a system rollback. |
-| `snapshots/` | Outside the running root | Ordinary directory holding read-only snapshots of `@`. |
+Mount `subvol=@` at `/` on the existing `userdata` partition. Keep
+`/home` as an ordinary directory alongside `/etc`, `/usr` and `/var`.
+Debian and personal files share all available space. A future rollback
+of `@` will also roll back local files and sync client state. Snapshot
+management is deferred.
 
-The two subvolumes share free space. They need no fixed sizes. Leave the
-other directories inside the system subvolume. A plain home directory
-inside `@` would roll back with the system. See the
-[Btrfs subvolume and snapshot documentation](https://btrfs.readthedocs.io/en/latest/btrfs-subvolume.html).
+Use normal APT updates from Debian Stable, updates and security.
+Only mount Tinux filesystems from internal storage. Disable GPT
+auto-discovery and desktop automount for the other internal partitions.
+Verify that those partitions remain unmounted and read-only while
+`userdata` is writable. Keep the stock bootloader and Fastboot entry.
 
-Use normal APT updates from Debian Stable, updates and security. Before a
-risky upgrade, finish any package transactions, quiesce stateful services
-and take a read-only snapshot of `@`. Keep enough free space for changed
-blocks and prune old snapshots after verifying a successful restart.
-Rollback includes application state in `/var`. Review compatibility with
-newer user settings and separately back up important files.
+## Swap experiment
+
+Compare two configurations in the installed system. Start with a 4 GiB
+zram device at priority 100 using Debian's
+[systemd-zram-generator](https://manpages.debian.org/trixie/systemd-zram-generator/zram-generator.conf.5.en.html).
+Then add a 4 GiB disk swapfile at priority 10 for memory pressure
+beyond zram. These are trial sizes. Zram consumes RAM as pages are
+stored. The disk file reserves its full size on UFS.
+
+Only the disk experiment adds a sibling `@swap` mounted at `/swap`.
+This shares the same filesystem without a quota or GPT change.
+[Btrfs](https://btrfs.readthedocs.io/en/latest/Swapfile.html) cannot
+snapshot a subvolume containing an active swapfile. A filename exclusion
+cannot change that rule. Keep the file outside `@`.
+
+Verify the mount before creating `/swap/swapfile`. Use
+[`btrfs filesystem mkswapfile`](https://manpages.debian.org/trixie/btrfs-progs/btrfs-filesystem.8.en.html)
+on the 4 KiB page target to preallocate a private, uncompressed NOCOW
+file with mode 0600. Run `btrfs inspect-internal map-swapfile` before
+activation. If the mount or file is missing, continue with zram alone.
+Disable disk swap before a full scrub or balance because active swap
+can cause Btrfs to skip block groups.
+Resolve data protection before writing memory contents to phone storage.
 
 ## Two boot paths
 
-- **Normal boot** should mount `subvol=@` by name and then mount
-  `@home`. No Mac or streamed root should be needed.
-- **Rescue** should start independently of `userdata` and receive a
-  maintenance system from the Mac over USB. Default to inspection.
-  Require an explicit repair action before enabling writes. For rollback,
-  keep the failed root, create a writable clone of the chosen snapshot,
-  place it at `@` and verify the mounts before restarting. Leave
-  `@home` untouched. Test interruption during the replacement.
+- **Normal boot** should mount `@` locally. No Mac or streamed root
+  should be needed.
+- **Rescue** should receive a maintenance system from the Mac over USB
+  independently of `userdata`. Keep swap off and start with read-only
+  inspection. Require an explicit repair action before enabling writes.
 
-A root snapshot cannot restore a separately flashed kernel, DTB or
-initramfs. Keep matching boot artifacts and the known-good rescue bundle
+Keep matching boot artifacts and the known-good rescue bundle
 on the Mac. Keep boot updates separate from routine APT transactions.
 If the boot image itself breaks, the fallback depends on physical
 Fastboot entry and restoring a verified boot image. This firmware
@@ -57,12 +71,17 @@ Build Btrfs into the next normal and rescue kernels with
 [btrfs-progs](https://packages.debian.org/trixie/btrfs-progs) in the
 installed system and RAM rescue environment.
 
-Use a new synthetic disk in QEMU first. Boot without streaming the root,
-make a snapshot, change a package and a home file, then simulate an
-unbootable root. Verify that rescue starts without mounting the installed
-root, that rollback restores the package and its database, and that the
-newer home file survives. Also test an absent disk, full filesystem and
-interrupted rollback. Fail safely without automatic formatting or repair.
+Use a separate persistent kernel target with built-in swap, zram and
+its compressor. Keep the existing RAM and UFS probe targets swap-free.
+On a synthetic QEMU disk, verify a local boot, a package change and a
+home file across reboot. Check `swapon --show` for the expected devices
+and priorities. Under bounded memory pressure compare zram usage, disk
+writes, memory stalls and OOM events. Repeat with the swapfile absent.
+Use real desktop workloads before settling on a phone configuration.
+
+Verify that USB rescue starts without mounting the installed root or
+activating disk swap, even with an absent, full or unbootable disk.
+Never format or repair storage automatically.
 
 ## Handset boundary
 
@@ -75,5 +94,4 @@ Android or recovery could overwrite Linux if booted afterward. Restoring
 
 Before any real format, demonstrate the independent rescue path, decide
 how to protect data at rest and obtain explicit approval for the wipe.
-Keep external backups. Local snapshots share the same storage and cannot
-recover a lost filesystem or a failed device.
+Keep external backups of the boot images and important files.
