@@ -1,6 +1,7 @@
 """Offline regressions for the encrypted Wi-Fi and SSH enrollment path."""
 
 import gzip
+import hashlib
 from pathlib import Path
 import sys
 import unittest
@@ -17,14 +18,40 @@ class Wireless(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'pinned'):
             prepare(b'wrong source')
 
-    def test_guard_precedes_wakeup(self):
-        import hashlib
-        fixture = (b'\tplatform_set_drvdata(pdev, soc);\n'
-                   b'\tdevice_init_wakeup(pdev_dev, true);\n'
-                   b'\tmt7921_soc_load_nvram(soc);\n\n')
+    probe = (
+        b'\tops = devm_kmemdup(pdev_dev, &mt7921_ops, sizeof(*ops), GFP_KERNEL);\n'
+        b'\tif (!ops)\n\t\treturn -ENOMEM;\n'
+        b'\tfeatures = fw_features;\n'
+        b'\tmdev = mt76_alloc_device(pdev_dev, sizeof(*soc), ops, &drv_ops);\n'
+        b'\tplatform_set_drvdata(pdev, soc);\n'
+        b'\tdevice_init_wakeup(pdev_dev, true);\n'
+        b'\tmt7921_soc_load_nvram(soc);\n\n'
+    )
+
+    @staticmethod
+    def transform(fixture):
         with patch('titan2_wifi_probe.SOURCE',
                    hashlib.sha256(fixture).hexdigest()):
-            new = prepare(fixture)
+            return prepare(fixture)
+
+    def test_soc_disables_only_ipv6_offload(self):
+        new = self.transform(self.probe)
+        callback = b'ops->ipv6_addr_change = NULL;'
+        self.assertEqual(new.count(callback), 1)
+        self.assertEqual(new.count(b'= NULL;'), 1)
+        self.assertLess(new.index(b'return -ENOMEM;'), new.index(callback))
+        self.assertLess(new.index(callback), new.index(b'features ='))
+        self.assertIn(b'#if IS_ENABLED(CONFIG_IPV6)', new)
+        self.assertNotIn(b'mt7921_ops.', new)
+
+    def test_reject_ambiguous_soc_copy(self):
+        for bad in (self.probe.replace(b'&mt7921_ops,', b'&other_ops,'),
+                    self.probe + b'\tfeatures = fw_features;\n'):
+            with self.assertRaisesRegex(ValueError, 'operations layout'):
+                self.transform(bad)
+
+    def test_guard_precedes_wakeup(self):
+        new = self.transform(self.probe)
         self.assertEqual(new.count(b'mt7921_soc_load_nvram(soc);'), 1)
         self.assertLess(new.index(b'load_nvram'), new.index(b'fem_tags_len'))
         self.assertLess(new.index(b'goto err_free_dev'),
@@ -71,10 +98,7 @@ class Wireless(unittest.TestCase):
         self.assertIn("for suffix in '' .p7s", script)
 
     def test_malformed_probe_call_is_rejected(self):
-        import hashlib
         source = (b'\tplatform_set_drvdata(pdev, soc);\n'
                   b'\tmt7921_soc_load_nvram(soc);\n')
-        with patch('titan2_wifi_probe.SOURCE',
-                   hashlib.sha256(source).hexdigest()):
-            with self.assertRaisesRegex(ValueError, 'layout'):
-                prepare(source)
+        with self.assertRaisesRegex(ValueError, 'layout'):
+            self.transform(source)

@@ -1,4 +1,4 @@
-"""Defer the built-in Titan 2 Wi-Fi probe until private RF data is present."""
+"""Adapt the pinned built-in Titan 2 Wi-Fi driver for encrypted Debian."""
 
 import hashlib
 import sys
@@ -26,7 +26,24 @@ def prepare(source: bytes) -> bytes:
         b'\t\tgoto err_free_dev;\n'
         b'\t}\n'
     )
-    return source.replace(call + b'\n', b'').replace(before, guard + before)
+    source = source.replace(call + b'\n', b'').replace(before, guard + before)
+    # Only the SoC driver copies mt7921_ops. Keep IPv6 in mac80211 and
+    # avoid the unsupported unified ND command on this firmware.
+    marker = b'\tfeatures = fw_features;'
+    copy = b'\tops = devm_kmemdup(pdev_dev, &mt7921_ops,'
+    alloc = b'\tmdev = mt76_alloc_device('
+    if any(source.count(part) != 1 for part in (copy, marker, alloc)):
+        raise ValueError('unexpected SoC operations layout')
+    if not (source.index(copy) < source.index(marker)
+            < source.index(alloc)):
+        raise ValueError('unexpected SoC operations order')
+    skip_nd = (
+        b'#if IS_ENABLED(CONFIG_IPV6)\n'
+        b'\t/* SoC firmware lacks the unified ND offload command. */\n'
+        b'\tops->ipv6_addr_change = NULL;\n'
+        b'#endif\n'
+    )
+    return source.replace(marker, skip_nd + marker)
 
 
 if __name__ == '__main__':

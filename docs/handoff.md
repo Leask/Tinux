@@ -57,20 +57,22 @@ again to an already updated menu.
 
 Read the [installed system and driver audit](system-audit.md) before the
 next trial. New logins use C.UTF-8. The last working menu has the
-[SH366100 gauge, LVTS and CPU scaling](power.md#cpu-scaling-trial) on
-the Debian path only. Keep both verified private copies of this build
-and the previous thermal build. The latter is the rollback target for a
-scaling regression. Two [direct restarts into stock Fastboot](usb-login.md#restart-directly-into-stock-fastboot)
-worked. The physical entry remains essential for recovery. A new image
-still needs its own write approval.
+[SH366100 gauge, LVTS and CPU scaling](power.md#cpu-scaling-trial) and
+[Wi-Fi](network.md) on the Debian path only. Preserve both private
+copies of the revised Wi-Fi build. Use that build as the rollback target
+for the power trial. The previous Wi-Fi revision reset the radio once
+during startup. The scaling build is the fallback without Wi-Fi.
 
-Prove [automatic Wi-Fi and key-only SSH](network.md) after disk unlock
-and again after disconnecting USB. Keep calibration, network credentials
-and the enrolled key private. The CPU scaling menu is the fallback for a
-Wi-Fi regression. Input power and charging remain unverified. Review
-charger control and Type-C together once remote access works without
-USB. Check unplugged cold boot and thermal behavior before graphics.
-Use Debian Stable packages for the first GNOME trial.
+Local disk unlock starts Wi-Fi and key-only SSH automatically on the
+enrolled system. Confirm the pinned SSH host key. Check that the MT7921
+timeout has not returned. Keep all enrollment data private. The USB
+login helper remains manual. [Direct Fastboot restarts](usb-login.md#restart-directly-into-stock-fastboot)
+worked with USB attached. Keep physical recovery available and obtain
+specific write approval before changing the active menu.
+
+Review input power, charging and Type-C together. Unplugged cold boot,
+sleep, USB host operation and end-to-end IPv6 are still open. Use
+Debian Stable packages for the first GNOME trial.
 
 ## Evidence and limits
 

@@ -22,9 +22,11 @@
 
 第二次單獨更新 `boot_a` 時，加入[專用 GPT 讀取工具](encryption.md#delay-before-the-disk-passphrase)並保留手動 USB 登入。請分開保留本版、前一版 USB 選單與原始配對映像。新版 `crypto.tar` 必須包含 ARM64 版 GNU dd。舊映像用對應版本檢查，已更新的選單不應重複套用。
 
-接手前先看[實機系統與驅動盤點](system-audit.md)。新登入已驗證 C.UTF-8。目前已實測的選單只在 Debian 入口啟用[電量計、LVTS 與 CPU 調頻](power.md#cpu-scaling-trial)。請保留調頻版和前一版測溫版各兩份已核驗的私有副本。若調頻出問題，回退目標是測溫版。兩次[直接重啟至原廠 Fastboot](usb-login.md#restart-directly-into-stock-fastboot)都成功，仍須保留實體按鍵救援路徑。寫入新映像須另外取得授權。
+接手前先看[實機系統與驅動盤點](system-audit.md)。新登入已驗證 C.UTF-8。目前實測的 Debian 入口具備[電量計、LVTS 與 CPU 調頻](power.md#cpu-scaling-trial)和 [Wi-Fi](network.md)。請保留兩份已核驗的無線修正版作為下一輪供電測試的回退目標。前一版啟動時會重設無線晶片一次。若要回到無 Wi-Fi 的版本，可用調頻版。
 
-先驗證磁碟解鎖後的 [Wi-Fi 自動連線與單一金鑰 SSH](network.md)，拔除 USB 後再試。校準檔、網路設定與金鑰不可公開。無線版若出問題就回退到調頻版。輸入供電和充電仍待驗證，待無線維護可用後一起評估充電控制與 Type-C 角色，另測拔線冷啟動和日常操作時的溫度。第一輪 GNOME 採用 Debian 13 穩定庫。
+這台完成設定的手機在磁碟解鎖後會自動連線並啟動單一金鑰 SSH。登入前核對主機金鑰，登入後檢查 MT7921 逾時有沒有再出現。校準檔、網路設定與金鑰不可公開。USB 終端維持手動啟用。接線時可[直接重啟至原廠 Fastboot](usb-login.md#restart-directly-into-stock-fastboot)，仍須保留實體按鍵救援路徑。寫入新映像須另外取得授權。
+
+下一步一併評估充電、PD 和 USB 角色切換。拔線冷啟動、休眠、USB 主機和 IPv6 端對端連線仍待驗證。第一輪 GNOME 採用 Debian 13 穩定庫。
 
 ## 證據和限制
 

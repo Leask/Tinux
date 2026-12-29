@@ -121,16 +121,20 @@ package checks, expected runtime files and driver gaps. On encrypted
 Debian, the [power trials](docs/power.md#cpu-scaling-trial) verified the
 battery gauge, 23 SoC temperature zones and two CPU frequency policies
 using `schedutil`. All twelve CPU zones have passive cooling links.
-Linux charger control remains disabled. Two
+Linux charger control remains disabled. The phone supports
 [direct restarts into stock Fastboot](docs/usb-login.md#restart-directly-into-stock-fastboot)
-worked with the USB cable connected.
+with the cable connected.
 
-1. Verify [Wi-Fi and single-key SSH](docs/network.md) independently of
-   the USB cable. Check DNS, time and signed Debian updates.
-2. Review charger control, USB power delivery and role switching together.
+[Wi-Fi and single-key SSH](docs/network.md) started automatically after
+disk unlock with USB login off. DNS, clock synchronization and signed
+APT refresh passed. The first Wi-Fi build had a firmware timeout.
+The [revised build](docs/network.md#physical-result-with-the-change)
+completed one warm boot without it.
+
+1. Review charger control, USB power delivery and role switching together.
    Preserve USB rescue. Check unplugged cold boot and temperatures in
    ordinary use before load testing or work on graphics.
-3. Try GNOME from Debian 13 Stable on the square panel once those paths
+2. Try GNOME from Debian 13 Stable on the square panel once those paths
    are reliable. Keep console login available.
 
 Tinux follows Debian Stable, including security updates. We aim to keep

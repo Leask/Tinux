@@ -115,3 +115,62 @@ automatic Wi-Fi activation separately in NetworkManager if desired.
 A kernel rollback uses the preceding signed scaling image on the same
 device. The unit skips binding when the driver is absent. Reverting the
 boot image does not remove persistent SSH configuration or credentials.
+
+## First physical Wi-Fi boot
+
+A USB-attached Titan 2 booted the new encrypted Debian entry with the
+original rescue payload. After disk unlock, the driver loaded the private
+RF records and NetworkManager connected automatically. The client
+verified the SSH host key over USB. A new SSH session reached the
+ordinary account through the Wi-Fi address, with the return route to
+the client on the wireless interface. The service configuration
+accepted only the enrolled public key. The SSH socket unit was disabled.
+The module lock was still set and systemd reported no failed units.
+
+DNS and the signed APT index refresh for trixie, trixie-updates and
+trixie-security succeeded. The minimal installation lacked a network
+clock service. Installing Debian's `systemd-timesyncd` added one package
+and `timedatectl` subsequently reported synchronization.
+
+The first activation was unstable. The kernel recorded an association
+at 25.6 s and `Message 00020006 (seq 14) timeout` at 31.2 s. It then
+repeated calibration and firmware initialization. The supplicant
+reported disconnection at 33.8 s and reconnected at 34.6 s. These are
+times since kernel start, including the operator's disk unlock.
+
+### SoC offload change
+
+The [command encoding](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.h)
+identifies unified offload. Several operations share the ID.
+On the pinned revision, the [driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wireless/mediatek/mt76/mt7921/main.c)
+already skips unified ARP and GTK updates on this SoC. The
+[IPv6 neighbor solicitation worker](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wireless/mediatek/mt76/mt7921/mac.c)
+still sends that command and waits for an acknowledgment. A
+[timeout requests a reset](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wireless/mediatek/mt76/mt7921/mcu.c).
+
+The [build helper](../tools/titan2_wifi_probe.py) now omits the optional
+IPv6 address change callback on the SoC's private operations table.
+[mac80211 checks for that callback](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/net/mac80211/driver-ops.h).
+Linux keeps IPv6 enabled. Other devices keep their original callbacks.
+Retest on a new kernel before retaining this change. Compare associations,
+timeouts, IPv6 address state and new SSH connections. Check sleep and
+wake separately before relying on reachability during suspend.
+
+### Physical result with the change
+
+The signed menu used the same DT, configuration, initrd and rescue
+payload. The live kernel build ID matched the revised image only.
+In one warm boot, calibration ran once. The supplicant connected 5.2 s
+after RF data became available. NetworkManager completed activation
+within another half second. There was no MT7921 timeout, recalibration or
+disconnect in the first 204 seconds of kernel uptime. Manual LUKS unlock
+accounts for much of the time before the radio could start.
+
+With the cable still connected, the USB login gadget stayed off. Fresh
+SSH sessions over Wi-Fi passed host verification and reached the
+enrolled account. DNS, clock synchronization and signed APT index
+refresh worked. CPU scaling, thermal readings, encrypted root, swap
+and the module lock remained available. Systemd had no failed units.
+The phone retained an IPv6 link-local address. The client interface had
+no IPv6 link-local address, so end-to-end IPv6 remains unverified.
+Cable removal, suspend and a full restore drill were outside this trial.
