@@ -47,6 +47,16 @@ through the experimental menu and an unplugged Linux cold boot remain
 unverified. A separate [QEMU replay](docs/bringup.md) of the stock Android
 path reached first-stage init and then panicked in a vendor module.
 
+## USB terminal
+
+The Mac reached a normal Debian shell on `ttyGS0` after a boot-only
+update. With the updated disk menu, unlock Debian on the phone and run
+`sudo /run/usb` to allow normal serial login from a trusted computer.
+It starts off on every boot. Always log out and run `sudo /run/usb off`
+locally before changing hosts. [Setup and safety](docs/usb-login.md)
+cover the plaintext connection and the offline update for an existing
+encrypted installation.
+
 ## Start without a phone
 
 From a Git checkout with Python 3.11+, Git, Bash and a POSIX shell, run

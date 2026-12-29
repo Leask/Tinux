@@ -31,6 +31,17 @@ locally, confirmed `Tinux` and UID 1000, then obtained UID 0 with
 `sudo id`. Check [handset observations](encryption.md#completed-handset-installer)
 before relying on the RAM console keyboard mapping.
 
+A [manual USB login](usb-login.md) is available with the updated disk
+menu. It is off at each boot. Preserve the original paired installation
+and the updated disk menu separately. Check the former with its original
+source revision. Never rerun the installer to refresh the USB helper.
+
+On the next disk boot the [USB terminal](usb-login.md#handset-observations)
+confirmed the encrypted root, both mounts, swap and zero failed units.
+Investigate power before longer sessions. Both the charger parent and
+the fuel gauge were disabled in the live device tree. No battery level
+or charging state was available.
+
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |

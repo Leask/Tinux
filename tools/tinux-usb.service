@@ -1,0 +1,17 @@
+[Unit]
+Description=Tinux USB serial login
+ConditionKernelCommandLine=tinux.stage=disk
+ConditionPathExists=/etc/tinux-root
+ConditionPathExists=/sys/class/udc/11201000.usb0
+Requires=sys-kernel-config.mount
+After=sys-kernel-config.mount systemd-user-sessions.service
+Before=serial-getty@ttyGS0.service
+PropagatesStopTo=serial-getty@ttyGS0.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=tinux-usb
+RuntimeDirectoryMode=0700
+ExecStart=/run/usb bind
+ExecStopPost=/run/usb unbind

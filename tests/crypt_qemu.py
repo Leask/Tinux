@@ -272,6 +272,7 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
                 b'TINUX_DISK_HANDOFF' in report, 'interactive login')
     elif phase in ('first', 'second'):
         require(b'TINUX_HOSTS_OK' in report and
+                b'TINUX_USB_DEFAULT_OFF' in report and
                 b'unable to resolve host' not in report and
                 b'TINUX_SUDO_OK' in report and
                 b'TINUX_DISK_OK ' + phase.encode() in report, 'disk boot')

@@ -18,7 +18,8 @@ from ufs_inventory import Inputs, baseline, require  # noqa: E402
 from ufs_receiver import build, options  # noqa: E402
 from usb_wire import sha, validate_hash  # noqa: E402
 
-COMMON = {'tinux-crypt': 'crypt_init.sh', 'tinux-device': 'crypt_device.sh'}
+COMMON = {'tinux-crypt': 'crypt_init.sh', 'tinux-device': 'crypt_device.sh',
+          'tinux-usb-login': 'usb_login.sh', 'tinux-usb.service': 'tinux-usb.service'}
 INSTALL = {'tinux-stage': 'crypt_install.sh',
            'tinux-input': 'crypt_input.sh',
            'tinux-format': 'crypt_format.sh',
@@ -110,7 +111,8 @@ def device_files(args: argparse.Namespace, virtual: bool) -> dict[str, bytes]:
         check_file(getattr(args, key), getattr(args, key + '_sha256'))
     config = set(args.disk_config.read_text().splitlines())
     for opt in ('ARM64_4K_PAGES', 'BTRFS_FS', 'SWAP', 'MD', 'BLK_DEV_DM',
-                'DM_CRYPT', 'CRYPTO_XTS', 'SCSI_UFS_MEDIATEK', 'USB_MTU3'):
+                'DM_CRYPT', 'CRYPTO_XTS', 'SCSI_UFS_MEDIATEK', 'USB_MTU3',
+                'CONFIGFS_FS', 'USB_CONFIGFS_ACM'):
         require(f'CONFIG_{opt}=y' in config, 'missing disk kernel capability')
     for opt in ('BLK_DEV_MD', 'HIBERNATION', 'BLK_DEV_BSG', 'SCSI_UFS_BSG',
                 'CHR_DEV_SG', 'MMC', 'MTD', 'USB_DUMMY_HCD', 'USB_ACM'):

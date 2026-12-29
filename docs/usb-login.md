@@ -1,0 +1,112 @@
+# Manual USB login after disk unlock
+
+The Titan 2 port stays in peripheral mode. Use a trusted computer as
+the USB host. A USB keyboard or hub cannot switch this build to host
+mode. USB login is off at boot, including the first boot after install.
+The phone's keyboard is still needed for disk unlock and local login.
+
+## Use the terminal
+
+1. Boot Debian, unlock locally, log in and connect a trusted USB data
+   cable. Check which serial ports exist on the host before starting.
+2. On the phone run `sudo /run/usb`. Hold Alt or Sym and press F for
+   each slash. Enter the sudo password on the phone. Only this boot is
+   affected. The script refuses an existing gadget or an occupied port.
+3. Expect one new USB CDC ACM device named **Tinux Login**. On macOS
+   compare the new `/dev/cu.usbmodem*` entry with the device on the
+   connected port. On Linux look for a new `/dev/ttyACM*`. Stop if
+   identification is ambiguous. The shared [test VID and PID](https://pid.codes/1209/0001/)
+   are for private development only and cannot authenticate a device.
+4. Open just that device at 115200 8N1, raw mode, local echo and flow
+   control off. For example, with the verified pathname in `PORT`,
+   run `screen "$PORT" 115200`. Press Return for a fresh login prompt.
+   Log in as a normal user. Check `tty` for `/dev/ttyGS0` and `id -u`
+   for your UID. Root stays locked. No SSH daemon or network interface
+   is started.
+5. Type `exit` in the remote shell and wait for a fresh login prompt.
+   On the phone run `sudo /run/usb off` to stop the getty and remove
+   the gadget. Use `sudo /run/usb status` to check it. A reboot drops
+   the temporary setup.
+
+**Serial traffic is plaintext.** The host can read credentials and send
+keystrokes. Only use a computer you trust, with terminal logging disabled.
+Do not share an authenticated terminal unless you intend to grant access
+to the account. Closing a window or detaching a client may leave an active
+login. If the host disconnects unexpectedly, turn the service off locally
+before attaching a different computer. Do not send a password to an agent.
+
+## Boot and recovery
+
+Only the normal encrypted disk path stages the helper and a static
+systemd unit in tmpfs, after the root marker check. There is no enable
+link. The [configfs setup](https://docs.kernel.org/usb/gadget_configfs.html)
+creates one ACM function. The helper starts Debian's
+`serial-getty@ttyGS0.service` once that function exists. Standard login
+and PAM handle credentials. The USB receiver, recovery entry and disk
+passphrase prompt do not offer this shell. If the phone cannot unlock,
+this helper cannot repair it.
+
+This change ships in the permanent boot image. An older installation
+can keep its Debian filesystem. The [offline updater](../tools/update_login.py)
+accepts the encrypted disk init from revision `4e6859d`. Run
+`python3 -IB tools/update_login.py --help` for inputs. Use a trusted
+SHA-256 from the previous successful disk write, the matching private
+pair, loader, packer, kernels, DTB and stock image. Keep an independent
+copy of the working Debian boot image. Never substitute the installer
+or an Android boot image.
+
+The updater checks the old image prefix and contents, preserves the
+rescue receiver and disk identifiers, and builds an **unsigned** menu
+outside the checkout. It cannot sign, flash or verify a phone. Verify
+signatures separately and review the exact device, slot, rollback
+materials and owner authorization before hardware work. Keep each
+revision separate. A new disk-only update does not form a new installer
+pair with the old installer.
+
+## Handset observations
+
+After checking the previous Debian boot image and its recovery copy,
+the operator updated only `boot_a` on the same Titan 2. Fastboot confirmed
+the transfer, write and reboot. There was no independent partition
+readback. The encrypted installation remained usable. After local unlock
+and manual activation, the Mac matched the physical port and a new
+**Tinux Login** callout. A shared terminal reached an authenticated
+ordinary account on `/dev/ttyGS0` with UID 1000. The controller reported
+high speed. The USB unit was static, its helper root-owned on tmpfs and
+the serial getty disabled for automatic startup.
+
+The phone reported Debian 13.8 arm64, Linux 7.2.0, the LUKS2 mapping,
+Btrfs `/@` and `/@swap`, and 8,388,604 KiB usable swap. Normal system
+state and zero failed units were observed. One startup took about
+105 seconds including manual unlock. Userspace accounted for about two
+seconds. No battery or charger appeared in `/sys/class/power_supply`.
+The live device tree and build input both disable the MT6375 parent and
+the SH366100 fuel gauge. This leaves actual charging unverified.
+
+## Offline evidence
+
+The encrypted QEMU suite checks a root-owned helper and an inactive
+static service on two disk boots. A separate ARM64 guest used a
+disposable Debian root and the kernel dummy USB controller in place of
+the phone controller. It logged in as UID 1000 on ttyGS0, logged out,
+stopped and restarted the service, then verified refusal of an existing
+gadget. This exercise uses a virtual host and cannot measure physical
+USB behavior or charging.
+
+To repeat the separate loopback test on an Apple Silicon Mac with QEMU
+and HVF, use the virtual RAM kernel with dummy HCD and host ACM, its
+base initrd and helper archive, and a pristine 1 GiB Tinux install
+root. Supply trusted SHA-256 values and a new output directory outside
+the checkout. Use a private temporary directory for QEMU's disk overlay.
+
+```sh
+python3 -IB tests/usb_login_qemu.py "$WORK/usb-login" \
+    --kernel "$KERNEL" --kernel-sha256 "$KERNEL_SHA256" \
+    --initrd "$INITRD" --initrd-sha256 "$INITRD_SHA256" \
+    --helpers "$HELPERS" --helpers-sha256 "$HELPERS_SHA256" \
+    --root "$ROOTFS" --root-sha256 "$ROOT_SHA256"
+```
+
+The test substitutes the dummy controller in the unit and helper only
+inside the virtual initrd. A fresh test account and random credential
+exist only in the VM snapshot. The test does not enable USB passthrough.

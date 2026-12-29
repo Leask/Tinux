@@ -42,6 +42,7 @@
 !/docs/storage.md
 !/docs/ufs-trial.md
 !/docs/ufs.md
+!/docs/usb-login.md
 !/docs/usb.md
 
 !/tests/
@@ -71,10 +72,14 @@
 !/tests/test_tools.py
 !/tests/test_ufs.py
 !/tests/test_ufs_trial.py
+!/tests/test_update_login.py
 !/tests/test_usb.py
 !/tests/test_wire.py
 !/tests/ufs_guest.py
 !/tests/ufs_qemu.py
+!/tests/usb_login_check.sh
+!/tests/usb_login_init.sh
+!/tests/usb_login_qemu.py
 
 !/tools/
 !/tools/acm_loop.sh
@@ -118,6 +123,7 @@
 !/tools/stock_boot.py
 !/tools/super_image.py
 !/tools/tinux-ufs.service
+!/tools/tinux-usb.service
 !/tools/titan2_dtb.py
 !/tools/tty_guest.sh
 !/tools/tty_session.sh
@@ -127,6 +133,8 @@
 !/tools/ufs_inventory.py
 !/tools/ufs_proof.sh
 !/tools/ufs_receiver.py
+!/tools/update_login.py
+!/tools/usb_login.sh
 !/tools/usb_relay.sh
 !/tools/usb_roundtrip.py
 !/tools/usb_target.sh

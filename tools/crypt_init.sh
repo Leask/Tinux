@@ -108,6 +108,16 @@ umount /root
 step=mount
 mount -t btrfs -o rw,noatime,nodiscard,subvol=@ "$mapping" /root
 test "$(cat /root/etc/tinux-root)" = "$uuid"
+# Stage the installed system's optional USB login in volatile storage.
+# Only Debian systemd binds it. Failure must not block a local login.
+stage_login() (
+    umask 022
+    units=/run/systemd/system
+    mkdir -p "$units" &&
+        cp /tinux-usb-login /run/usb &&
+        cat /tinux-usb.service > "$units/tinux-usb.service"
+)
+stage_login || echo TINUX_USB_LOGIN_UNAVAILABLE
 if [ -f /tinux-virtual ]; then cp /tinux-check /run/install-check; fi
 for fs in run sys proc dev; do
     mount -n -o move "/$fs" "/root/$fs"

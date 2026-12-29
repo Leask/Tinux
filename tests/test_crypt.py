@@ -37,6 +37,28 @@ class PairAudit(unittest.TestCase):
         verify_pair(self.base, prefix + newc(self.disk),
                     prefix + newc(self.install), virtual)
 
+    def test_login_is_volatile_and_manual(self):
+        init = self.disk['tinux-crypt']
+        unit = self.disk['tinux-usb.service']
+        login = self.disk['tinux-usb-login']
+        self.assertLess(init.index(b'cryptsetup open'), init.index(b'stage_login'))
+        self.assertLess(init.index(b'mount -t btrfs -o rw'),
+                        init.index(b'stage_login'))
+        self.assertIn(b'cp /tinux-usb-login /run/usb', init)
+        self.assertIn(b'ConditionKernelCommandLine=tinux.stage=disk', unit)
+        self.assertIn(b'PropagatesStopTo=serial-getty@ttyGS0.service', unit)
+        for token in (b'.wants/', b'WantedBy=', b'autologin', b'dummy_udc',
+                      b'systemctl enable', b'/bin/login -f'):
+            self.assertNotIn(token, init + unit + login)
+        self.assertNotIn(b'/run/usb', self.install['tinux-stage'])
+
+    def test_reject_stale_usb_helper_or_unit(self):
+        for name in ('tinux-usb-login', 'tinux-usb.service'):
+            self.disk[name] = self.install[name] = b'old'
+            with self.assertRaisesRegex(ValueError, 'stale or missing ' + name):
+                self.check()
+            self.disk[name] = self.install[name] = scripts(COMMON)[name]
+
     def test_reject_old_formatter(self):
         self.check()
         formatter = self.install['tinux-format']

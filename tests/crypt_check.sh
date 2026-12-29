@@ -9,6 +9,14 @@ test "$(stat -c %a /etc/hosts)" = 644
 grep -Fxq '127.0.1.1 Tinux' /etc/hosts
 getent -s files hosts Tinux | grep -Eq '^127\.0\.1\.1[[:space:]]'
 echo TINUX_HOSTS_OK
+test "$(stat -c %u:%a /run/usb)" = 0:700
+test -x /run/usb
+test "$(systemctl is-enabled tinux-usb.service)" = static
+if systemctl is-active --quiet tinux-usb.service serial-getty@ttyGS0.service; then
+    exit 1
+fi
+test ! -e /dev/ttyGS0
+echo TINUX_USB_DEFAULT_OFF
 test "$(passwd -S root | awk '{print $2}')" = L
 test "$(passwd -S tester | awk '{print $2}')" = P
 id -nG tester | grep -qw sudo
