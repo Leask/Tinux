@@ -71,8 +71,7 @@ before booting the installer. No installation payload or erase permit
 was transmitted. Android returned on A. All sixteen boot-chain hashes,
 the vbmeta digest, five GPT regions and the first 4096 bytes of
 `userdata` matched their pre-trial values. The unused permit was retired.
-This is a partial comparison. Neither a physical encrypted installation
-nor an encrypted disk boot has been demonstrated on the handset.
+That comparison applied only to this early trial.
 
 Later attempts reached local input on the standard Titan 2. The phone
 verified the root image and the Mac sent a one-use permit. After the
@@ -80,9 +79,32 @@ first rejection, another boot reached the installer USB wait state with
 no transfer. That path checks the saved GPT and enrollment block first.
 On the subsequent attempt the operator saw `TINUX_REJECT passphrase`
 immediately after confirmation. The installed script reaches that label
-before enabling writes. No new raw comparison followed that failure.
-There was no installation success marker or permanent disk menu flash.
-The retry implementation has only been exercised off-device.
+before enabling writes. The next installation boot rechecked the saved
+GPT and enrollment block before the USB handshake.
+
+### Completed handset installer
+
+With the revised prompts, the operator confirmed `TINUX_INSTALL_OK`
+on the same phone. This marker is emitted after provisioning, syncing,
+unmounting, closing the LUKS mapping and rechecking the write locks.
+It establishes that the installer completed. It gives no information
+about the passphrase the operator chose or how many attempts they used.
+
+The operator returned to Fastboot using the physical keys. The host
+verified the device, slot A, USB location and matching pair again.
+Fastboot acknowledged writing the permanent menu to `boot_a` and
+rebooting. The partition was not independently read back. Keep a private
+copy of that exact image. Its expected volume identifiers are specific
+to this installation. Another pair built from the same sources uses new
+identifiers. Never run the installer again to diagnose a boot failure.
+
+On the first disk boot the operator unlocked the disk, logged in, and
+confirmed hostname `Tinux`, UID 1000, and UID 0 with `sudo id`. The host
+sent no RAM root on this boot. The operator noticed a brief message
+resembling “can not open” during startup. Its text and source are
+unconfirmed. A later difficulty entering a dash merits checking
+the modifier mapping in the installed console separately from the
+[RAM terminal results](usb.md#handset-terminal-results).
 
 ## Default hostname
 

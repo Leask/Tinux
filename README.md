@@ -3,17 +3,19 @@
 [繁體中文](README.zh-Hant.md) · [Handoff](docs/handoff.md) · [Run the checks](docs/getting-started.md) · [Hardware results](docs/usb.md#handset-terminal-results) · [Recovery](docs/recovery.md)
 
 **Native Debian on the Unihertz Titan 2, starting with the physical keyboard.**
-On a standard Titan 2 we booted Debian 13 (trixie, arm64) into a local
-Bash session. We typed `id` and `uname` on the phone and read the results
-on its square display. Android userspace stayed out of the boot path.
+On a standard Titan 2 we booted Debian 13 (trixie, arm64) from encrypted
+internal storage. The operator unlocked the disk with the phone's keyboard,
+logged in locally and confirmed `hostname`, `id` and `sudo id` on the
+square display. Android userspace stayed out of the boot path.
 
-**Experimental.** Debian ran in RAM, but starting it required temporarily
-overwriting `boot_a`. The tested Fastboot rejected `boot`. Losing access
-to Fastboot could leave the phone unusable. This repository contains
-source and test procedures only. Installation has completed only in QEMU. No flashable image is distributed.
+**Experimental.** On the standard Titan 2, the encrypted installer
+reported completion on internal storage. It repurposes Android
+`userdata` and replaces `boot_a`. The tested Fastboot rejected RAM-only
+boot. Losing Fastboot access could leave the phone unusable. Only source
+and test procedures are distributed.
 
-**Resuming the project?** Start with the [last known state and next tests](docs/handoff.md).
-The last phone session stopped during credential setup. New roots use the hostname
+**Resuming the project?** Start with the [handoff](docs/handoff.md).
+The permanent menu offers Debian and USB Rescue. The hostname is
 `Tinux`. Existing private builds need an [offline pair check](docs/encryption.md#check-an-existing-board-pair)
 to catch stale embedded scripts.
 
@@ -34,11 +36,11 @@ original Titan or the Pocket.
 | [Two-entry menu](docs/preflight.md#handset-results) | With no Android entry, the disk kernel passed its read-only checks and restarted to the menu. The second selection booted USB rescue in RAM and returned `INVENTORY_OK`. |
 | [Return to Android](docs/recovery.md#restore-after-the-two-entry-trial) | After each of the initial six trials we used the physical Fastboot entry and restored the original `boot_a`. Android booted on A and all 16 checked boot-chain partitions matched their saved hashes. |
 
-In a later [installer test](docs/encryption.md#hardware-boundary), the
-phone verified the USB payload and prompted for local credentials. The
-old installer stopped at `TINUX_REJECT passphrase` before enabling
-writes. The new [input prompts](docs/encryption.md#correcting-input-before-installation)
-allow three attempts per field. Handset verification remains open.
+The [encrypted installer](docs/encryption.md#hardware-boundary) displayed
+`TINUX_INSTALL_OK` on this phone. After a physical return to Fastboot,
+the host wrote the matching Debian and USB Rescue menu to `boot_a`.
+Restoring the original Android boot image cannot undo the change to
+`userdata`.
 
 The restore covered one partition. Whole-device recovery, booting Android
 through the experimental menu and an unplugged Linux cold boot remain
@@ -90,10 +92,8 @@ installed OS or activating swap. Results so far are from QEMU.
 
 ## Next experiments
 
-1. Verify the encrypted installer on the phone. Keep the USB rescue
-   entry usable after a failed installation. Check charging and Recovery
-   separately before relying on unattended boot.
-2. Verify a persistent root, unplugged cold boot, the keyboard and swap.
+1. Check charging, recovery and USB rescue with an encrypted installation.
+2. Check persistence, unplugged cold boot, keyboard behavior and swap.
 3. Once boot and updates are reliable, compare Phosh and GNOME at the
    same scale. Graphics, suspend, radios and calling need hardware tests.
 

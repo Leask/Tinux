@@ -6,6 +6,15 @@ the user's original filesystem and the official firmware belong outside
 this project. All commands here run on the host. Only the last optional
 USB test communicates with the handset.
 
+## After the encrypted installation
+
+The stock `boot_a` restores documented below took place before the
+[encrypted installer completed](encryption.md#completed-handset-installer).
+The installed phone has a different `userdata` layout. Keep the exact
+paired permanent menu and its checksum in private storage. This menu
+contains no passphrase and cannot replace a backup of the LUKS header
+or the data. Starting stock Android or Recovery risks losing Debian.
+
 ## Artifacts and trust
 
 | Source | Length | SHA-256 |

@@ -3,12 +3,9 @@
 [English](README.md) · [專案交接](docs/handoff.zh-Hant.md) · [主機測試](docs/getting-started.md) · [實機紀錄](docs/usb.md#handset-terminal-results) · [復原紀錄](docs/recovery.md)
 
 **在 Unihertz Titan 2 上原生執行 Debian，從實體鍵盤和終端開始。**
-我們已經在標準版 Titan 2 上啟動 Debian 13（trixie，arm64），直接用手機鍵盤輸入
-`id` 和 `uname`，在方形主螢幕上讀到結果。啟動 Debian 時不需要 Android 使用者空間。
+標準版 Titan 2 已從加密內部儲存啟動 Debian 13（trixie，arm64）。機主用實體鍵盤解鎖磁碟、登入，並在方形主螢幕確認 `hostname`、`id` 和 `sudo id` 的結果。啟動 Debian 時不需要 Android 使用者空間。
 
-**目前仍在實驗階段。** Debian 在記憶體中運行，但這版 Fastboot 拒絕了
-`boot` 指令，最初六次實驗都需要暫時覆寫 `boot_a`。若無法再進 Fastboot，手機可能無法使用。
-加密安裝目前僅在 QEMU 通過測試。本倉庫只提供原始碼、測試方法與紀錄，沒有可供手機刷寫的映像。
+**目前仍在實驗階段。** 實機已顯示加密安裝完成。安裝會改用整個 Android `userdata`，也會替換 `boot_a`。這版 Fastboot 拒絕了免刷啟動，若無法再進 Fastboot，手機可能無法使用。本倉庫只提供原始碼、測試方法與紀錄，不提供刷機映像。
 
 ## 實機驗證
 
@@ -25,14 +22,14 @@
 | [雙入口預檢](docs/preflight.md#handset-results) | 選單沒有 Android 入口。磁碟核心完成唯讀檢查並自行重啟回到選單，再手動選 USB Rescue 後，Mac 收到 `INVENTORY_OK`。 |
 | [回到 Android](docs/recovery.md#restore-after-the-two-entry-trial) | 最初六輪都以實體按鍵進入 Fastboot，寫回原機的 `boot_a`。Android 從 A 槽正常啟動，兩槽共 16 個開機相關分區的雜湊均與備份相符。 |
 
-後來的[安裝器實測](docs/encryption.md#hardware-boundary)已成功傳送並核驗 Debian 根映像。舊版在確認密語後顯示 `TINUX_REJECT passphrase`，停在開放寫入前。新版會指出輸入錯誤，帳號和密語各有三次機會，仍待實機驗證。
+新版[加密安裝器](docs/encryption.md#hardware-boundary)在這台手機上顯示 `TINUX_INSTALL_OK`。接著從實體按鍵進入 Fastboot，寫入同一輪的 Debian 和 USB Rescue 常駐選單。只還原原廠 `boot_a` 無法復原已改為 LUKS2 的 `userdata`。
 
 我們只實際還原過一個分區。整機復原、從實驗選單啟動 Android 和拔線冷啟動 Linux 仍待驗證。
 另一次 [QEMU 模擬](docs/bringup.md) 在 Android 第一階段 init 載入供應商模組時發生核心錯誤。
 
 ## 接手專案
 
-先閱讀[最後一次實機狀態與下一步](docs/handoff.zh-Hant.md)。上次實機測試停在密語設定階段，手機仍使用臨時安裝選單。
+先閱讀[最後一次實機狀態與下一步](docs/handoff.zh-Hant.md)。目前 `boot_a` 使用配對的常駐選單，請保留該版本的私有備份。
 新的根映像使用主機名稱 `Tinux`。持有私有映像時，可先[離線核對兩份映像](docs/encryption.md#check-an-existing-board-pair)，找出過期的內嵌腳本。
 
 ## 不接手機也可以開始
@@ -61,8 +58,8 @@ sh tools/check.sh
 
 ## 後續方向
 
-1. 在實機驗證加密安裝流程，確保安裝失敗時仍能使用 USB 救援。啟用自動開機前，分別驗證充電與 Recovery。
-2. 安裝後驗證根檔案系統、拔線冷啟動、實體鍵盤與交換檔。
+1. 驗證安裝後的充電、Recovery 和 USB 救援入口。
+2. 驗證系統持久性、拔線冷啟動、實體鍵盤與交換檔。
 3. 等開機與更新穩定後，再用相同縮放比例比較 Phosh 與 GNOME。圖形加速、休眠、無線連線和通話仍需逐項實測。
 
 系統以 Debian Stable 和安全更新為基礎。裝置核心、模組、裝置樹與 initramfs 分開管理。

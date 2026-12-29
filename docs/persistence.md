@@ -123,8 +123,10 @@ or test the entire 8 GiB. Snapshot scheduling is deferred.
 
 ## Before installing on a phone
 
-The [handset test](ufs-trial.md) used a RAM root and checked all 77
-partitions read-only. The new kernel has no handset write results.
+The initial [handset test](ufs-trial.md) checked all 77 partitions
+read-only. A later [encrypted installation](encryption.md#completed-handset-installer)
+completed on the phone. The virtual storage experiments above remain
+separate from that result.
 Verify that only `userdata` is writable during normal operation and
 prevent automounts of vendor partitions. The swap-free [USB rescue
 receiver](rescue.md) boots independently of the installed filesystem

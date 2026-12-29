@@ -4,7 +4,7 @@
 
 ## 從這裡接手
 
-最後一次確認寫入的是 A 槽的臨時安裝選單。機主確認在第二次輸入密語後立刻看見舊版的 `TINUX_REJECT passphrase`。當次授權已消耗，沒有寫入常駐選單或還原 Android 的後續紀錄。依當時的腳本，拒絕發生在開放寫入之前。這次拒絕後沒有再次核對原始區塊。接手時先確認畫面和磁碟狀態。
+標準版 Titan 2 已使用新版輸入流程完成安裝，機主確認看見 `TINUX_INSTALL_OK`。從實體按鍵回到 Fastboot 後，同機 A 槽已回報配對的 Debian 與 USB Rescue 常駐選單寫入成功並重啟。未獨立讀回 `boot_a`。請保留本輪常駐版映像的私有備份，其他輪次的映像預期不同的磁碟識別碼。一次性授權已消耗。請勿重新格式化或啟動 Android。
 
 目標是在 `userdata` 安裝一套 Debian 13 Stable（arm64）。保留原廠 Bootloader、Fastboot、GPT 和其餘分區，Debian 預設不掛載 Android 分區。一個 LUKS2 容器內用 Btrfs 的 `@` 放系統和家目錄，同層的 `@swap` 放 8 GiB 交換檔。預設主機名稱為 `Tinux`。首位使用者以自己的密碼使用 sudo，root 保持鎖定。磁碟和使用者只在初始設定時共用密語，日後改其中一個不會自動更新另一個。
 
@@ -12,18 +12,20 @@
 
 常駐選單規劃為 Debian 和 USB RAM 救援。暫不做 Debian 雙槽或 Android 雙啟動。待冷啟動、充電和救援可靠後，再評估 Phosh、GNOME、定時快照和 zram。
 
+首次磁碟開機時，機主已在手機解鎖磁碟並登入，確認主機名稱為 `Tinux`、一般帳號 UID 為 1000，`sudo id` 回報 UID 0。登入後的組合鍵仍待逐項確認，請看[實機紀錄](encryption.md#completed-handset-installer)。
+
 ## 證據和限制
 
 | 驗證環境 | 已觀察到的結果 | 尚待驗證 |
 | --- | --- | --- |
-| [實機](../README.zh-Hant.md) | 全球 TEE 版 V01.00.14。六次接線啟動涵蓋 RAM、Debian、實體鍵盤、唯讀 UFS、救援盤點和雙入口預檢。 | 拔線冷啟動、充電和實機加密登入。 |
+| [實機](../README.zh-Hant.md) | 全球 TEE 版 V01.00.14。六次接線啟動涵蓋 RAM、Debian、實體鍵盤、唯讀 UFS、救援盤點和雙入口預檢。 | 拔線冷啟動、充電和登入後的按鍵行為。 |
 | [備份和恢復](recovery.md) | 23 個指定分區和五段 GPT 各讀兩次，測過還原 `boot_a`。 | 未做全機恢復，沒有驗證 B 槽可獨立啟動。 |
-| [加密虛擬機](encryption.md#observed-results) | 合成 UFS 上的安裝、兩次磁碟開機、登入、sudo、交換檔和安裝中斷。 | 新版輸入重試、解鎖鍵盤、寫入和斷電行為。 |
+| [加密虛擬機](encryption.md#observed-results) | 合成 UFS 上的安裝、兩次磁碟開機、登入、sudo、交換檔和安裝中斷。 | 實機輸入重試和安裝途中斷電的行為。 |
 | [USB 救援](rescue.md#handset-inventory) | 手機從 RAM 回報 `INVENTORY_OK`，成功盤點。 | 解鎖、讀取或修復損壞的實機加密系統。 |
 
 較早一次安裝嘗試曾把臨時選單寫入 `boot_a`。主機端的操作審核拒絕了重啟和傳送授權的步驟。安裝器沒有啟動，未傳送安裝資料或授權。還原原機 `boot_a` 後，16 個開機分區、vbmeta 摘要、五段 GPT 和原始 `userdata` 最前面的 4096 bytes 均與嘗試前相符。當時 Bootloader 已解鎖，`init_boot_a` 也已因備份而修補。比對範圍沒有涵蓋整個 `userdata`，也不能證明手機回復出廠狀態。
 
-之後的[實機嘗試](encryption.md#hardware-boundary)已驗證安裝傳輸並到達本機帳號和密語輸入。第一次被拒後，另一次唯讀觀察確認原始登記區塊和 GPT 檢查通過。最近一次拒絕發生在這次觀察之後。舊版共用的錯誤標籤無法判斷是否輸入有誤。
+之後的[實機嘗試](encryption.md#hardware-boundary)已驗證安裝傳輸並到達本機帳號和密語輸入。第一次被拒後，另一次唯讀觀察確認原始登記區塊和 GPT 檢查通過。下一次拒絕發生在這次觀察之後。升級到新版安裝器後，手機再次檢查原始區塊和 GPT，才接收根映像並完成安裝。舊版共用的錯誤標籤無法判斷是否輸入有誤。
 
 [新版輸入流程](encryption.md#correcting-input-before-installation)讓帳號和密語各有三次機會。初始密語可用 6 至 256 個可列印 ASCII 字元。建議使用較長的密語，避免短數字 PIN。三次限制僅適用於本次輸入。只在手機提示重新輸入時修正，不重新傳送授權。終端、來源檔案和暫存密鑰錯誤會直接停止。新版需要重建並核對安裝映像，不能只更換 Mac 的傳送程式。
 

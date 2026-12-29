@@ -4,12 +4,11 @@
 
 ## Where to resume
 
-The last confirmed write to slot A was an installation menu. The operator
-saw `TINUX_REJECT passphrase` immediately after confirmation on the
-previous build. The permit is spent. No permanent disk menu or Android
-restore was recorded afterward. Verify the current screen and storage
-state before any new hardware work. The rejection preceded write access
-in the embedded code. No new raw partition check followed it.
+The revised installer displayed `TINUX_INSTALL_OK` on the standard
+Titan 2. The phone now has the paired Debian and USB Rescue menu on
+`boot_a`. Preserve its private backup. A replacement from a different
+installation will expect different volume identifiers. The one-use
+permit is spent. Do not format again or boot Android with this layout.
 
 The target is Debian 13 Stable (arm64) and a small device-specific layer.
 One LUKS2 volume on `userdata` holds Btrfs `@` for the system and home,
@@ -20,19 +19,25 @@ USB RAM rescue. There is no Android
 entry or second Debian slot. Defer graphical shells, scheduled snapshots
 and zram until cold boot, power and recovery are understood.
 
+The [installer](encryption.md#correcting-input-before-installation) accepts 6–256 printable ASCII characters.
 The initial passphrase sets up two independent credentials for LUKS and
 the first sudo user. Changing one later does not update the other. Root
 login stays locked. The [hostname check](encryption.md#default-hostname)
 applies to the source image during installation. Installed users can rename
 their machine.
 
+On the first disk boot the operator unlocked the volume, logged in
+locally, confirmed `Tinux` and UID 1000, then obtained UID 0 with
+`sudo id`. Check [handset observations](encryption.md#completed-handset-installer)
+before relying on the RAM console keyboard mapping.
+
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |
 | --- | --- | --- |
-| [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Unplugged cold boot, charging and encrypted login on the handset. |
+| [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Unplugged cold boot, charging and keyboard behavior after login. |
 | [Recovery](recovery.md) | Two reads of 23 targeted partitions and five GPT regions. Original `boot_a` restored after trials. | No whole-device restore. A working physical Fastboot entry is essential. Slot B is unproven. |
-| [Encrypted guest](encryption.md#observed-results) | Synthetic UFS install, two boots, login, sudo, swap and interrupted installation. | Real UFS writes, corrected entry on the phone and power failure. |
+| [Encrypted guest](encryption.md#observed-results) | Synthetic UFS install, two boots, login, sudo, swap and interrupted installation. | Retry behavior on the physical keypad and abrupt power loss on real UFS. |
 | [Rescue](rescue.md#handset-inventory) | The handset returned `INVENTORY_OK` from independent Debian in RAM. [Read-only encrypted inspection](inspection.md) runs in a separate QEMU experiment. | Unlock and repair of a real encrypted root. Inventory alone cannot establish either. |
 
 An earlier installation attempt wrote a temporary menu to `boot_a`.
