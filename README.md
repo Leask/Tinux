@@ -15,7 +15,7 @@ source and test procedures only. There is no installer or flashable image.
 ## What ran on the phone
 
 The test device was a standard Titan 2 (MT6878), worldwide TEE firmware
-V01.00.14, Android 16, slot A. All four Linux trials started with a
+V01.00.14, Android 16, slot A. All five Linux trials started with a
 USB cable connected. We have no equivalent results for the Elite, the
 original Titan or the Pocket.
 
@@ -25,6 +25,7 @@ original Titan or the Pocket.
 | [Debian](docs/ram.md#debian-13-on-the-handset) | The host sent a compressed root filesystem over USB. The receiver verified the 1 GiB image, switched to a RAM root and started systemd as PID 1. |
 | [Console](docs/usb.md#handset-terminal-results) | Bash ran on `tty1` as UID 65534. The 16 × 32 font was readable. T, Shift+T, Alt+Q, Sym+F and Alt+H produced the expected input. USB carried fixed status messages. The shell stayed local. |
 | [Internal storage](docs/ufs-trial.md) | In a separate RAM trial Linux detected all three disks and matched 77 partitions to the saved GPT. Debian confirmed the read-only flags again before shutdown. |
+| [USB rescue](docs/rescue.md#handset-inventory) | The Mac loaded a separate Debian root into RAM. The phone returned `TINUX4 INVENTORY_OK` after matching the disk layout and checking write protection. No internal filesystem was mounted. |
 | [Return to Android](docs/recovery.md#restore-after-the-ufs-trial) | After each trial we used the physical Fastboot entry and restored the original `boot_a`. Android booted on A and all 16 checked boot-chain partitions matched their saved hashes. |
 
 The restore covered one partition. Whole-device recovery, booting Android
@@ -62,12 +63,11 @@ subvolumes read-only.
 
 ## Next experiments
 
-1. Verify the rescue receiver and its status channel on the phone
-   with Android storage intact.
-2. Test unplugged cold boot before relying on a host-free installation.
-3. Compare Phosh and GNOME on the main display at the same scale, with
-   the physical keyboard. Graphics, suspend, radios and calling still
-   need their own hardware tests.
+1. Prepare a text-only Debian installation with an independent Mac rescue
+   entry. Remove the Android timeout fallback before reusing `userdata`.
+2. Verify a persistent root, unplugged cold boot, the keyboard and swap.
+3. Once boot and updates are reliable, compare Phosh and GNOME at the
+   same scale. Graphics, suspend, radios and calling need hardware tests.
 
 Tinux follows Debian Stable, including security updates. We aim to keep
 board support small and rebuild individual packages only when we can

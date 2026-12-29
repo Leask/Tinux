@@ -14,6 +14,30 @@ the Linux path only. A real phone with failed UFS may never reach that
 point. This firmware [rejected temporary Fastboot boot](recovery.md#single-partition-restore).
 Preserve physical Fastboot access and external copies of working images.
 
+## Handset inventory
+
+The fifth cabled test used `--rescue inventory` on the standard Titan 2,
+worldwide TEE V01.00.14, slot A. We built a new receiver from the two
+matching GPT captures and checked the live layout first. The operator
+selected Linux in the temporary menu. Android storage was intact.
+
+| Time from the Mac's reboot request | Observation |
+| --- | --- |
+| About 27 s | The Mac matched the RAM gadget on the same USB port and started the transfer. |
+| About 40 s | The phone acknowledged the 1 GiB Debian root digest. |
+| About 43 s | The Mac identified the new status endpoint and received `TINUX4 INVENTORY_OK`. |
+
+These times include manual menu selection. The final frame requires
+Debian 13 on tmpfs, systemd as PID 1, no swap, a successful check of
+three disks and 77 partitions, and a final read-only check. Inventory
+mode skips filesystem probes and mounts on internal storage.
+
+After shutdown the operator used the physical Fastboot entry. We
+[restored and checked the original boot image](recovery.md#restore-after-the-ufs-trial).
+This demonstrates a working RAM diagnostic path with a readable boot
+partition. Btrfs inspection and missing-disk cases have only run in
+QEMU. This trial did not repair or reinstall an internal OS.
+
 ## How inspection is selected
 
 The original [UFS trial](ufs-trial.md) still requires all 77 partitions
@@ -130,6 +154,8 @@ occupied 49,123,328 bytes, leaving 17,985,536 bytes in the 64 MiB budget.
 The board receiver rejected QEMU before USB binding. These files use
 fictional disk geometry and must stay off the phone.
 
-The board build is untested on a phone. First verify inventory with
-intact Android storage and a separate restore plan for the original
-boot image. Use a fresh, device-specific receiver for that trial.
+The [handset trial](#handset-inventory) used a separate device-specific
+receiver. The unsigned pack had the same size as the synthetic pack.
+The signed test image occupied the full 64 MiB partition. Each test
+requires its own verified inputs and a plan for restoring the original
+boot image.

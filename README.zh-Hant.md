@@ -7,13 +7,13 @@
 `id` 和 `uname`，在方形主螢幕上讀到結果。啟動 Debian 時不需要 Android 使用者空間。
 
 **目前仍在實驗階段。** Debian 在記憶體中運行，但這版 Fastboot 拒絕了
-`boot` 指令，四次實驗都需要暫時覆寫 `boot_a`。若無法再進 Fastboot，手機可能無法使用。
+`boot` 指令，五次實驗都需要暫時覆寫 `boot_a`。若無法再進 Fastboot，手機可能無法使用。
 本倉庫只提供原始碼、測試方法與紀錄，沒有安裝器或可刷寫的映像。
 
 ## 實機驗證
 
 測試機為標準版 Titan 2（MT6878），全球 TEE 韌體 V01.00.14、Android 16、A 槽。
-四次啟動 Linux 時都接著 USB 線。這些結果僅適用於這次測試的組合。
+五次啟動 Linux 時都接著 USB 線。這些結果僅適用於這次測試的組合。
 
 | 階段 | 實測結果 |
 | --- | --- |
@@ -21,6 +21,7 @@
 | [Debian](docs/ram.md#debian-13-on-the-handset) | 主機經 USB 傳送壓縮的根檔案系統，手機驗證解壓後的 1 GiB 映像，切到記憶體中的根檔案系統，由 systemd 擔任 PID 1。 |
 | [互動終端](docs/usb.md#handset-terminal-results) | Bash 在手機的 `tty1` 以 UID 65534 執行，16 × 32 字型清晰可讀。T、Shift+T、Alt+Q、Sym+F、Alt+H 都通過。USB 回傳固定狀態訊息，終端僅限本機操作。 |
 | [內部儲存](docs/ufs-trial.md) | 另一次測試啟用了 MediaTek UFS。原生 Linux 辨識出三個磁碟，77 個分區與備份配置相符。Debian 在關機前再次核對了全部 80 個唯讀旗標。 |
+| [USB 救援](docs/rescue.md#handset-inventory) | Mac 傳入獨立 Debian 救援系統。手機在 RAM 中完成分區盤點和唯讀檢查，回傳 `TINUX4 INVENTORY_OK`，全程未掛載內部檔案系統。 |
 | [回到 Android](docs/recovery.md#restore-after-the-ufs-trial) | 每次都以實體按鍵進入 Fastboot，寫回原機的 `boot_a`。Android 從 A 槽正常啟動，兩槽共 16 個開機相關分區的雜湊均與備份相符。 |
 
 我們只實際還原過一個分區。整機復原、從實驗選單啟動 Android 和拔線冷啟動 Linux 仍待驗證。
@@ -46,9 +47,9 @@ sh tools/check.sh
 
 ## 後續方向
 
-1. 保留 Android 儲存內容，在實機驗證救援啟動與 USB 狀態回報。
-2. 驗證拔線冷啟動，再考慮安裝到內部儲存。
-3. 在同樣的縮放比例下，用主螢幕和實體鍵盤比較 Phosh 與 GNOME。圖形加速、休眠、無線連線和通話仍需逐項實測。
+1. 準備純文字版 Debian 安裝流程，保留獨立的 Mac 救援入口。在改用 `userdata` 前，移除逾時自動啟動 Android 的設定。
+2. 安裝後驗證根檔案系統、拔線冷啟動、實體鍵盤與交換檔。
+3. 等開機與更新穩定後，再用相同縮放比例比較 Phosh 與 GNOME。圖形加速、休眠、無線連線和通話仍需逐項實測。
 
 系統以 Debian Stable 和安全更新為基礎。裝置核心、模組、裝置樹與 initramfs 分開管理。
 當 Stable 的套件確實缺少必要功能，且能測試升級和回退時，才考慮個別重建。

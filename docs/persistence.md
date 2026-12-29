@@ -128,9 +128,11 @@ partitions read-only. The new kernel has no handset write results.
 Verify that only `userdata` is writable during normal operation and
 prevent automounts of vendor partitions. The swap-free [USB rescue
 receiver](rescue.md) boots independently of the installed filesystem
-in QEMU. Verify it on the phone before relying on it. Prove unplugged
-cold boot separately. Measure app latency, swap traffic, memory pressure
-and OOM events with real GUI workloads before changing swap size.
+in QEMU. On the phone, [inventory mode](rescue.md#handset-inventory)
+ran from RAM while Android storage was intact. The first installation
+targets a text console. Check unplugged boot and basic updates before
+adding a desktop. Measure swap traffic and memory pressure with GUI
+workloads before changing swap size.
 
 Keep known-good boot artifacts on the Mac. If the boot image fails,
 recovery depends on physical Fastboot access. This firmware
@@ -144,6 +146,9 @@ destroys Android data and removes the normal Android fallback. Stock
 Android or recovery could overwrite Linux if booted afterward. Restoring
 `boot_a` alone would no longer recover a working Android installation.
 
-Before any real format, demonstrate the independent rescue path, decide
-how to protect data at rest and obtain explicit approval for the wipe.
-Keep external backups of the boot images and important files.
+Before formatting, replace the lab menu's Android timeout fallback
+with a Linux boot path that can still reach USB rescue if `@` fails.
+The inventory receiver cannot reinstall Debian. Prepare and test a
+separate installation path that limits filesystem writes to `userdata`.
+Decide how to protect data at rest and get explicit approval for the
+wipe. Keep external backups of the boot images and important files.

@@ -279,6 +279,14 @@ both partition arrays matched the five saved SHA-256 values. This checks
 36 KiB of partition metadata in addition to the boot-chain reads. No
 whole-disk comparison was made.
 
+We repeated the restore after the [USB rescue inventory](rescue.md#handset-inventory).
+Fastboot reported an unsupported attempt to fetch the start of `super`
+on both transfers. Sending and writing `boot_a` succeeded each time.
+After restoring the original image we booted Android on A, read back
+the 16 boot-chain partitions and checked the same five GPT regions.
+All digests matched preflight, including Android's reported vbmeta digest.
+We did not write or verify the full `super` partition.
+
 ## Recovery and Linux projects compared on V01.00.14
 
 The first question for each procedure is what it has already changed
