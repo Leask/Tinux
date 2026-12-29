@@ -7,13 +7,13 @@
 `id` 和 `uname`，在方形主螢幕上讀到結果。啟動 Debian 時不需要 Android 使用者空間。
 
 **目前仍在實驗階段。** Debian 在記憶體中運行，但這版 Fastboot 拒絕了
-`boot` 指令，六次實驗都需要暫時覆寫 `boot_a`。若無法再進 Fastboot，手機可能無法使用。
+`boot` 指令，最初六次實驗都需要暫時覆寫 `boot_a`。若無法再進 Fastboot，手機可能無法使用。
 加密安裝目前僅在 QEMU 通過測試。本倉庫只提供原始碼、測試方法與紀錄，沒有可供手機刷寫的映像。
 
 ## 實機驗證
 
 測試機為標準版 Titan 2（MT6878），全球 TEE 韌體 V01.00.14、Android 16、A 槽。
-六輪實驗開始時都接著 USB 線。這些結果僅適用於這次測試的組合。
+最初六輪實驗開始時都接著 USB 線。這些結果僅適用於這次測試的組合。
 
 | 階段 | 實測結果 |
 | --- | --- |
@@ -23,14 +23,16 @@
 | [內部儲存](docs/ufs-trial.md) | 另一次測試啟用了 MediaTek UFS。原生 Linux 辨識出三個磁碟，77 個分區與備份配置相符。Debian 在關機前再次核對了全部 80 個唯讀旗標。 |
 | [USB 救援](docs/rescue.md#handset-inventory) | Mac 傳入獨立 Debian 救援系統。手機在 RAM 中完成分區盤點和唯讀檢查，回傳 `TINUX4 INVENTORY_OK`，全程未掛載內部檔案系統。 |
 | [雙入口預檢](docs/preflight.md#handset-results) | 選單沒有 Android 入口。磁碟核心完成唯讀檢查並自行重啟回到選單，再手動選 USB Rescue 後，Mac 收到 `INVENTORY_OK`。 |
-| [回到 Android](docs/recovery.md#restore-after-the-two-entry-trial) | 每次都以實體按鍵進入 Fastboot，寫回原機的 `boot_a`。Android 從 A 槽正常啟動，兩槽共 16 個開機相關分區的雜湊均與備份相符。 |
+| [回到 Android](docs/recovery.md#restore-after-the-two-entry-trial) | 最初六輪都以實體按鍵進入 Fastboot，寫回原機的 `boot_a`。Android 從 A 槽正常啟動，兩槽共 16 個開機相關分區的雜湊均與備份相符。 |
+
+後來的[安裝器實測](docs/encryption.md#hardware-boundary)已成功傳送並核驗 Debian 根映像。舊版在確認密語後顯示 `TINUX_REJECT passphrase`，停在開放寫入前。新版會指出輸入錯誤，帳號和密語各有三次機會，仍待實機驗證。
 
 我們只實際還原過一個分區。整機復原、從實驗選單啟動 Android 和拔線冷啟動 Linux 仍待驗證。
 另一次 [QEMU 模擬](docs/bringup.md) 在 Android 第一階段 init 載入供應商模組時發生核心錯誤。
 
 ## 接手專案
 
-先閱讀[最後一次實機狀態與下一步](docs/handoff.zh-Hant.md)。上次實機工作已經結束，手機回到 Android。
+先閱讀[最後一次實機狀態與下一步](docs/handoff.zh-Hant.md)。上次實機測試停在密語設定階段，手機仍使用臨時安裝選單。
 新的根映像使用主機名稱 `Tinux`。持有私有映像時，可先[離線核對兩份映像](docs/encryption.md#check-an-existing-board-pair)，找出過期的內嵌腳本。
 
 ## 不接手機也可以開始

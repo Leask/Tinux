@@ -46,6 +46,11 @@ class PairAudit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'stale or missing tinux-format'):
             self.check()
 
+    def test_reject_stale_input_helper(self):
+        self.install['tinux-input'] = b'old input handler'
+        with self.assertRaisesRegex(ValueError, 'stale or missing tinux-input'):
+            self.check()
+
     def test_mixed_pair(self):
         self.install['tinux-luks'] = b'another volume'
         with self.assertRaisesRegex(ValueError, 'mixed'):

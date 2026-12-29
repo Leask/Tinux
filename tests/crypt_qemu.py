@@ -87,6 +87,30 @@ def respond(vm: subprocess.Popen, log: Path, prompt: bytes,
     vm.stdin.flush()
 
 
+def enroll(vm: subprocess.Popen, log: Path, phase: str, secret: bytes) -> None:
+    """All corrections take place after one transfer and before any write."""
+    user = b'New username:'
+    first = b'New disk passphrase:'
+    again = b'Confirm disk passphrase:'
+    if phase == 'install':
+        respond(vm, log, user, b'root')
+        respond(vm, log, user, b'tester', 2)
+        respond(vm, log, first, b'five!')
+        respond(vm, log, first, secret, 2)
+        respond(vm, log, again, secret[::-1] + b'!')
+        respond(vm, log, first, secret, 3)
+        respond(vm, log, again, secret, 2)
+    else:
+        respond(vm, log, user, b'tester')
+        if phase == 'mismatch':
+            for count in range(1, 4):
+                respond(vm, log, first, secret, count)
+                respond(vm, log, again, secret[::-1] + b'!', count)
+        else:
+            respond(vm, log, first, secret)
+            respond(vm, log, again, secret)
+
+
 def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
           phase: str, guest_credential: bytes) -> None:
     out = args.out
@@ -176,10 +200,7 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
                     transfer(tx.fileno(), args.install_wire.read_bytes(),
                              args.install_root_sha256, lambda: token)
                     if phase not in ('bad-permit', 'old-root'):
-                        respond(vm, log, b'New username:', b'tester')
-                        respond(vm, log, b'New disk passphrase:', guest_credential)
-                        respond(vm, log, b'Confirm disk passphrase:',
-                                b'different' if phase == 'mismatch' else guest_credential)
+                        enroll(vm, log, phase, guest_credential)
                 if phase == 'cut':
                     end = time.monotonic() + 100
                     while b'TINUX_LUKS_OPEN' not in log.read_bytes():
@@ -194,7 +215,24 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
                 if vm.poll() is None:
                     vm.kill()
     report = log.read_bytes()
-    require(guest_credential not in report, 'test credential echoed')
+    require(guest_credential not in report and
+            guest_credential[::-1] not in report, 'test credential echoed')
+    if phase in ('mismatch', 'install'):
+        failures = 3 if phase == 'mismatch' else 1
+        require(report.count(b'TINUX_PERMIT_OK') == 1 and
+                report.count(b'New disk passphrase:') == 3 and
+                report.count(b'Passphrases do not match') == failures,
+                'unexpected retry flow')
+        if phase == 'mismatch':
+            require(b'TINUX_USERDATA_RW' not in report and
+                    region(disks[2], START, 4096) == args.ticket,
+                    'retries reached write access')
+        else:
+            require(b'username is reserved' in report and b'Too short' in report
+                    and report.count(b'TINUX_USERDATA_RW') == 1 and
+                    report.index(b'Passphrases do not match') <
+                    report.index(b'TINUX_USERDATA_RW'),
+                    'invalid credential accepted')
     if phase == 'cut':
         require(b'TINUX_INSTALL_OK' not in report and
                 b'TINUX_PROVISIONED' not in report, 'late interruption')
@@ -240,7 +278,8 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
     else:
         if phase == 'old-root':
             require(b'New username:' not in report, 'late root rejection')
-        expected = {'bad-permit': 'permit', 'mismatch': 'passphrase',
+        expected = {'bad-permit': 'permit',
+                    'mismatch': 'passphrase-mismatch',
                     'old-root': 'hostname',
                     'repeat': 'ticket', 'wrong-key': 'unlock'}[phase]
         require(b'TINUX_REJECT ' + expected.encode() in report and
@@ -263,7 +302,9 @@ def run(args: argparse.Namespace) -> None:
     args.backup = out
     args.out = out / 'guest'
     base = assemble(args, True)
-    guest_credential = secrets.token_hex(16).encode()
+    # Exercise the exact lower bound through unlock, PAM and sudo.
+    guest_credential = secrets.token_urlsafe(4).encode()
+    require(len(guest_credential) == 6, 'test credential length')
     phases = ('bad-permit', 'mismatch', 'install', 'repeat', 'rescue',
               'wrong-key', 'first', 'second', 'final-rescue')
     if args.console:

@@ -10,17 +10,17 @@ on its square display. Android userspace stayed out of the boot path.
 **Experimental.** Debian ran in RAM, but starting it required temporarily
 overwriting `boot_a`. The tested Fastboot rejected `boot`. Losing access
 to Fastboot could leave the phone unusable. This repository contains
-source and test procedures only. Installation has only been tested in QEMU. No flashable image is distributed.
+source and test procedures only. Installation has completed only in QEMU. No flashable image is distributed.
 
 **Resuming the project?** Start with the [last known state and next tests](docs/handoff.md).
-The last phone session ended in Android. New roots use the hostname
+The last phone session stopped during credential setup. New roots use the hostname
 `Tinux`. Existing private builds need an [offline pair check](docs/encryption.md#check-an-existing-board-pair)
 to catch stale embedded scripts.
 
 ## What ran on the phone
 
 The test device was a standard Titan 2 (MT6878), worldwide TEE firmware
-V01.00.14, Android 16, slot A. All six Linux trials started with a
+V01.00.14, Android 16, slot A. The initial six Linux trials started with a
 USB cable connected. We have no equivalent results for the Elite, the
 original Titan or the Pocket.
 
@@ -32,7 +32,13 @@ original Titan or the Pocket.
 | [Internal storage](docs/ufs-trial.md) | In a separate RAM trial Linux detected all three disks and matched 77 partitions to the saved GPT. Debian confirmed the read-only flags again before shutdown. |
 | [USB rescue](docs/rescue.md#handset-inventory) | The Mac loaded a separate Debian root into RAM. The phone returned `TINUX4 INVENTORY_OK` after matching the disk layout and checking write protection. No internal filesystem was mounted. |
 | [Two-entry menu](docs/preflight.md#handset-results) | With no Android entry, the disk kernel passed its read-only checks and restarted to the menu. The second selection booted USB rescue in RAM and returned `INVENTORY_OK`. |
-| [Return to Android](docs/recovery.md#restore-after-the-two-entry-trial) | After each trial we used the physical Fastboot entry and restored the original `boot_a`. Android booted on A and all 16 checked boot-chain partitions matched their saved hashes. |
+| [Return to Android](docs/recovery.md#restore-after-the-two-entry-trial) | After each of the initial six trials we used the physical Fastboot entry and restored the original `boot_a`. Android booted on A and all 16 checked boot-chain partitions matched their saved hashes. |
+
+In a later [installer test](docs/encryption.md#hardware-boundary), the
+phone verified the USB payload and prompted for local credentials. The
+old installer stopped at `TINUX_REJECT passphrase` before enabling
+writes. The new [input prompts](docs/encryption.md#correcting-input-before-installation)
+allow three attempts per field. Handset verification remains open.
 
 The restore covered one partition. Whole-device recovery, booting Android
 through the experimental menu and an unplugged Linux cold boot remain

@@ -6,7 +6,7 @@ This is an experimental installer. Formatting the physical partition would destr
 
 ## Credentials and trust
 
-During the first installation the operator chooses a new user name and enters one long passphrase twice on the device. The current early keymap supports printable ASCII. The installer accepts 12 to 256 bytes. It disables echo and uses a private file on tmpfs with no active swap. The disk and account are configured separately.
+During the first installation the operator chooses a new user name and enters one long passphrase twice on the device. The current early keymap supports printable ASCII. The installer accepts 6 to 256 bytes. It disables echo and uses a private file on tmpfs with no active swap. The disk and account are configured separately.
 
 - Debian's `cryptsetup` creates a LUKS2 keyslot with Argon2id. The disk uses 4096-byte encryption sectors. Normal boots prompt for the passphrase before mounting the root.
 - The first local account joins `sudo`. [Debian's chpasswd](https://manpages.debian.org/trixie/passwd/chpasswd.8.en.html) reads the same initial password from a pipe. Root password login remains locked, following [Debian's installer convention](https://www.debian.org/releases/trixie/arm64/ch06s03.en.html). Normal login and sudo still authenticate the user.
@@ -25,13 +25,47 @@ The read-only [preflight](preflight.md) remains a separate build. On normal encr
 
 The kernel requires clearing the read-only flag on the parent disk as well as the selected partition. The other 76 partition flags stay locked. The privileged initramfs can still access the parent disk during that window. The provisioning chroot only receives the unlocked mapping. These software checks reduce accidental writes. They do not provide hardware write protection. The installer closes the mapping and checks all locks before displaying `TINUX_INSTALL_OK`.
 
+## Correcting input before installation
+
+The phone accepts three attempts for the account name and a separate
+three attempts for the passphrase. The counter beside the prompt includes
+the first attempt. Use 1–31 characters for the account. Start with a
+lowercase ASCII letter and continue with lowercase letters, digits,
+underscores or hyphens. Reserved names and names already in the source
+user or group database are rejected locally.
+
+Tinux accepts 6–256 printable ASCII characters. This minimum is a local
+input policy. Use a longer passphrase when possible. A short numeric PIN
+provides little protection against offline guesses. The three attempts
+limit setup mistakes in this session only. The disk still uses LUKS2 with
+Argon2id, and the installer keeps the system password checks enabled.
+
+Neither entry is displayed. An invalid first entry returns to the first prompt
+without asking for confirmation. A mismatch or a control character in
+the confirmation clears both entries. Enter both again. Only a matching
+pair allows the installer to recheck the layout and enrollment block
+and then start overwriting Android data. No further confirmation follows.
+
+| Display | Action |
+| --- | --- |
+| `Too short`, `Too long`, `printable ASCII only` | Follow the prompt and retype the field. Avoid modifier keys if uncertain about the mapping. |
+| `Passphrases do not match` | Start with the first passphrase prompt again. The username is retained. |
+| `No attempts left` | The session ends before opening the partition for writes. Do not resend a spent permit. |
+| `TINUX_REJECT tty-*`, `*-read`, `account-database`, `source-unmount`, `source-detach` or `key-file` | Stop and investigate terminal, input, source image or RAM errors. They do not consume another input attempt. |
+| `TINUX_REJECT enable` or a later stage | Stop. If storage may have changed, use read-only diagnosis. Never retry formatting automatically. |
+
+Corrections happen on the local terminal within one authorized boot.
+The Mac never receives typed credentials. Report only the stage or error
+message. The earlier build used a single `passphrase` label for multiple
+checks. A report from that build cannot identify the underlying cause.
+
 ## Hardware boundary
 
 The separate [read-only inspection menu](inspection.md) can test a
 synthetic encrypted root without starting it. Keep the normal inventory
 path available when the encrypted disk is absent.
 
-Both private handset images passed offline pack and test-signature checks.
+In an earlier attempt both images passed offline pack and test-signature checks.
 The temporary menu was written to `boot_a` and the original restored
 before booting the installer. No installation payload or erase permit
 was transmitted. Android returned on A. All sixteen boot-chain hashes,
@@ -39,6 +73,16 @@ the vbmeta digest, five GPT regions and the first 4096 bytes of
 `userdata` matched their pre-trial values. The unused permit was retired.
 This is a partial comparison. Neither a physical encrypted installation
 nor an encrypted disk boot has been demonstrated on the handset.
+
+Later attempts reached local input on the standard Titan 2. The phone
+verified the root image and the Mac sent a one-use permit. After the
+first rejection, another boot reached the installer USB wait state with
+no transfer. That path checks the saved GPT and enrollment block first.
+On the subsequent attempt the operator saw `TINUX_REJECT passphrase`
+immediately after confirmation. The installed script reaches that label
+before enabling writes. No new raw comparison followed that failure.
+There was no installation success marker or permanent disk menu flash.
+The retry implementation has only been exercised off-device.
 
 ## Default hostname
 
@@ -138,7 +182,7 @@ python3.11 -I -B tools/check_crypt_pair.py \
 ```
 
 The checker compares the common rescue prefix, both encrypted archives,
-the five shell scripts, shared disk identity and installer-only entries.
+the six shell scripts, shared disk identity and installer-only entries.
 It unpacks each menu and compares its kernel, DTB, menu configuration
 and initramfs bytes. It also checks that each wrapper starts with the
 expected menu payload. Omit `--signed` only for an unsigned build.
@@ -156,14 +200,15 @@ set is a release image.
 ## Observed results
 
 Four synthetic UFS sets exercised sixteen boots. The terminal used
-a short-lived random test credential. The test harness checked that it
+a random six-character credential for each set and exercised the
+five-character rejection during installation. The test harness checked that it
 did not occur in the captured guest output.
 
 | Test | Observation |
 | --- | --- |
 | Previous installation root | Rejected at `hostname` before the username prompt, zero media writes |
-| Incorrect permit or mismatched passphrases | No media writes |
-| Install | LUKS signature, two Btrfs subvolumes, locked root, sudo account, disks sealed again |
+| Incorrect permit or three mismatched confirmations | No media writes. Three mismatches left the enrollment block intact and never opened the write window. |
+| Install after corrections | A reserved username, a short passphrase and a mismatch were corrected under one permit. One write window, LUKS signature, two Btrfs subvolumes, locked root, sudo account, disks sealed again. |
 | Retry or incorrect disk passphrase | No media writes and no root handoff |
 | Interactive login | Debian serial getty displayed `Tinux login:` and accepted the first account. The shell reported UID 1000 and sudo authenticated a normal poweroff offline. |
 | Two disk boots | Both reported hostname `Tinux`, resolved it from local files, authenticated sudo and activated the 8 GiB swapfile. The machine ID persisted. |

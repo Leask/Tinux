@@ -4,10 +4,12 @@
 
 ## Where to resume
 
-The last physical session ended in Android on slot A. There is no pending
-installer prompt. The next engineering question is whether the encrypted
-Debian path works on a standard Titan 2. The last lab image pair is an
-offline reference with a retired permit. It cannot resume that session.
+The last confirmed write to slot A was an installation menu. The operator
+saw `TINUX_REJECT passphrase` immediately after confirmation on the
+previous build. The permit is spent. No permanent disk menu or Android
+restore was recorded afterward. Verify the current screen and storage
+state before any new hardware work. The rejection preceded write access
+in the embedded code. No new raw partition check followed it.
 
 The target is Debian 13 Stable (arm64) and a small device-specific layer.
 One LUKS2 volume on `userdata` holds Btrfs `@` for the system and home,
@@ -30,10 +32,10 @@ their machine.
 | --- | --- | --- |
 | [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Unplugged cold boot, charging and encrypted login on the handset. |
 | [Recovery](recovery.md) | Two reads of 23 targeted partitions and five GPT regions. Original `boot_a` restored after trials. | No whole-device restore. A working physical Fastboot entry is essential. Slot B is unproven. |
-| [Encrypted guest](encryption.md#observed-results) | Synthetic UFS install, two boots, login, sudo, swap and interrupted installation. | Real UFS writes, phone keyboard at the secret prompt, physical USB installer transport and power failure. |
+| [Encrypted guest](encryption.md#observed-results) | Synthetic UFS install, two boots, login, sudo, swap and interrupted installation. | Real UFS writes, corrected entry on the phone and power failure. |
 | [Rescue](rescue.md#handset-inventory) | The handset returned `INVENTORY_OK` from independent Debian in RAM. [Read-only encrypted inspection](inspection.md) runs in a separate QEMU experiment. | Unlock and repair of a real encrypted root. Inventory alone cannot establish either. |
 
-The subsequent installation attempt wrote a temporary menu to `boot_a`.
+An earlier installation attempt wrote a temporary menu to `boot_a`.
 The host authorization step was denied before the menu booted. No payload
 or permit was sent. The original `boot_a` was restored. Android booted
 on A. Sixteen boot-chain hashes, the vbmeta digest, five GPT regions
@@ -41,6 +43,13 @@ and the first 4096 bytes of raw `userdata` matched the pre-attempt
 measurements. The device had already been unlocked and its `init_boot_a`
 patched for the backup. This comparison used that baseline. It covers
 neither the rest of `userdata` nor a clean factory state.
+
+Later [hardware attempts](encryption.md#hardware-boundary) reached USB
+verification and local input. The old rejection label covered multiple
+causes. Do not infer a typo from it. The [new input flow](encryption.md#correcting-input-before-installation)
+distinguishes validation, terminal and key file errors. Try corrections
+only at an offered prompt, before the write window opens. A new build
+requires checking the embedded input script as part of the installer.
 
 ## A first session without a phone
 

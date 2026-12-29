@@ -20,6 +20,7 @@ from usb_wire import sha, validate_hash  # noqa: E402
 
 COMMON = {'tinux-crypt': 'crypt_init.sh', 'tinux-device': 'crypt_device.sh'}
 INSTALL = {'tinux-stage': 'crypt_install.sh',
+           'tinux-input': 'crypt_input.sh',
            'tinux-format': 'crypt_format.sh',
            'tinux-provision': 'provision_root.sh'}
 INSTALL_ONLY = set(INSTALL) | {

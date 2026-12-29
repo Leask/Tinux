@@ -49,43 +49,15 @@ test "$(cat /source/etc/hostname)" = Tinux
 grep -Fxq '127.0.1.1 Tinux' /source/etc/hosts
 test "$(stat -c %a /source/etc/hosts)" = 644
 
-step=passphrase
+. /tinux-input
 echo 'ERASE Android userdata and install encrypted Tinux'
 echo 'First account has sudo privileges. Root stays locked.'
-printf 'New username: '
-IFS= read -r account
-printf '%s\n' "$account" | grep -Eq '^[a-z][a-z0-9_-]{0,30}$'
-case "$account" in root|sudo|admin|users|staff|nobody) shutdown ;; esac
-for file in passwd group; do
-    if grep -q "^${account}:" "/source/etc/$file"; then shutdown; fi
-    test -s "/source/etc/$file"
-done
+ask_account /source
+step=source-unmount
 umount /source
+step=source-detach
 losetup -d /dev/loop0
-echo 'Choose at least 12 printable ASCII characters for disk and login.'
-settings=$(stty -g)
-restore_input() {
-    trap - HUP INT TERM
-    stty "$settings" || :
-    unset first second
-}
-trap 'restore_input; shutdown' 0 HUP INT TERM
-stty -echo -echonl
-printf 'New disk passphrase: '
-IFS= read -r first
-printf '\nConfirm disk passphrase: '
-IFS= read -r second
-printf '\n'
-stty "$settings"
-trap - HUP INT TERM
-trap shutdown 0
-test "${#first}" -ge 12
-test "${#first}" -le 256
-test "$first" = "$second"
-printf '%s\n' "$first" | grep -Eq '^[ -~]+$'
-test ! -e disk-key
-(set -C; printf '%s' "$first" > disk-key)
-unset first second
+ask_passphrase
 cd /
 step=layout
 /tinux-window check /tinux-layout

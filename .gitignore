@@ -59,6 +59,7 @@
 !/tests/rescue_fixture.sh
 !/tests/rescue_qemu.py
 !/tests/test_crypt.py
+!/tests/test_crypt_input.py
 !/tests/test_crypt_inspect.py
 !/tests/test_install.py
 !/tests/test_persistent.py
@@ -87,6 +88,7 @@
 !/tools/crypt_device.sh
 !/tools/crypt_format.sh
 !/tools/crypt_init.sh
+!/tools/crypt_input.sh
 !/tools/crypt_inspect.py
 !/tools/crypt_install.sh
 !/tools/crypt_menu.py
