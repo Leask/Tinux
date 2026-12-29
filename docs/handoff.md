@@ -74,6 +74,10 @@ Review input power, charging and Type-C together. Unplugged cold boot,
 sleep, USB host operation and end-to-end IPv6 are still open. Use
 Debian Stable packages for the first GNOME trial.
 
+The [combined power trial](power.md#combined-type-c-trial-offline-only)
+has an offline checker. Keep the revised Wi-Fi build as the working
+baseline. Do not treat offline results as a completed hardware trial.
+
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |

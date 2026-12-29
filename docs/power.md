@@ -214,3 +214,77 @@ checks and separately verified private image copies. Neither update
 included a raw readback of `boot_a`, a physical rescue boot or a restore
 drill. Keep the thermal build for rollback. Unplugged cold boot,
 sustained load, charging and suspend remain separate tests.
+
+## Combined Type-C trial, offline only
+
+The [revised Wi-Fi build](network.md#physical-result-with-the-change)
+is the reference. It already includes the MT6375 parent, ADC and
+charger, TCPCI, TCPM, MTU3 dual role, MediaTek xHCI and USB HID.
+The serial console was off while Wi-Fi SSH was in use. An attached
+cable was present throughout. That is useful for recovery but does
+not establish charging or host operation.
+
+[The checker](../tools/titan2_port.py) defaults to inspecting the
+previous signed menu. Use `--help` for the private inputs. Verify
+the signature and both copies independently. Supply the actual disk
+kernel and config from the Wi-Fi build. Supply the stock-derived boot
+header, rescue kernel, tree, receiver directory and pinned loader and
+packer used for the previous menu. Each input digest must come from
+its own verification record. The tool requires the exact prior Wi-Fi
+tree for the comparison. Supplying `--out` requests an unsigned lab
+image in a new private directory. It cannot install anything.
+
+The comparison imports only these nine properties from the
+[combined reference](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-all.dts#L49-L96).
+Removing them or reversing their values must restore the original tree.
+
+| Area | Compared values |
+| --- | --- |
+| MT6375 parent and Type-C controller | Both enabled |
+| SSUSB | OTG, retain peripheral default and prefer sink |
+| Battery | 2.05 A maximum, 150 mA termination, 5 °C to below 45 °C |
+| Temperature bands | Cool below 15 °C, 1 A cool limit, warm threshold 45 °C |
+
+Two choices remain distinct from the combined reference. The offline
+profile retains the 4.35 V limit in the [base tree](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2.dts).
+The merged factory data contains both 4.35 V and 4.45 V. The
+[radio test report, page 7](https://manuals.plus/m/128844b348adc32e12a607cf6c9615ee2d712e99fd6fe5e42366f123ae787572.pdf#page=7)
+gives operating limits for the tested sample. It cannot establish the
+correct charging setpoint for an individual cell. The gauge provided a
+design capacity and live voltage but no charge voltage rating. Also,
+leave charging in system sleep off until the wake alarm and temperature
+supervision have been tested.
+
+The connector describes source capability at 5 V and sink profiles at
+5 V and 9 V. The [charger driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/power/supply/mt6375-charger.c)
+applies its own input limit according to the negotiated source. Keep
+the firmware's protection settings and the driver's BC1.2 default.
+There is no second userspace current controller. The
+[Type-C driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/usb/typec/tcpm/tcpci_mt6375.c)
+can enable the boost regulator. Treat the trial as capable of sourcing
+power to an accessory even when the phone normally charges as a sink.
+
+A temporary unsigned pack on the lab machine passed a complete menu
+comparison. Both kernels, the shared initrd, the menu text and the
+rescue tree matched the verified Wi-Fi payloads. Nine deliberately
+mutated trees failed validation. The temporary pack was removed.
+These checks do not exercise real power negotiation.
+
+### Hardware checks still required
+
+- Start attended with a known computer port. Keep Wi-Fi SSH available
+  and check the roles, charge limits, external contract, cell voltage,
+  temperature and the driver's fault messages. The MT6375 measures
+  bus voltage and current. Use the SH366100 for the battery itself.
+  A near-full reading or external power alone cannot demonstrate a
+  net charge. Stop on abnormal heat, fault reports or mismatched limits.
+- Test a supported PD adapter separately. Record the negotiated contract,
+  bus measurements and battery trend before reporting PD success.
+- Test a low-power HID keyboard with a proper USB-C adapter after boot.
+  Do not boot with a USB storage device attached. The current kernel
+  includes USB storage and the UFS guard refuses ambiguous SCSI hosts.
+  Preserve that check. Confirm device role and manual USB login return
+  after changing back to a computer port.
+- No sleep, overnight charging, heavy load or long-term safety conclusion
+  follows from these offline checks. Retain the preceding Wi-Fi build
+  and the independent physical Fastboot path.

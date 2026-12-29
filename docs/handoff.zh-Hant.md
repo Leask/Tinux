@@ -28,6 +28,8 @@
 
 下一步一併評估充電、PD 和 USB 角色切換。拔線冷啟動、休眠、USB 主機和 IPv6 端對端連線仍待驗證。第一輪 GNOME 採用 Debian 13 穩定庫。
 
+[充電與 USB 角色整合](power.md#combined-type-c-trial-offline-only)已加入離線檢查。手機仍以無線修正版為基準，實機供電尚未驗證。
+
 ## 證據和限制
 
 | 驗證環境 | 已觀察到的結果 | 尚待驗證 |

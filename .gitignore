@@ -52,6 +52,7 @@
 
 !/tests/
 !/tests/test_wifi.py
+!/tests/test_port.py
 !/tests/crypt_check.sh
 !/tests/crypt_qemu.py
 !/tests/inspect_fixture.sh
@@ -91,6 +92,7 @@
 !/tools/
 !/tools/titan2_wifi_probe.py
 !/tools/titan2_wifi.py
+!/tools/titan2_port.py
 !/tools/enroll_ssh.sh
 !/tools/enroll_wifi.sh
 !/tools/tinux_wifi.sh

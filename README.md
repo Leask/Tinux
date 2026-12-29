@@ -131,7 +131,8 @@ APT refresh passed. The first Wi-Fi build had a firmware timeout.
 The [revised build](docs/network.md#physical-result-with-the-change)
 completed one warm boot without it.
 
-1. Review charger control, USB power delivery and role switching together.
+1. Review the [offline checks](docs/power.md#combined-type-c-trial-offline-only)
+   for charging, USB power delivery and role switching.
    Preserve USB rescue. Check unplugged cold boot and temperatures in
    ordinary use before load testing or work on graphics.
 2. Try GNOME from Debian 13 Stable on the square panel once those paths
