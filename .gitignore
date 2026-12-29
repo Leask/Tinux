@@ -43,6 +43,7 @@
 !/docs/storage.md
 !/docs/ufs-trial.md
 !/docs/ufs.md
+!/docs/system-audit.md
 !/docs/usb-login.md
 !/docs/usb.md
 
@@ -70,6 +71,7 @@
 !/tests/test_recovery.py
 !/tests/test_rescue.py
 !/tests/test_scsi.py
+!/tests/test_titan2_gauge.py
 !/tests/test_tools.py
 !/tests/test_ufs.py
 !/tests/test_ufs_trial.py
@@ -127,6 +129,7 @@
 !/tools/tinux-ufs.service
 !/tools/tinux-usb.service
 !/tools/titan2_dtb.py
+!/tools/titan2_gauge.py
 !/tools/tty_guest.sh
 !/tools/tty_session.sh
 !/tools/tty_setup.c

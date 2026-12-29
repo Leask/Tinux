@@ -1,0 +1,114 @@
+"""Synthetic tests for the offline, Debian-only gauge experiment."""
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+from crypt_menu import COMMON, menu, scripts  # noqa: E402
+from titan2_gauge import (  # noqa: E402
+    BUS, GAUGE, PMIC, check_config, check_delta, check_disk, check_power,
+    enable_gauge, gauge_menu, sha,
+)
+
+CONFIG = b"""CONFIG_POWER_SUPPLY=y
+CONFIG_I2C_MT65XX=y
+CONFIG_BATTERY_BQ27XXX=y
+CONFIG_BATTERY_BQ27XXX_I2C=y
+# CONFIG_BATTERY_BQ27XXX_DT_UPDATES_NVM is not set
+"""
+
+
+class GaugeTests(unittest.TestCase):
+    def test_only_debian_fdt_changes(self):
+        source = menu(False, False)
+        target = gauge_menu()
+        self.assertEqual(target.count(b'FDT /debian/gauge.dtb'), 1)
+        self.assertEqual(target.replace(b'/debian/gauge.dtb',
+                                        b'/linux/board.dtb'), source)
+        self.assertEqual(target.split(b'\nLABEL rescue\n')[1],
+                         source.split(b'\nLABEL rescue\n')[1])
+
+    def test_only_one_change(self):
+        old = b'status = "disabled";\n'
+        new = b'status = "okay";\n'
+        check_delta(old * 2, new + old)
+        for bad in (old * 2, new * 2, old, new + old + b'unexpected',
+                    new + b'status = "disabled"; // other change'):
+            with self.assertRaises(ValueError):
+                check_delta(old * 2, bad)
+
+    def test_built_in_and_no_nvm(self):
+        check_config(CONFIG)
+        for bad in (CONFIG.replace(b'=y', b'=m'),
+                    CONFIG.replace(b'_I2C=y', b'_I2C=m'),
+                    CONFIG + b'CONFIG_BATTERY_BQ27XXX_DT_UPDATES_NVM=y\n'):
+            with self.assertRaises(ValueError):
+                check_config(bad)
+
+    def test_disk_only(self):
+        reader = (b'\x7fELF\x02\x01' + bytes(12) + b'\xb7\0'
+                  + b'GNU coreutils iflag=FLAGS')
+        files = scripts(COMMON) | {
+            'tinux-target': b'test', 'tinux-luks': b'test',
+            'tinux-gpt': b'test', 'tinux-window': b'test',
+            'tinux-setup': b'test', 'tinux-config': sha(CONFIG).encode(),
+            'tinux-gpt-dd': reader,
+        }
+        check_disk(files, CONFIG)
+        for name in ('tinux-virtual', 'tinux-check', 'tinux-format',
+                     'tinux-crypt', 'tinux-usb-login', 'tinux-gpt-dd'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                check_disk(files | {name: b'wrong'}, CONFIG)
+        with self.assertRaisesRegex(ValueError, 'config mismatch'):
+            check_disk(files, CONFIG + b'\n')
+
+    @unittest.skipUnless(all(shutil.which(cmd) for cmd in
+                             ('dtc', 'fdtget', 'fdtput')), 'needs dtc tools')
+    def test_board_fixture(self):
+        dts = b"""/dts-v1/;
+/ {
+    soc@0 {
+        i2c@11d71000 {
+            fuel-gauge@55 {
+                compatible = "sinowealth,sh366100";
+                reg = <0x55>;
+                status = "disabled";
+            };
+        };
+        i2c@11280000 {
+            pmic@34 {
+                compatible = "mediatek,mt6375";
+                reg = <0x34>;
+                status = "disabled";
+                charger { compatible = "mediatek,mt6375-chg"; };
+            };
+        };
+    };
+};
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'base.dtb'
+            out = Path(tmp) / 'gauge.dtb'
+            blob = subprocess.check_output(
+                ['dtc', '-q', '-I', 'dts', '-O', 'dtb', '-'], input=dts)
+            src.write_bytes(blob)
+            self.assertNotEqual(enable_gauge(src, out), blob)
+            self.assertEqual(src.read_bytes(), blob)
+            check_power(out, 'okay')
+            with self.assertRaises(FileExistsError):
+                enable_gauge(src, out)
+            for node, prop, fmt, value in (
+                    (PMIC, 'status', 's', 'okay'),
+                    (BUS, 'status', 's', 'disabled'),
+                    (GAUGE, 'compatible', 's', 'other'),
+                    (GAUGE, 'reg', 'x', '56')):
+                src.write_bytes(blob)
+                subprocess.run(['fdtput', '-t', fmt, src, node, prop, value],
+                               check=True)
+                with self.subTest(node=node), self.assertRaises(ValueError):
+                    check_power(src, 'disabled')

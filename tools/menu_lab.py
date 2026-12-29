@@ -41,6 +41,7 @@ NAMES = ('extlinux.conf', 'android/Image', 'linux/Image.gz',
          'linux/board.dtb', 'linux/initramfs')
 LINUX_NAMES = ('extlinux.conf', 'debian/Image.gz', 'rescue/Image.gz',
                'linux/board.dtb', 'linux/initramfs')
+GAUGE_NAMES = LINUX_NAMES + ('debian/gauge.dtb',)
 
 
 def v4(blob: bytes) -> tuple[bytes, int]:
@@ -76,7 +77,7 @@ def audit(blob: bytes, loader: bytes, files: dict[str, bytes],
 
 
 def check_entries(raw: bytes, loader: bytes, files: dict[str, bytes]) -> None:
-    if (tuple(files) not in (NAMES, LINUX_NAMES)
+    if (tuple(files) not in (NAMES, LINUX_NAMES, GAUGE_NAMES)
             or not 64 <= len(loader) <= PACK_START):
         raise ValueError('Unexpected entry set or loader size')
     expected = bytearray(loader)

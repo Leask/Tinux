@@ -9,7 +9,8 @@ TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 from boot_ram import check_file, extend  # noqa: E402
 from menu_lab import (  # noqa: E402
-    LINUX_NAMES, PACKER, PARTITION, UFS_FLAGS, audit, v4, virt_board,
+    GAUGE_NAMES, LINUX_NAMES, PACKER, PARTITION, UFS_FLAGS, audit, v4,
+    virt_board,
 )
 from titan2_dtb import verify_board  # noqa: E402
 from ufs_inventory import Inputs, SECTOR, require, verified_gpt  # noqa: E402
@@ -84,7 +85,8 @@ def assemble(args: argparse.Namespace, *, virtual: bool) -> list[str]:
 
 
 def pack(args: argparse.Namespace, out: Path, initrd: Path, content: bytes,
-         virtual: bool, stem: str = 'menu') -> list[str]:
+         virtual: bool, stem: str = 'menu', *,
+         gauge: Path | None = None) -> list[str]:
     conf = out / 'extlinux.conf'
     conf.write_bytes(content)
     image = out / (stem + '.img')
@@ -103,10 +105,15 @@ def pack(args: argparse.Namespace, out: Path, initrd: Path, content: bytes,
         cmd, dtb, address = [], args.dtb, 0x40000000
     pack.extend(['--load-addr', hex(address)])
     paths = [conf, args.disk_kernel, args.kernel, dtb, initrd]
-    for name, path in zip(LINUX_NAMES[1:], paths[1:], strict=True):
+    names = LINUX_NAMES
+    if gauge is not None:
+        require(not virtual, 'board gauge in a virtual menu')
+        paths.append(gauge)
+        names = GAUGE_NAMES
+    for name, path in zip(names[1:], paths[1:], strict=True):
         pack.extend(['--file', f'{name}={path}'])
     expected = {k: p.read_bytes()
-                for k, p in zip(LINUX_NAMES, paths, strict=True)}
+                for k, p in zip(names, paths, strict=True)}
     subprocess.run(pack, check=True, stdout=subprocess.PIPE, timeout=60)
     blob = image.read_bytes()
     require(len(blob) + 65536 <= PARTITION, 'no AVB headroom')

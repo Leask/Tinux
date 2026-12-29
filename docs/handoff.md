@@ -56,6 +56,14 @@ the previous USB build and the original pair separately. A matching
 archives with their original source revision. Do not apply the updater
 again to an already updated menu.
 
+Read the [installed system and driver audit](system-audit.md) before the
+next trial. New logins use C.UTF-8. The current handset has no battery
+readout. A separate, unsigned gauge candidate passed offline comparison.
+Only its Debian entry selects the modified tree. It has not been booted.
+Keep the working menu for rollback. Next priorities are power, thermal
+management and optional USB networking, followed by Wi-Fi and graphics.
+Use Debian Stable packages for the first GNOME trial.
+
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |

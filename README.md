@@ -116,10 +116,16 @@ installed OS or activating swap. Results so far are from QEMU.
 
 ## Next experiments
 
-1. Check charging, recovery and USB rescue with an encrypted installation.
-2. Check persistence, unplugged cold boot, keyboard behavior and swap.
-3. Once boot and updates are reliable, compare Phosh and GNOME at the
-   same scale. Graphics, suspend, radios and calling need hardware tests.
+The [installed-system audit](docs/system-audit.md) covers the console,
+package checks, expected runtime files and driver gaps. Charging, thermal
+control, network updates and graphics remain unverified.
+
+1. Verify the isolated battery gauge, then thermal management and power.
+   Preserve USB rescue and check unplugged cold boot.
+2. Test optional USB networking alongside the serial console and verify
+   Debian updates. Bring up Wi-Fi and graphics separately.
+3. Try GNOME from Debian 13 Stable on the square panel once those paths
+   are reliable. Keep console login available.
 
 Tinux follows Debian Stable, including security updates. We aim to keep
 board support small and rebuild individual packages only when we can

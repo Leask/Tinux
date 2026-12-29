@@ -61,6 +61,17 @@ ff02::2 ip6-allrouters
 HOSTS
 chmod 0644 "$root/etc/hostname" "$root/etc/hosts"
 chroot "$root" getent -s files hosts Tinux | grep -Eq '^127\.0\.1\.1[[:space:]]'
+# Debian login reads /etc/default/locale through the trixie symlink.
+chroot "$root" /bin/sh -eu <<'LOCALE'
+test "$(readlink /etc/default/locale)" = ../locale.conf
+test ! -L /etc/locale.conf
+if [ ! -e /etc/locale.conf ]; then
+    (umask 022; set -C; printf '%s\n' LANG=C.UTF-8 > /etc/locale.conf)
+fi
+test "$(stat -c %u:%a /etc/locale.conf)" = 0:644
+test "$(cat /etc/default/locale)" = LANG=C.UTF-8
+test "$(env -i PATH=/usr/bin LANG=C.UTF-8 locale charmap)" = UTF-8
+LOCALE
 printf '# No internal storage mounts.\n' > "$root/etc/fstab"
 chroot "$root" dpkg-query -W > "$out/packages.tsv"
 if [ "${TINUX_ROOT_PROFILE:-ram}" = encrypted ]; then

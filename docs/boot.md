@@ -10,6 +10,13 @@ indices. It records package versions and creates a plain ext4 filesystem with
 no partition table or configured local mounts. Builds follow current package
 updates. They are not bit-for-bit reproducible snapshots.
 
+The builder checks the Debian login locale link, supplies
+`LANG=C.UTF-8` in `/etc/locale.conf` when missing and verifies UTF-8
+support with the guest libc. A conflicting setting stops the build.
+The locale step ran twice on a temporary copy of the guest configuration
+in an isolated arm64 VM. It rejected a different language setting and
+a dangling target symlink. The read-only base image digest stayed the same.
+
 No passwords, SSH keys or enabled remote access are provided. A device kernel,
 its matching modules, a DTB and a compatible initramfs are still required.
 The early boot handoff must set up /dev, /proc, /sys and /run, and start
