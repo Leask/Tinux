@@ -1,65 +1,79 @@
-# Planning a persistent Debian root
+# One Debian root and Mac-assisted recovery
 
-**Status. Design for a disposable virtual disk.** The [UFS trial](ufs-trial.md)
-used a RAM root. The next experiment should prove offline boot, updates and
-rollback on virtual storage before selecting a phone layout.
+**Design for the next virtual test.** Run a single writable Debian Stable
+installation on one Btrfs filesystem occupying the existing `userdata`
+partition. Keep the GPT layout and the vendor partitions. There are no
+Debian A/B slots, separate recovery partition or Android dual-boot target.
+The [handset trial](ufs-trial.md) still used a RAM root. Android booted
+again after restoration. No persistent installation has been performed.
 
-## Constraints from the handset
+## Filesystem layout
 
-- The paired user LUN tables show no gap of 1 MiB or more between
-  partitions. Two vendor partitions follow `userdata`. Keep both in place.
-  A factory scatter resize template cannot provide the deployed geometry.
-- [Virtual A/B](recovery.md) shares physical extents inside `super`.
-  Android B has no demonstrated independent boot path here. Preserve
-  both slots, GPT, device calibration, vendor metadata and boot LUNs.
-- The [targeted backup](recovery.md#rooted-android-backup-on-the-test-handset)
-  can restore the tested `boot_a`. It cannot put the original encrypted
-  Android data partition back after formatting.
-- The USB menu can carry a kernel and initramfs. A persistent root still
-  needs an independent boot and recovery path. The Android branch of the
-  experimental menu has yet to be verified on this firmware.
+| Btrfs top level | Normal mount | Purpose |
+| --- | --- | --- |
+| `@` | `/` | Debian, including `/etc`, `/usr`, `/var` and the package database. |
+| `@home` | `/home` | Personal files survive a system rollback. |
+| `snapshots/` | Outside the running root | Ordinary directory holding read-only snapshots of `@`. |
 
-## First virtual experiment
+The two subvolumes share free space. They need no fixed sizes. Leave the
+other directories inside the system subvolume. A plain home directory
+inside `@` would roll back with the system. See the
+[Btrfs subvolume and snapshot documentation](https://btrfs.readthedocs.io/en/latest/btrfs-subvolume.html).
 
-1. Keep the existing diskless boot available. Give QEMU a separate,
-   newly created synthetic data LUN. Use one ext4 filesystem on it
-   with two versioned Debian root images and a separate home directory.
-   The Linux image slots have no relationship to Android A and B.
-2. Use the existing arm64 trixie recipe as the source. Record the root
-   image digest, package list and required kernel, modules, DTB and
-   initramfs for each version. Keep a known-good bundle until the new
-   version has passed a clean restart.
-3. Have the initramfs identify the synthetic disk and check the selected
-   image against an independently trusted manifest before use. Mount the
-   base read-only and place transient writes in RAM. Keep persistent
-   user data separate from the root. Start with a test file and stable
-   machine identity. Decide explicitly which service state must survive.
-4. Build updates into the inactive image from signed Debian Stable,
-   updates and security repositories. Keep the package database and
-   system files in the same version. Stage both the data and manifest
-   durably before changing the boot choice. Never trigger a phone boot
-   partition write from a routine package update.
-5. Power off and cold boot without a root stream. Verify the test file,
-   machine identity and OS version. Repeat with an interrupted update,
-   truncated candidate, missing disk, full storage and unsuccessful first
-   boot. A bad candidate must leave the known-good version selectable.
-   Reject an unknown disk without formatting it or repairing a filesystem.
+Use normal APT updates from Debian Stable, updates and security. Before a
+risky upgrade, finish any package transactions, quiesce stateful services
+and take a read-only snapshot of `@`. Keep enough free space for changed
+blocks and prune old snapshots after verifying a successful restart.
+Rollback includes application state in `/var`. Review compatibility with
+newer user settings and separately back up important files.
 
-Before real deployment the design needs an explicit trust model, a plan
-for persistent state migrations and a tested way to enter rescue without
-either installed root. A checksum stored next to an image only catches
-accidental damage when both are writable.
+## Two boot paths
 
-## Device decision deferred
+- **Normal boot** should mount `subvol=@` by name and then mount
+  `@home`. No Mac or streamed root should be needed.
+- **Rescue** should start independently of `userdata` and receive a
+  maintenance system from the Mac over USB. Default to inspection.
+  Require an explicit repair action before enabling writes. For rollback,
+  keep the failed root, create a writable clone of the chosen snapshot,
+  place it at `@` and verify the mounts before restarting. Leave
+  `@home` untouched. Test interruption during the replacement.
 
-For a dedicated Linux device, one option is to reuse the existing
-`userdata` extent without editing the GPT. Formatting it destroys Android
-data and may prevent normal Android startup. The stock OS or recovery
-could also overwrite Linux data. Restoring `boot_a` alone would then be
-insufficient. This option requires a separate decision and a tested
-recovery procedure.
+A root snapshot cannot restore a separately flashed kernel, DTB or
+initramfs. Keep matching boot artifacts and the known-good rescue bundle
+on the Mac. Keep boot updates separate from routine APT transactions.
+If the boot image itself breaks, the fallback depends on physical
+Fastboot entry and restoring a verified boot image. This firmware
+[rejected temporary Fastboot boot](recovery.md#single-partition-restore).
+There is no demonstrated general recovery path if Fastboot is lost.
 
-Keeping usable Android would require a different storage plan. Neither
-shrinking Android storage nor redirecting the inactive boot slot has
-been validated. No installer, resizing or format operation is part of
-the current project stage.
+## What still needs testing
+
+The [interactive RAM session](usb.md#handset-terminal-results) ran
+unprivileged with UFS disabled. The [UFS probe](ufs-trial.md) used a
+fixed read-only check. Neither can currently repair Btrfs. Both tested
+kernels set `CONFIG_BTRFS_FS=m` and the initramfs disables module loading.
+Build Btrfs into the next normal and rescue kernels with
+`CONFIG_BTRFS_FS=y`. Include Debian's
+[btrfs-progs](https://packages.debian.org/trixie/btrfs-progs) in the
+installed system and RAM rescue environment.
+
+Use a new synthetic disk in QEMU first. Boot without streaming the root,
+make a snapshot, change a package and a home file, then simulate an
+unbootable root. Verify that rescue starts without mounting the installed
+root, that rollback restores the package and its database, and that the
+newer home file survives. Also test an absent disk, full filesystem and
+interrupted rollback. Fail safely without automatic formatting or repair.
+
+## Handset boundary
+
+Two vendor partitions follow `userdata` and the paired GPT has no gap
+of 1 MiB or more between partitions. Leave the Android slot layout and
+shared [Virtual A/B extents](recovery.md) alone. Formatting `userdata`
+destroys Android data and removes the normal Android fallback. Stock
+Android or recovery could overwrite Linux if booted afterward. Restoring
+`boot_a` alone would no longer recover a working Android installation.
+
+Before any real format, demonstrate the independent rescue path, decide
+how to protect data at rest and obtain explicit approval for the wipe.
+Keep external backups. Local snapshots share the same storage and cannot
+recover a lost filesystem or a failed device.

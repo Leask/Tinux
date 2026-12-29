@@ -41,7 +41,7 @@ sh tools/check.sh
 
 ## 後續方向
 
-1. 在虛擬磁碟上演練 [Debian 持久化根檔案系統和版本回退](docs/persistence.md)，保留獨立的 [RAM 啟動路徑](docs/ram.md)。
+1. 在虛擬磁碟上測試[單一 Debian 與 Btrfs 快照](docs/persistence.md)，演練從 Mac 經 USB 載入救援環境，回退系統並保留個人檔案。
 2. 驗證拔線冷啟動，再考慮安裝到內部儲存。
 3. 在同樣的縮放比例下，用主螢幕和實體鍵盤比較 Phosh 與 GNOME。圖形加速、休眠、無線連線和通話仍需逐項實測。
 

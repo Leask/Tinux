@@ -52,8 +52,8 @@ compiler and Linux userspace headers for the console helper check.
 
 ## Next experiments
 
-1. Rehearse a [persistent Debian root and rollback](docs/persistence.md) on virtual disks.
-   Keep the [diskless boot](docs/ram.md) available independently.
+1. Test [one Debian root on Btrfs](docs/persistence.md) on a virtual disk.
+   Rehearse snapshot rollback from an independent USB rescue environment.
 2. Test unplugged cold boot before relying on a host-free installation.
 3. Compare Phosh and GNOME on the main display at the same scale, with
    the physical keyboard. Graphics, suspend, radios and calling still
