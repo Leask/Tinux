@@ -16,6 +16,7 @@ fi
 src=$(realpath "$1")
 mainline=$(realpath "$2")
 cfg=$(realpath "$3")
+helper=$(dirname "$(realpath "$0")")/titan2_wifi_probe.py
 mkdir -m 700 -- "$4"
 out=$(realpath "$4")
 cd "$src"
@@ -39,6 +40,14 @@ if [ "$storage" = yes ]; then
 else
     test ! -e "$dts/$board.dts"
     cp "$cfg/titan2_ram.dts" "$dts/$board.dts"
+fi
+
+if [ "${TINUX_WIFI:-0}" = 1 ]; then
+    test "$target" = encrypted
+    board=mt6878-unihertz-titan2-wifi
+    # The experiment runs on a disposable source tree only.
+    test -f "$helper" || helper=$cfg/titan2_wifi_probe.py
+    python3 -IB "$helper" "$src"
 fi
 
 kbuild() {
@@ -88,6 +97,9 @@ MTU3
         fi
         ;;
 esac
+if [ "${TINUX_WIFI:-0}" = 1 ]; then
+    cat "$cfg/titan2_wifi.config" >> "$fragment"
+fi
 kbuild defconfig
 scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" \
     "$mainline" "$fragment"

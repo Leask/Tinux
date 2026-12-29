@@ -125,10 +125,11 @@ Linux charger control remains disabled. Two
 [direct restarts into stock Fastboot](docs/usb-login.md#restart-directly-into-stock-fastboot)
 worked with the USB cable connected.
 
-1. Verify input power and unplugged cold boot. Preserve USB rescue and
-   check thermal behavior in ordinary use before any load testing.
-2. Test optional USB networking alongside the serial console and verify
-   Debian updates. Bring up Wi-Fi and graphics separately.
+1. Verify [Wi-Fi and single-key SSH](docs/network.md) independently of
+   the USB cable. Check DNS, time and signed Debian updates.
+2. Review charger control, USB power delivery and role switching together.
+   Preserve USB rescue. Check unplugged cold boot and temperatures in
+   ordinary use before load testing or work on graphics.
 3. Try GNOME from Debian 13 Stable on the square panel once those paths
    are reliable. Keep console login available.
 

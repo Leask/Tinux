@@ -130,7 +130,11 @@ for these values. A [second Titan 2 port](https://github.com/npushkarev/titan2-l
 observed discharge on a computer port. No charge current or safety limit
 from that experiment has been applied here.
 
-## Development order
+## Original development order
+
+The steps below record the plan at audit time. The current
+[network plan](network.md) prioritizes Wi-Fi before USB role changes so
+remote maintenance can remain available across cable disconnects.
 
 1. Start with battery observability. Review the
    [MT6878 thermal and frequency nodes](https://github.com/Serlk/titan2-linux/blob/titan2/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-dvfs.dtsi)

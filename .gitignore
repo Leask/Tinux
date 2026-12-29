@@ -17,6 +17,7 @@
 !/.github/workflows/checks.yml
 
 !/configs/
+!/configs/titan2_wifi.config
 !/configs/titan2_encrypted.config
 !/configs/titan2_persistent.config
 !/configs/titan2_ram.config
@@ -36,6 +37,7 @@
 !/docs/inspection.md
 !/docs/persistence.md
 !/docs/power.md
+!/docs/network.md
 !/docs/preflight.md
 !/docs/ram.md
 !/docs/recovery.md
@@ -49,6 +51,7 @@
 !/docs/usb.md
 
 !/tests/
+!/tests/test_wifi.py
 !/tests/crypt_check.sh
 !/tests/crypt_qemu.py
 !/tests/inspect_fixture.sh
@@ -86,6 +89,12 @@
 !/tests/usb_login_qemu.py
 
 !/tools/
+!/tools/titan2_wifi_probe.py
+!/tools/titan2_wifi.py
+!/tools/enroll_ssh.sh
+!/tools/enroll_wifi.sh
+!/tools/tinux_wifi.sh
+!/tools/tinux-wifi.service
 !/tools/acm_loop.sh
 !/tools/boot_ext4.py
 !/tools/boot_ram.py

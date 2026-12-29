@@ -1,0 +1,15 @@
+[Unit]
+Description=Bind Titan 2 Wi-Fi after encrypted disk unlock
+ConditionPathExists=/sys/bus/platform/drivers/mt7921-soc/bind
+ConditionPathExists=/usr/lib/firmware/mediatek/mt6878/WIFI
+After=local-fs.target
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/tinux-wifi
+TimeoutStartSec=25
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

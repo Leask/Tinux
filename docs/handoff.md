@@ -64,9 +64,12 @@ scaling regression. Two [direct restarts into stock Fastboot](usb-login.md#resta
 worked. The physical entry remains essential for recovery. A new image
 still needs its own write approval.
 
-Input power and charging remain unverified. Keep charger control and
-Type-C changes separate. Check unplugged cold boot and ordinary thermal
-behavior, then test optional USB networking before Wi-Fi and graphics.
+Prove [automatic Wi-Fi and key-only SSH](network.md) after disk unlock
+and again after disconnecting USB. Keep calibration, network credentials
+and the enrolled key private. The CPU scaling menu is the fallback for a
+Wi-Fi regression. Input power and charging remain unverified. Review
+charger control and Type-C together once remote access works without
+USB. Check unplugged cold boot and thermal behavior before graphics.
 Use Debian Stable packages for the first GNOME trial.
 
 ## Evidence and limits

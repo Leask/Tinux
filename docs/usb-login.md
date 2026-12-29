@@ -21,8 +21,9 @@ The phone's keyboard is still needed for disk unlock and local login.
    control off. For example, with the verified pathname in `PORT`,
    run `screen "$PORT" 115200`. Press Return for a fresh login prompt.
    Log in as a normal user. Check `tty` for `/dev/ttyGS0` and `id -u`
-   for your UID. Root stays locked. No SSH daemon or network interface
-   is started.
+   for your UID. Root stays locked. The helper starts neither SSH nor a
+   network interface. On an [enrolled system](network.md), Wi-Fi and SSH
+   start independently after disk unlock. Turning off USB leaves them up.
 5. Type `exit` in the remote shell and wait for a fresh login prompt.
    On the phone run `sudo /run/usb off` to stop the getty and remove
    the gadget. Use `sudo /run/usb status` to check it. A reboot drops
