@@ -10,7 +10,7 @@ on its square display. Android userspace stayed out of the boot path.
 **Experimental.** Debian ran in RAM, but starting it required temporarily
 overwriting `boot_a`. The tested Fastboot rejected `boot`. Losing access
 to Fastboot could leave the phone unusable. This repository contains
-source and test procedures only. The installer runs only in QEMU. No flashable image is distributed.
+source and test procedures only. Installation has only been tested in QEMU. No flashable image is distributed.
 
 ## What ran on the phone
 
@@ -67,9 +67,14 @@ synthetic UFS partition. Two starts through the virtual Titan 2 loader
 needed no USB connection. A separate rescue entry detected a missing
 root. The menu contains no Android kernel or installation entry.
 
+The [encrypted installation lab](docs/encryption.md) puts Debian and an
+8 GiB swapfile inside one LUKS2 volume. The operator sets one initial
+passphrase for disk unlock and the first sudo account. Root stays locked.
+The temporary installer and permanent menu both include USB RAM rescue.
+
 ## Next experiments
 
-1. Adapt the text-only installation to the phone. Keep the USB rescue
+1. Verify the encrypted installer on the phone. Keep the USB rescue
    entry usable after a failed installation. Check charging and Recovery
    separately before relying on unattended boot.
 2. Verify a persistent root, unplugged cold boot, the keyboard and swap.

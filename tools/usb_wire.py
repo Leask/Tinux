@@ -56,22 +56,28 @@ def write_all(fd: int, data: bytes, seconds: int) -> None:
         pending = pending[count:]
 
 
-def expect(fd: int, frame: bytes, seconds: int) -> None:
+def receive(fd: int, length: int, seconds: int,
+            prefix: bytes | None = None) -> bytes:
     end = time.monotonic() + seconds
     got = bytearray()
-    while len(got) < len(frame):
+    while len(got) < length:
         left = end - time.monotonic()
         if left <= 0 or not select.select([fd], [], [], left)[0]:
             raise TimeoutError('USB response timed out')
         try:
-            chunk = os.read(fd, len(frame) - len(got))
+            chunk = os.read(fd, length - len(got))
         except BlockingIOError:
             continue
         if not chunk:
             raise OSError('Disconnected during handshake')
         got.extend(chunk)
-        if not frame.startswith(got):
+        if prefix is not None and not prefix.startswith(got):
             raise ValueError('Unexpected USB response')
+    return bytes(got)
+
+
+def expect(fd: int, frame: bytes, seconds: int) -> None:
+    receive(fd, len(frame), seconds, frame)
 
 
 def transfer(fd: int, data: bytes, root_hash: str, case: str = 'ok') -> None:

@@ -26,6 +26,10 @@ packages=systemd-sysv,udev,dbus,iproute2,kmod,ca-certificates
 case "${TINUX_ROOT_PROFILE:-ram}" in
     ram) ;;
     persistent) packages="$packages,btrfs-progs" ;;
+    encrypted)
+        packages="$packages,btrfs-progs,login,passwd,sudo,adduser"
+        packages="$packages,cryptsetup-bin"
+        ;;
     *) echo 'Unknown TINUX_ROOT_PROFILE' >&2; exit 2 ;;
 esac
 mmdebstrap --architectures=arm64 --variant=minbase --format=directory \
@@ -49,6 +53,19 @@ fi
 printf 'tinux\n' > "$root/etc/hostname"
 printf '# No internal storage mounts.\n' > "$root/etc/fstab"
 chroot "$root" dpkg-query -W > "$out/packages.tsv"
+if [ "${TINUX_ROOT_PROFILE:-ram}" = encrypted ]; then
+    # Export the standard Debian early unlock tools with their SONAMEs.
+    # The receiver installs these as files in a merged-/usr initramfs.
+    chroot "$root" ldd /usr/sbin/cryptsetup > "$out/ldd.txt"
+    if grep -q 'not found' "$out/ldd.txt"; then exit 1; fi
+    {
+        echo usr/sbin/cryptsetup
+        awk '$2 == "=>" && $3 ~ /^\// {print $3}
+             $1 ~ /^\// {print $1}' "$out/ldd.txt" |
+            sed -E 's|^/(usr/)?lib/|usr/lib/|'
+    } > "$out/crypto.list"
+    tar -C "$root" -chf "$out/crypto.tar" -T "$out/crypto.list"
+fi
 truncate -s 1G "$image"
 mkfs.ext4 -q -L TINUX_ROOT -d "$root" "$image"
 e2fsck -fn "$image"

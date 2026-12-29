@@ -18,5 +18,9 @@ if [ "$(uname -s)" = Linux ]; then
         tools/ufs_guard.c
     cc -std=c11 -Wall -Wextra -Werror -DTINUX_PREFLIGHT -fsyntax-only \
         tools/ufs_guard.c
+    for profile in 1 2; do
+        cc -std=c11 -Wall -Wextra -Werror -DTINUX_TARGET=$profile \
+            -fsyntax-only tools/ufs_guard.c
+    done
 fi
 python3 -I -B -m unittest discover -s tests -v

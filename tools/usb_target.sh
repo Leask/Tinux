@@ -59,7 +59,13 @@ usb_receive() {
     echo "$vid" > "$gadget/idVendor"
     echo "$pid" > "$gadget/idProduct"
     mkdir "$gadget/strings/0x409"
-    echo 'Tinux RAM' > "$gadget/strings/0x409/product"
+    product='Tinux RAM'
+    protocol=TINUX1
+    if [ "${install:-no}" = yes ] && [ -f /tinux-permit ]; then
+        product='Tinux Install'
+        protocol=TINUX5
+    fi
+    echo "$product" > "$gadget/strings/0x409/product"
     echo 'Tinux' > "$gadget/strings/0x409/manufacturer"
     mkdir "$gadget/configs/c.1" "$gadget/functions/acm.ram"
     test "$(cat "$gadget/functions/acm.ram/port_num")" = 0
@@ -78,10 +84,14 @@ usb_receive() {
     done
     test "$(cat "$udc/state")" = configured
     if [ -f /tinux-relay ]; then relay_start; fi
+    receive_stream
+}
+
+receive_stream() {
     step=hello
     echo TINUX_USB_WAIT
-    usb_expect 'TINUX1 HELLO' 60
-    usb_message "TINUX1 READY $wire_size $wire_digest"
+    usb_expect "$protocol HELLO" 60
+    usb_message "$protocol READY $wire_size $wire_digest"
     step=transport
     echo 'Receiving Debian 13 into RAM'
     rc=0
@@ -96,23 +106,41 @@ usb_receive() {
     actual=$(sha256sum root.gz)
     if [ "${actual%% *}" != "$wire_digest" ]; then
         echo 'Wire digest mismatch'
-        usb_message 'TINUX1 REJECT'
-        usb_expect 'TINUX1 ACK' 5
+        usb_message "$protocol REJECT"
+        usb_expect "$protocol ACK" 5
         stop
     fi
     echo TINUX_USB_WIRE_OK
 }
 
 usb_finish() {
-    step=ack
-    usb_message "TINUX1 VERIFIED $digest"
-    usb_expect 'TINUX1 ACK' 10
+    finish_stream
     if [ -f /tinux-relay ]; then wait "$relay"; fi
     exec 4>&-
     echo '' > "$gadget/UDC"
     state=$(cat "$gadget/UDC")
     test -z "$state"
     echo TINUX_USB_UNBOUND
+}
+
+finish_stream() {
+    step=ack
+    if [ "$protocol" = TINUX5 ]; then
+        step=permit
+        nonce=$(cat /proc/sys/kernel/random/uuid)
+        test "${#nonce}" = 36
+        usb_message "TINUX5 VERIFIED $digest $nonce"
+        usb_expect "TINUX5 ERASE $nonce" 10
+        timeout 5 head -c 64 <&4 > token
+        test "$(stat -c %s token)" = 64
+        actual=$(sha256sum token)
+        rm token
+        test "${actual%% *}" = "$(cat /tinux-permit)"
+        echo TINUX_PERMIT_OK
+    else
+        usb_message "TINUX1 VERIFIED $digest"
+        usb_expect 'TINUX1 ACK' 10
+    fi
 }
 
 controller_name=11201000.usb0

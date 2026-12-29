@@ -29,7 +29,7 @@ board=mt6878-unihertz-titan2-ram
 status=disabled
 dts=arch/arm64/boot/dts/mediatek
 case "$target" in
-    ufs-probe|persistent|rescue|rescue-virt) storage=yes ;;
+    ufs-probe|persistent|encrypted|rescue|rescue-virt) storage=yes ;;
     virt|mtu3) storage=no ;;
     *) echo 'Unknown TINUX_TARGET' >&2; exit 2 ;;
 esac
@@ -50,7 +50,7 @@ case "$target" in
     virt)
         cp "$cfg/titan2_ram.config" "$fragment"
         ;;
-    mtu3|ufs-probe|persistent|rescue|rescue-virt)
+    mtu3|ufs-probe|persistent|encrypted|rescue|rescue-virt)
         sed '/^CONFIG_USB_DUMMY_HCD=/d; /^CONFIG_USB_ACM=/d' \
             "$cfg/titan2_ram.config" > "$fragment"
         cat >> "$fragment" <<'MTU3'
@@ -77,9 +77,13 @@ MTU3
                 printf '%s\n' CONFIG_USB_DUMMY_HCD=y CONFIG_USB_ACM=y \
                     >> "$fragment"
             fi
-            if [ "$target" = persistent ]; then
+            if [ "$target" = persistent ] || [ "$target" = encrypted ]; then
                 sed -i '/^# CONFIG_SWAP is not set$/d' "$fragment"
                 cat "$cfg/titan2_persistent.config" >> "$fragment"
+                if [ "$target" = encrypted ]; then
+                    sed -i '/^# CONFIG_MD is not set$/d' "$fragment"
+                    cat "$cfg/titan2_encrypted.config" >> "$fragment"
+                fi
             fi
         fi
         ;;
@@ -104,7 +108,7 @@ if [ "$target" != virt ] && [ "$target" != rescue-virt ]; then
     grep -Fxq '# CONFIG_USB_ACM is not set' "$out/.config"
 fi
 deny='MTD|BLK_DEV_NBD|BLK_DEV_RAM'
-if [ "$target" = persistent ]; then
+if [ "$target" = persistent ] || [ "$target" = encrypted ]; then
     deny="$deny|ZSWAP"
     grep -Fxq 'CONFIG_SWAP=y' "$out/.config"
     grep -Fxq 'CONFIG_BTRFS_FS=y' "$out/.config"
@@ -113,7 +117,12 @@ else
 fi
 if [ "$storage" = yes ]; then
     deny="$deny|SCSI_UFS_BSG|SCSI_UFS_CRYPTO|RPMB|BLK_DEV_BSG|CHR_DEV_SG"
-    deny="$deny|MD|MMC|ZRAM|BLK_DEV_NVME|SCSI_SCAN_ASYNC|HIBERNATION"
+    deny="$deny|MMC|ZRAM|BLK_DEV_NVME|SCSI_SCAN_ASYNC|HIBERNATION"
+    if [ "$target" = encrypted ]; then
+        deny="$deny|BLK_DEV_MD|DM_SNAPSHOT|DM_THIN_PROVISIONING|DM_RAID"
+    else
+        deny="$deny|MD"
+    fi
     grep -Fxq 'CONFIG_SCSI_UFS_MEDIATEK=y' "$out/.config"
 else
     deny="$deny|SCSI_UFS.*|PHY_MTK_UFS"

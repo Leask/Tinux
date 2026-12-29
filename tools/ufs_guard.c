@@ -1,4 +1,4 @@
-/* Early inventory for the isolated Tinux trial. No block data I/O. */
+/* Early UFS protection. No block data I/O. */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <err.h>
@@ -16,7 +16,16 @@
 #include <sys/sysmacros.h>
 #include <unistd.h>
 
-#if defined(TINUX_PREFLIGHT) && defined(TINUX_UFS_LAB)
+#if defined(TINUX_TARGET) && defined(TINUX_UFS_LAB)
+#error "Select a single target"
+#endif
+#if defined(TINUX_TARGET) && TINUX_TARGET != 1 && TINUX_TARGET != 2
+#error "Unknown target"
+#endif
+#if defined(TINUX_UFS_LAB) || defined(TINUX_TARGET)
+#define TINUX_WINDOW
+#endif
+#if defined(TINUX_PREFLIGHT) && defined(TINUX_WINDOW)
 #error "The preflight guard must never include lab writes"
 #endif
 
@@ -35,8 +44,8 @@ static char host[PATH_MAX];
 static unsigned index_no;
 static bool pci, lock, rescue;
 
-#ifdef TINUX_UFS_LAB
-/* Compiled only into the disposable PCI test. Never a board feature. */
+#ifdef TINUX_WINDOW
+/* Absent from the ordinary rescue and preflight guards. */
 static char parent_node[PATH_MAX], target_node[PATH_MAX];
 static bool parent_rw, target_rw;
 #endif
@@ -198,7 +207,7 @@ static void protect(const char *name, const char *dir)
     int ro = 1, expected = 1;
     if (lock)
         verify(ioctl(fd, BLKROSET, &ro) == 0, "setro");
-#ifdef TINUX_UFS_LAB
+#ifdef TINUX_WINDOW
     if ((parent_rw && !strcmp(parent_node, name)) ||
         (target_rw && !strcmp(target_node, name)))
         expected = 0;
@@ -287,7 +296,7 @@ static void inventory(void)
         parents++;
     }
     verify(parents == 3, "missing-disk");
-#ifdef TINUX_UFS_LAB
+#ifdef TINUX_WINDOW
     if (!*parent_node) {
         fmt(parent_node, "%s", disks[2]);
         fmt(target_node, "%s75", disks[2]);
@@ -321,22 +330,9 @@ static void inventory(void)
     verify(count == PARTS, "partition-count");
 }
 
-#ifdef TINUX_UFS_LAB
-static void writable(const char *name)
+#ifdef TINUX_WINDOW
+static void inactive_swap(void)
 {
-    char path[PATH_MAX];
-    fmt(path, "/dev/%s", name);
-    int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
-    int ro = 0;
-    verify(fd >= 0 && ioctl(fd, BLKROSET, &ro) == 0, "lab-enable");
-    close(fd);
-}
-
-static void lab(const char *action)
-{
-    /* Only the QEMU PCI controller and the 12 GiB test partition. */
-    verify(pci && getppid() == 1 && layout[74].start == 16384 &&
-           layout[74].size == 25165824, "fixture");
     if (!access("/proc/swaps", F_OK)) {
         FILE *f = input("/proc/swaps");
         char line[512];
@@ -346,15 +342,52 @@ static void lab(const char *action)
     } else {
         verify(errno == ENOENT, "swap-state");
     }
+}
+
+static void writable(const char *name)
+{
+    char path[PATH_MAX];
+    fmt(path, "/dev/%s", name);
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    int ro = 0;
+    verify(fd >= 0 && ioctl(fd, BLKROSET, &ro) == 0, "enable");
+    close(fd);
+}
+
+static void window(const char *action)
+{
+#ifdef TINUX_TARGET
+    verify(getppid() == 1 && !strcmp(action, "target-open"), "target-pid");
+    /* The pinned profile also checks the exact start and length of every
+     * partition. Never accept the small virtual target on physical UFS. */
+#if TINUX_TARGET == 1
+    verify(!pci && layout[74].size > (400ULL << 21) &&
+           layout[74].size < (490ULL << 21), "board-window");
+#else
+    verify(pci && layout[74].start == 16384 && layout[74].size == 25165824,
+           "virtual-window");
+#endif
+#else
+    /* Only the QEMU PCI controller and the 12 GiB test partition. */
+    verify(pci && getppid() == 1 && layout[74].start == 16384 &&
+           layout[74].size == 25165824, "fixture");
+#endif
+    inactive_swap();
     controller();
     scsi();
+#ifdef TINUX_TARGET
+    lock = false;
+#else
     lock = !strcmp(action, "lab-lock");
+#endif
     inventory();
+#ifdef TINUX_UFS_LAB
     if (lock) {
         puts("TINUX_LAB_LOCKED");
         return;
     }
     verify(!strcmp(action, "lab-open"), "lab-action");
+#endif
     char path[PATH_MAX], line[256];
     fmt(path, BLOCK "%s/uevent", target_node);
     FILE *f = input(path);
@@ -380,10 +413,14 @@ static void lab(const char *action)
 int main(int argc, char **argv)
 {
     verify(argc == 3, "arguments");
-#ifdef TINUX_UFS_LAB
+#ifdef TINUX_WINDOW
+#ifdef TINUX_TARGET
+    if (!strcmp(argv[1], "target-open")) {
+#else
     if (!strncmp(argv[1], "lab-", 4)) {
+#endif
         profile(argv[2]);
-        lab(argv[1]);
+        window(argv[1]);
         return 0;
     }
 #endif
@@ -391,7 +428,10 @@ int main(int argc, char **argv)
     rescue = !strcmp(argv[1], "seal") || !strcmp(argv[1], "sealed");
     verify(rescue || lock || !strcmp(argv[1], "check"), "phase");
     profile(argv[2]);
-#ifdef TINUX_PREFLIGHT
+#ifdef TINUX_TARGET
+    verify(!rescue && getppid() == 1, "target-phase");
+    inactive_swap();
+#elif defined(TINUX_PREFLIGHT)
     /* The disk kernel supports swap. PID 1 must never activate it here. */
     verify(!rescue && getppid() == 1, "preflight");
     FILE *f = input("/proc/swaps");

@@ -16,6 +16,7 @@
 !/.github/workflows/checks.yml
 
 !/configs/
+!/configs/titan2_encrypted.config
 !/configs/titan2_persistent.config
 !/configs/titan2_ram.config
 !/configs/titan2_ram.dts
@@ -26,6 +27,7 @@
 !/docs/
 !/docs/boot.md
 !/docs/bringup.md
+!/docs/encryption.md
 !/docs/getting-started.md
 !/docs/installer.md
 !/docs/persistence.md
@@ -39,6 +41,8 @@
 !/docs/usb.md
 
 !/tests/
+!/tests/crypt_check.sh
+!/tests/crypt_qemu.py
 !/tests/install_check.sh
 !/tests/install_menu.py
 !/tests/install_qemu.py
@@ -49,6 +53,7 @@
 !/tests/preflight_qemu.py
 !/tests/rescue_fixture.sh
 !/tests/rescue_qemu.py
+!/tests/test_crypt.py
 !/tests/test_install.py
 !/tests/test_persistent.py
 !/tests/test_preflight.py
@@ -72,12 +77,18 @@
 !/tools/build_rootfs.sh
 !/tools/check.sh
 !/tools/check_index.py
+!/tools/crypt_device.sh
+!/tools/crypt_format.sh
+!/tools/crypt_init.sh
+!/tools/crypt_install.sh
+!/tools/crypt_menu.py
 !/tools/disk_init.sh
 !/tools/exchange_root.sh
 !/tools/factory_audit.py
 !/tools/inspect_ota.py
 !/tools/install_init.sh
 !/tools/install_root.sh
+!/tools/install_wire.py
 !/tools/menu_lab.py
 !/tools/menu_policy.py
 !/tools/preflight.sh

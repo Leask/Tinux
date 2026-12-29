@@ -80,9 +80,14 @@ def assemble(args: argparse.Namespace, *, virtual: bool) -> list[str]:
     out = args.out
     initrd = out / 'shared.img'
     extend(out / 'receiver.img', initrd, files)
+    return pack(args, out, initrd, menu(virtual), virtual, 'preflight')
+
+
+def pack(args: argparse.Namespace, out: Path, initrd: Path, content: bytes,
+         virtual: bool, stem: str = 'menu') -> list[str]:
     conf = out / 'extlinux.conf'
-    conf.write_bytes(menu(virtual))
-    image = out / 'preflight.img'
+    conf.write_bytes(content)
+    image = out / (stem + '.img')
     pack = [sys.executable, '-I', '-B', args.packer, '--loader', args.loader,
             '--conf', conf, '--out', image]
     if virtual:
@@ -107,8 +112,8 @@ def assemble(args: argparse.Namespace, *, virtual: bool) -> list[str]:
     require(len(blob) + 65536 <= PARTITION, 'no AVB headroom')
     raw = audit(blob, args.loader.read_bytes(), expected, version, address)
     if virtual:
-        (out / 'preflight.pack').write_bytes(raw)
-    print('Verified preflight pack', len(blob), 'bytes', flush=True)
+        (out / (stem + '.pack')).write_bytes(raw)
+    print('Verified dual menu', len(blob), 'bytes', flush=True)
     return cmd
 
 
