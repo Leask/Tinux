@@ -61,6 +61,9 @@ with missing storage or damaged Btrfs metadata. Inventory mode
 checks disk geometry. A separate inspection mode checks the two
 subvolumes read-only.
 
+The [two-entry preflight](docs/preflight.md) pairs a read-only disk kernel
+check with a separate USB rescue kernel. Both require manual selection.
+
 The [installer lab](docs/installer.md) writes a new Debian system to a
 synthetic UFS partition. Two starts through the virtual Titan 2 loader
 needed no USB connection. A separate rescue entry detected a missing

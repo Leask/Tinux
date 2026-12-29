@@ -130,6 +130,10 @@ def layout(parts: dict[str, bytes], last: int) -> Layout:
 
 
 def baseline(folder: Path, inputs: Inputs) -> Layout:
+    return verified_gpt(folder, inputs)[0]
+
+
+def verified_gpt(folder: Path, inputs: Inputs) -> tuple[Layout, list[dict]]:
     """Match both reads to the original, independently retained manifest."""
     records = inputs.document(folder / 'gpt.json')
     require(isinstance(records, list) and len(records) == 5, 'manifest')
@@ -163,7 +167,7 @@ def baseline(folder: Path, inputs: Inputs) -> Layout:
         require(a == b and hashlib.sha256(a).hexdigest() == row['sha256'],
                 'fragment mismatch')
         parts[name] = a
-    return layout(parts, last)
+    return layout(parts, last), records
 
 
 def check_reports(disk: Layout, lun: int, paths: list[Path],

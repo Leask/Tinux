@@ -16,5 +16,7 @@ if [ "$(uname -s)" = Linux ]; then
         tools/ufs_guard.c
     cc -std=c11 -Wall -Wextra -Werror -DTINUX_UFS_LAB -fsyntax-only \
         tools/ufs_guard.c
+    cc -std=c11 -Wall -Wextra -Werror -DTINUX_PREFLIGHT -fsyntax-only \
+        tools/ufs_guard.c
 fi
 python3 -I -B -m unittest discover -s tests -v

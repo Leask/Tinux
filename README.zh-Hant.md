@@ -45,6 +45,8 @@ sh tools/check.sh
 
 [USB 救援測試](docs/rescue.md)已在 QEMU 驗證，即使沒有磁碟或 Btrfs 損壞，仍能從 Mac 傳入 Debian，在 RAM 內啟動。基本模式只核對磁碟配置，另選檢查模式才會唯讀掛載並確認兩個子卷。
 
+[雙入口預檢](docs/preflight.md)搭配磁碟核心唯讀檢查與獨立的 USB 救援核心，兩個入口都需要手動選擇。
+
 [安裝器演練](docs/installer.md)已把 Debian 裝進模擬 UFS 分區，透過虛擬 Titan 2 啟動器連續兩次在沒有 USB 的情況下開機。移走根子卷後，獨立救援入口正確回報根系統遺失。選單只有 Debian 和救援兩項。
 
 ## 後續方向

@@ -104,8 +104,8 @@ and read-only inventory with Android intact. The installer deliberately
 accepts only a new virtual target. A phone needs its own verified write
 policy, a recovery route for an incomplete install, local credentials
 and an explicit decision about encryption of the root and swapfile.
-Also check bootloader behavior for charging and recovery modes with no
-Android entry. A controlled failed provisioner does not test sudden
+The [two-entry preflight](preflight.md) requires manual selection in
+all modes. Power-off charging and Recovery still need hardware tests. A controlled failed provisioner does not test sudden
 power loss. Formatting real `userdata` would remove Android data and
 the normal Android fallback. Restoring only `boot_a` would no longer
 restore that installation.

@@ -29,6 +29,7 @@
 !/docs/getting-started.md
 !/docs/installer.md
 !/docs/persistence.md
+!/docs/preflight.md
 !/docs/ram.md
 !/docs/recovery.md
 !/docs/rescue.md
@@ -45,10 +46,12 @@
 !/tests/layout_init.sh
 !/tests/layout_maintenance.sh
 !/tests/persistent_qemu.py
+!/tests/preflight_qemu.py
 !/tests/rescue_fixture.sh
 !/tests/rescue_qemu.py
 !/tests/test_install.py
 !/tests/test_persistent.py
+!/tests/test_preflight.py
 !/tests/test_ram.py
 !/tests/test_recovery.py
 !/tests/test_rescue.py
@@ -76,6 +79,9 @@
 !/tools/install_init.sh
 !/tools/install_root.sh
 !/tools/menu_lab.py
+!/tools/menu_policy.py
+!/tools/preflight.sh
+!/tools/preflight_menu.py
 !/tools/provision_root.sh
 !/tools/qemu_smoke.py
 !/tools/ram_init.sh

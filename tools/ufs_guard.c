@@ -16,6 +16,10 @@
 #include <sys/sysmacros.h>
 #include <unistd.h>
 
+#if defined(TINUX_PREFLIGHT) && defined(TINUX_UFS_LAB)
+#error "The preflight guard must never include lab writes"
+#endif
+
 #define PARTS 77
 #define BLOCK "/sys/class/block/"
 #define DT "/sys/firmware/devicetree/base/soc@0/ufshci@112b0000"
@@ -387,7 +391,17 @@ int main(int argc, char **argv)
     rescue = !strcmp(argv[1], "seal") || !strcmp(argv[1], "sealed");
     verify(rescue || lock || !strcmp(argv[1], "check"), "phase");
     profile(argv[2]);
+#ifdef TINUX_PREFLIGHT
+    /* The disk kernel supports swap. PID 1 must never activate it here. */
+    verify(!rescue && getppid() == 1, "preflight");
+    FILE *f = input("/proc/swaps");
+    char line[512];
+    verify(fgets(line, sizeof(line), f) && !strncmp(line, "Filename", 8)
+           && fgetc(f) == EOF && feof(f), "swap-active");
+    fclose(f);
+#else
     verify(access("/proc/swaps", F_OK) && errno == ENOENT, "swap");
+#endif
     if (rescue) {
         seal();
         puts("TINUX_RESCUE_SEALED");
