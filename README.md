@@ -121,7 +121,7 @@ package checks, expected runtime files and driver gaps. On encrypted
 Debian, the [power trials](docs/power.md#cpu-scaling-trial) verified the
 battery gauge, 23 SoC temperature zones and two CPU frequency policies
 using `schedutil`. All twelve CPU zones have passive cooling links.
-Linux charger control remains disabled. The phone supports
+The phone supports
 [direct restarts into stock Fastboot](docs/usb-login.md#restart-directly-into-stock-fastboot)
 with the cable connected.
 
@@ -131,10 +131,14 @@ APT refresh passed. The first Wi-Fi build had a firmware timeout.
 The [revised build](docs/network.md#physical-result-with-the-change)
 completed one warm boot without it.
 
-1. Review the [offline checks](docs/power.md#combined-type-c-trial-offline-only)
-   for charging, USB power delivery and role switching.
-   Preserve USB rescue. Check unplugged cold boot and temperatures in
-   ordinary use before load testing or work on graphics.
+The [Type-C trial](docs/power.md#handset-power-and-usb-results) enabled
+Linux charger control on the Debian entry. The phone accepted 5 V from
+a computer and negotiated 9 V from a PD adapter. It powered a working
+USB keyboard and returned to the computer's serial login prompt.
+The battery was near full, so sustained net charging remains unverified.
+
+1. Measure net charging at a lower state of charge, check unplugged cold
+   boot and observe ordinary temperatures. Preserve USB rescue.
 2. Try GNOME from Debian 13 Stable on the square panel once those paths
    are reliable. Keep console login available.
 

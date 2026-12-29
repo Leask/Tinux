@@ -72,11 +72,13 @@ sh tools/check.sh
 
 [實機系統與驅動盤點](docs/system-audit.md)記錄已通過的終端、套件與儲存檢查，以及尚待驗證的功能。
 
-[供電與調頻實測](docs/power.md#cpu-scaling-trial)已確認電量計、23 個 SoC 測溫點與兩組採用 `schedutil` 的 CPU 調頻策略。12 個 CPU 測溫點都有被動降頻連結。Linux 充電控制仍停用。保留接線時，可從 Debian [直接重啟至原廠 Fastboot](docs/usb-login.md#restart-directly-into-stock-fastboot)。
+[供電與調頻實測](docs/power.md#cpu-scaling-trial)已確認電量計、23 個 SoC 測溫點與兩組採用 `schedutil` 的 CPU 調頻策略。12 個 CPU 測溫點都有被動降頻連結。保留接線時，可從 Debian [直接重啟至原廠 Fastboot](docs/usb-login.md#restart-directly-into-stock-fastboot)。
 
 磁碟解鎖後，[Wi-Fi 與單一金鑰 SSH](docs/network.md) 會自動啟動。USB 登入保持關閉時，已透過 Wi-Fi 登入，並驗證 DNS、網路校時和 APT 簽章索引更新。第一版會出現韌體逾時，[修正版](docs/network.md#physical-result-with-the-change) 在一次實機重啟中未再出現。
 
-1. [充電、USB PD 與角色切換](docs/power.md#combined-type-c-trial-offline-only)已做離線比對，仍待實機驗證。保留 USB 救援，驗證拔線冷啟動與日常溫度，再考慮負載測試和圖形。
+[供電與 USB 角色測試](docs/power.md#handset-power-and-usb-results)在 Debian 入口啟用了 Linux 充電控制。手機可從電腦接收 5 V，也能與 PD 充電器協商到 9 V。手機可為外接 USB 鍵盤供電，並已確認能打字，換回電腦後再次出現 USB 登入提示。測試時電池接近滿電，仍待驗證能否持續充入電量。
+
+1. 等電量自然下降再量充電電流及剩餘電量的變化，另測拔線冷啟動與日常溫度。保留 USB 救援。
 2. 基礎功能穩定後，使用 Debian 13 穩定庫提供的 GNOME 測試方形螢幕，保留純文字登入。
 
 系統以 Debian Stable 和安全更新為基礎。裝置核心、模組、裝置樹與 initramfs 分開管理。

@@ -7,9 +7,9 @@ The installed console is usable. Charging, thermal management, network
 updates and an accelerated desktop still need work. No subsequent hardware
 change is implied by the offline results below.
 
-The hardware table below describes the pre-gauge boot. See the
-[subsequent power trials](power.md#cpu-scaling-trial) for the latest
-battery, SoC temperature and CPU frequency checks.
+The hardware table describes the pre-gauge boot. Later trials cover
+[thermal monitoring and CPU scaling](power.md#cpu-scaling-trial),
+[Wi-Fi and SSH](network.md) and [PD and USB host operation](power.md#handset-power-and-usb-results).
 
 ## Base system
 

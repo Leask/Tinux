@@ -56,12 +56,13 @@ archives with their original source revision. Do not apply the updater
 again to an already updated menu.
 
 Read the [installed system and driver audit](system-audit.md) before the
-next trial. New logins use C.UTF-8. The last working menu has the
-[SH366100 gauge, LVTS and CPU scaling](power.md#cpu-scaling-trial) and
-[Wi-Fi](network.md) on the Debian path only. Preserve both private
-copies of the revised Wi-Fi build. Use that build as the rollback target
-for the power trial. The previous Wi-Fi revision reset the radio once
-during startup. The scaling build is the fallback without Wi-Fi.
+next trial. New logins use C.UTF-8. The working Debian entry includes
+[SH366100, LVTS and CPU scaling](power.md#cpu-scaling-trial),
+[revised Wi-Fi](network.md) and [Type-C support](power.md#handset-power-and-usb-results).
+Preserve the two verified copies of this signed menu and the two copies
+of the preceding Wi-Fi revision for rollback. The first Wi-Fi revision
+reset the radio once during startup. The scaling build is the fallback
+without Wi-Fi.
 
 Local disk unlock starts Wi-Fi and key-only SSH automatically on the
 enrolled system. Confirm the pinned SSH host key. Check that the MT7921
@@ -70,19 +71,18 @@ login helper remains manual. [Direct Fastboot restarts](usb-login.md#restart-dir
 worked with USB attached. Keep physical recovery available and obtain
 specific write approval before changing the active menu.
 
-Review input power, charging and Type-C together. Unplugged cold boot,
-sleep, USB host operation and end-to-end IPv6 are still open. Use
-Debian Stable packages for the first GNOME trial.
-
-The [combined power trial](power.md#combined-type-c-trial-offline-only)
-has an offline checker. Keep the revised Wi-Fi build as the working
-baseline. Do not treat offline results as a completed hardware trial.
+One running phone switched between computer power, a fixed 9 V PD
+contract, a working USB keyboard and the original computer port. The
+serial login prompt returned. Keep charging in suspend off. Check net
+battery gain at a lower state of charge with the phone awake and attended.
+Unplugged cold boot, sleep, sustained charging and end-to-end IPv6 remain
+open. Use Debian Stable packages for the first GNOME trial.
 
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |
 | --- | --- | --- |
-| [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Unplugged cold boot, charging and keyboard behavior after login. |
+| [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Unplugged cold boot, sustained net charging and broader keyboard coverage. |
 | [Recovery](recovery.md) | Two reads of 23 targeted partitions and five GPT regions. Original `boot_a` restored after trials. | No whole-device restore. A working physical Fastboot entry is essential. Slot B is unproven. |
 | [Encrypted guest](encryption.md#observed-results) | Synthetic UFS install, two boots, login, sudo, swap and interrupted installation. | Retry behavior on the physical keypad and abrupt power loss on real UFS. |
 | [Rescue](rescue.md#handset-inventory) | The handset returned `INVENTORY_OK` from independent Debian in RAM. [Read-only encrypted inspection](inspection.md) runs in a separate QEMU experiment. | Unlock and repair of a real encrypted root. Inventory alone cannot establish either. |

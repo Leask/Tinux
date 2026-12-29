@@ -22,19 +22,17 @@
 
 第二次單獨更新 `boot_a` 時，加入[專用 GPT 讀取工具](encryption.md#delay-before-the-disk-passphrase)並保留手動 USB 登入。請分開保留本版、前一版 USB 選單與原始配對映像。新版 `crypto.tar` 必須包含 ARM64 版 GNU dd。舊映像用對應版本檢查，已更新的選單不應重複套用。
 
-接手前先看[實機系統與驅動盤點](system-audit.md)。新登入已驗證 C.UTF-8。目前實測的 Debian 入口具備[電量計、LVTS 與 CPU 調頻](power.md#cpu-scaling-trial)和 [Wi-Fi](network.md)。請保留兩份已核驗的無線修正版作為下一輪供電測試的回退目標。前一版啟動時會重設無線晶片一次。若要回到無 Wi-Fi 的版本，可用調頻版。
+接手前先看[實機系統與驅動盤點](system-audit.md)。新登入已驗證 C.UTF-8。目前實測的 Debian 入口具備[電量計、LVTS 與 CPU 調頻](power.md#cpu-scaling-trial)、[修正版 Wi-Fi](network.md) 和 [USB 供電與角色切換](power.md#handset-power-and-usb-results)。請保留兩份已核驗的供電版選單，另保留兩份無線修正版作為回退目標。最早的無線版在開機時會重設無線晶片一次。若要回到無 Wi-Fi 的版本，可用調頻版。
 
 這台完成設定的手機在磁碟解鎖後會自動連線並啟動單一金鑰 SSH。登入前核對主機金鑰，登入後檢查 MT7921 逾時有沒有再出現。校準檔、網路設定與金鑰不可公開。USB 終端維持手動啟用。接線時可[直接重啟至原廠 Fastboot](usb-login.md#restart-directly-into-stock-fastboot)，仍須保留實體按鍵救援路徑。寫入新映像須另外取得授權。
 
-下一步一併評估充電、PD 和 USB 角色切換。拔線冷啟動、休眠、USB 主機和 IPv6 端對端連線仍待驗證。第一輪 GNOME 採用 Debian 13 穩定庫。
-
-[充電與 USB 角色整合](power.md#combined-type-c-trial-offline-only)已加入離線檢查。手機仍以無線修正版為基準，實機供電尚未驗證。
+本輪在同一次開機中測過電腦供電、固定 9 V PD、外接鍵盤打字與接回電腦後的 USB 登入提示。保留休眠充電關閉的設定。等電量自然下降後，在手機保持清醒且有人看管時量測電池淨充電。拔線冷啟動、休眠、持續充電和 IPv6 端對端連線仍待驗證。第一輪 GNOME 採用 Debian 13 穩定庫。
 
 ## 證據和限制
 
 | 驗證環境 | 已觀察到的結果 | 尚待驗證 |
 | --- | --- | --- |
-| [實機](../README.zh-Hant.md) | 全球 TEE 版 V01.00.14。六次接線啟動涵蓋 RAM、Debian、實體鍵盤、唯讀 UFS、救援盤點和雙入口預檢。 | 拔線冷啟動、充電和登入後的按鍵行為。 |
+| [實機](../README.zh-Hant.md) | 全球 TEE 版 V01.00.14。六次接線啟動涵蓋 RAM、Debian、實體鍵盤、唯讀 UFS、救援盤點和雙入口預檢。 | 拔線冷啟動、持續淨充電和更多鍵盤使用情境。 |
 | [備份和恢復](recovery.md) | 23 個指定分區和五段 GPT 各讀兩次，測過還原 `boot_a`。 | 未做全機恢復，沒有驗證 B 槽可獨立啟動。 |
 | [加密虛擬機](encryption.md#observed-results) | 合成 UFS 上的安裝、兩次磁碟開機、登入、sudo、交換檔和安裝中斷。 | 實機輸入重試和安裝途中斷電的行為。 |
 | [USB 救援](rescue.md#handset-inventory) | 手機從 RAM 回報 `INVENTORY_OK`，成功盤點。 | 解鎖、讀取或修復損壞的實機加密系統。 |

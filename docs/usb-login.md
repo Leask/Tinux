@@ -1,9 +1,9 @@
 # Manual USB login after disk unlock
 
-The Titan 2 port stays in peripheral mode. Use a trusted computer as
-the USB host. A USB keyboard or hub cannot switch this build to host
-mode. USB login is off at boot, including the first boot after install.
-The phone's keyboard is still needed for disk unlock and local login.
+Use a trusted computer as the USB host. Earlier builds support only
+peripheral mode. The [Type-C build](power.md#handset-power-and-usb-results)
+can also power a keyboard after boot. Use the built-in keyboard for disk
+unlock and local login. USB login is off at each boot.
 
 ## Use the terminal
 
@@ -143,8 +143,13 @@ Btrfs `/@` and `/@swap`, and 8,388,604 KiB usable swap. Normal system
 state and zero failed units were observed. One startup took about
 105 seconds including manual unlock. Userspace accounted for about two
 seconds. That earlier image had no power supplies registered. The
-[subsequent gauge trial](power.md) exposed the SH366100. The Linux
-MT6375 charger remains disabled.
+[subsequent gauge trial](power.md) exposed the SH366100 with the MT6375
+charger disabled.
+
+On the later dual-role build, USB login and Wi-Fi SSH worked together.
+After changing to an external keyboard, then back to the same computer,
+the existing manual USB setup presented a fresh login prompt. No second
+activation or reboot was needed. Always log out before changing cables.
 
 ## Offline evidence
 

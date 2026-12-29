@@ -6,8 +6,9 @@ and driver references here use the kernel revision pinned by Tinux.
 
 ## Battery gauge trial
 
-The current build also includes [SoC temperature](#soc-temperature-trial)
-and [CPU scaling](#cpu-scaling-trial). Each stage was tested separately.
+Later stages added [SoC temperature](#soc-temperature-trial),
+[CPU scaling](#cpu-scaling-trial) and [dual-role USB and charging](#handset-power-and-usb-results).
+Each stage was tested separately.
 
 On 29 December 2026 Fastboot acknowledged a single `boot_a` update and
 reboot on the standard Titan 2. The operator unlocked the existing
@@ -215,7 +216,7 @@ included a raw readback of `boot_a`, a physical rescue boot or a restore
 drill. Keep the thermal build for rollback. Unplugged cold boot,
 sustained load, charging and suspend remain separate tests.
 
-## Combined Type-C trial, offline only
+## Combined Type-C trial
 
 The [revised Wi-Fi build](network.md#physical-result-with-the-change)
 is the reference. It already includes the MT6375 parent, ADC and
@@ -245,7 +246,7 @@ Removing them or reversing their values must restore the original tree.
 | Battery | 2.05 A maximum, 150 mA termination, 5 °C to below 45 °C |
 | Temperature bands | Cool below 15 °C, 1 A cool limit, warm threshold 45 °C |
 
-Two choices remain distinct from the combined reference. The offline
+Two choices remain distinct from the combined reference. The Tinux
 profile retains the 4.35 V limit in the [base tree](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2.dts).
 The merged factory data contains both 4.35 V and 4.45 V. The
 [radio test report, page 7](https://manuals.plus/m/128844b348adc32e12a607cf6c9615ee2d712e99fd6fe5e42366f123ae787572.pdf#page=7)
@@ -270,21 +271,67 @@ rescue tree matched the verified Wi-Fi payloads. Nine deliberately
 mutated trees failed validation. The temporary pack was removed.
 These checks do not exercise real power negotiation.
 
-### Hardware checks still required
+### Handset power and USB results
 
-- Start attended with a known computer port. Keep Wi-Fi SSH available
-  and check the roles, charge limits, external contract, cell voltage,
-  temperature and the driver's fault messages. The MT6375 measures
-  bus voltage and current. Use the SH366100 for the battery itself.
-  A near-full reading or external power alone cannot demonstrate a
-  net charge. Stop on abnormal heat, fault reports or mismatched limits.
-- Test a supported PD adapter separately. Record the negotiated contract,
-  bus measurements and battery trend before reporting PD success.
-- Test a low-power HID keyboard with a proper USB-C adapter after boot.
-  Do not boot with a USB storage device attached. The current kernel
-  includes USB storage and the UFS guard refuses ambiguous SCSI hosts.
-  Preserve that check. Confirm device role and manual USB login return
-  after changing back to a computer port.
-- No sleep, overnight charging, heavy load or long-term safety conclusion
-  follows from these offline checks. Retain the preceding Wi-Fi build
-  and the independent physical Fastboot path.
+On 29 December 2026, Debian restarted into stock Fastboot over SSH with
+the cable attached. Checking the same phone, port, A slot and all 14
+Fastboot values took 13 seconds including the restart. Fastboot accepted
+the signed `boot_a` update and reboot. This timing ends at Fastboot.
+It excludes the menu wait and the subsequent encrypted Debian boot.
+
+After local unlock, the running kernel build ID matched the Wi-Fi fix.
+The live device tree matched 20 expected values and the USB role and
+sleep-charging flags. The MT6375 reported 4.35 V constant voltage,
+2.05 A charge current and 150 mA termination settings. The driver
+reported its temperature bands and battery monitor. Sleep charging
+stayed disabled. Neither the cutoff nor a thermal fault was exercised.
+
+The following observations came from one boot. SSH over Wi-Fi worked
+throughout the cable changes. The MT6375 measures the USB bus. The
+SH366100 measures the battery. Keep the two sets of readings separate.
+
+| Connection | Port and bus | Battery or functional check |
+| --- | --- | --- |
+| Computer, seven samples over 64 s | 5 V Type-C, 1.5 A advertised. Measured 4.931–4.944 V and 425–465 mA. | 96%, 30.1–30.2 °C, 0 mA and 4,648 mAh. Manual USB login worked alongside SSH. |
+| PD adapter, three samples over 22 s | Fixed 9 V / 2 A contract. Measured 9.000–9.006 V and 265–273 mA. The charger input limit was 1.5 A. | 96%, 29.7–29.8 °C, 0 mA and 4,647 mAh. |
+| Cable removed | Both input supplies went offline. USB role was `none`. | Battery current fell to about −375 mA despite a `Full` flag. |
+| USB keyboard | The phone became host and source. Bus voltage was 5.063 V. | One full-speed device, two HID interfaces and one keyboard protocol interface. The operator confirmed typing. |
+| Original computer port | The boost regulator switched off. The phone returned to sink and device roles, 5 V Type-C and a configured USB gadget. | The same physical port presented a fresh serial login prompt. No password was sent on reconnect. |
+
+For PD, read `power_operation_mode` on the attached Type-C port and
+`online`, `voltage_now` and `current_now` on the TCPM supply. The
+[pinned TCPM driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/usb/typec/tcpm/tcpm.c#L7786-L7869)
+reported `online=1` for a fixed contract even though `usb_type` displayed
+`PD_PPS`. Its current is the negotiated limit. The MT6375 ADC readings
+put actual input near 2.4 W in the three samples. We did not exercise PPS
+or measure 18 W input. The gauge read 4.357–4.358 V near full,
+slightly above the programmed 4.35 V setting even before the PD test.
+Check the cell voltage trend again while charge is actually flowing.
+
+The boot log still contained a USB PHY device-link warning and a
+device-role fallback message. During attachment, check the partner,
+USB role, regulator events and input devices together. A detached port
+can still display the previous Type-C roles. Count boost start and stop
+events separately from driver faults. Both observed starts had matching
+stops. A keyboard enumerated on the second interval. No USB enumeration
+errors, charger faults or repeat Wi-Fi timeouts appeared in these checks.
+
+Five idle samples covered all 23 SoC sensors and the battery. SoC readings
+ranged from 34.24 to 36.43 °C. Both CPU policies used `schedutil`.
+Encrypted root and swap remained mounted with 8 GiB swap active.
+Systemd reported zero failed units. We verified two copies of the signed
+menu and retained the prior Wi-Fi pair. This run did not read back
+`boot_a`, restore a partition or boot USB rescue.
+
+### Remaining checks
+
+- Let the charge level drop with ordinary use. With the phone awake
+  and attended, compare battery current and remaining charge over time
+  on a known source. Check cell voltage, temperature, input limits and
+  fault messages. Stop on abnormal heat, faults or unexpected sourcing.
+  The near-full samples cannot establish sustained charging or termination.
+- Verify unplugged cold boot separately. Keep physical Fastboot available.
+  Leave USB storage disconnected at boot. The UFS guard intentionally
+  refuses ambiguous SCSI hosts.
+- Suspend, overnight charging, heavy load and long-term safety remain
+  untested. Keep sleep charging disabled.
