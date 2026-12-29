@@ -158,6 +158,11 @@ is installed on the test handset. Text login remains enabled. No GDM
 or automatic graphical login was added. The desktop volume manager
 ignores all internal UFS disks and partitions and the root mapping.
 
+In an [isolated Wayland test](docs/graphics.md#wayland-compositor-and-gtk-on-the-handset)
+on the handset, Mutter opened Panthor and a GTK 4 window reported
+Mali-G615 on a virtual 1440 × 1440 monitor. Physical panel rendering
+and desktop input need separate verification.
+
 Tinux follows Debian Stable, including security updates. We aim to keep
 board support small and rebuild individual packages only when we can
 demonstrate a gap in Stable and test the upgrade and rollback.

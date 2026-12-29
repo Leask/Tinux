@@ -32,6 +32,8 @@
 
 實機已完成 [GNOME 套件和儲存規則設定](graphics.md#debian-stable-desktop-preparation)，保留文字登入和 SSH。啟動桌面前核對本機登入狀態和 UDisks 的 81 個內部裝置提示。
 
+實機已完成 [GNOME Shell 與 GTK 4 的虛擬螢幕測試](graphics.md#wayland-compositor-and-gtk-on-the-handset)，實體面板、桌面輸入和完整登入工作階段仍需分開驗證。
+
 ## 證據和限制
 
 | 驗證環境 | 已觀察到的結果 | 尚待驗證 |

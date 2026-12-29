@@ -94,6 +94,10 @@ added Shell 48.7 and GNOME Session from Stable. Text login and SSH
 remain available. Keep UFS rules in place. Verify the active local
 seat before launching a graphical session.
 
+The [isolated Shell and GTK test](graphics.md#wayland-compositor-and-gtk-on-the-handset)
+passed with a virtual Wayland output on the physical handset. Check
+the native local session independently before enabling a display manager.
+
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |

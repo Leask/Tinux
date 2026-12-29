@@ -315,6 +315,35 @@ the two Synaptics devices as touch and pointer respectively, without
 adding tags or capturing input. Test physical keys and layout separately.
 Log in locally after package installation to get the new PAM session.
 
+### Wayland compositor and GTK on the handset
+
+Before the local seat test, we ran the installed GNOME Shell 48.7 on
+the handset with a virtual monitor. We used a private runtime directory,
+temporary home, in-memory settings, a separate D-Bus session and a
+bounded process lifetime. These tests did not take over the panel.
+Run only when no other graphical session is active.
+
+- Shell started with software rendering and created a Wayland socket.
+- With the opt-in libraries and the render group scoped to the test
+  process, Shell started with
+  `--wayland --headless --no-x11 --virtual-monitor 1440x1440`.
+  Mutter logged a GBM renderer on the Panthor render node. The live
+  Shell process held that node open.
+- A separate GTK 4 Wayland client on the private socket reported
+  1440 × 1440 at scale 1. It mapped a window, changed its label through
+  32 frame callbacks and queried a GL context on that surface.
+  GL_RENDERER reported `Mali-G615 MC2 (Panfrost)`. The callback count
+  is a smoke test, not a throughput or scanout measurement.
+- The isolated session logged missing integrations, including GDM,
+  accessibility bus, calendar, location and Thunderbolt authorization.
+  Full session integration remains untested. All temporary test
+  processes exited and their runtime directories were removed.
+  GPU runtime power returned to suspended.
+
+The virtual path exercises the real ARM64 GPU and Wayland client.
+It does not exercise the simpledrm display path, local seat permissions,
+physical input, screen scaling on the panel or full GNOME Session.
+
 ### Attended native Shell trial
 
 This follows the [GNOME 48 native test](https://github.com/GNOME/gnome-shell/blob/48.0/docs/building-and-running.md#L75-L88).

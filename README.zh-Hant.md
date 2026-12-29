@@ -82,6 +82,8 @@ sh tools/check.sh
 
 實機已安裝 [Debian Stable GNOME 48](docs/graphics.md#debian-stable-desktop-preparation)，保留文字登入，未安裝 GDM。UDisks 已確認略過所有內部 UFS 磁碟、分區及解密後的根裝置。
 
+在手機上以 [1440 × 1440 虛擬螢幕](docs/graphics.md#wayland-compositor-and-gtk-on-the-handset)啟動 GNOME Shell，Mutter 已開啟 Panthor，GTK 4 視窗完成 32 次畫面回呼並確認使用 Mali-G615。仍需在實體面板驗證畫面和桌面輸入。
+
 [常駐開機選單](docs/graphics.md#installed-boot-menu)正常開機時倒數 3 秒後進入 Debian。倒數期間短按音量鍵會停止倒數並移動選項。第一次按確認鍵也會停止倒數，再按才啟動。仍須在手機上解鎖磁碟，可手動選 USB Rescue。最新核心已[修正 USB PHY 的 7 條重複註冊錯誤](docs/power.md#single-registration-on-the-installed-kernel)，保留全部除錯檔。
 
 系統以 Debian Stable 和安全更新為基礎。裝置核心、模組、裝置樹與 initramfs 分開管理。
