@@ -27,6 +27,10 @@ The kernel requires clearing the read-only flag on the parent disk as well as th
 
 ## Hardware boundary
 
+The separate [read-only inspection menu](inspection.md) can test a
+synthetic encrypted root without starting it. Keep the normal inventory
+path available when the encrypted disk is absent.
+
 Both private handset images passed offline pack and test-signature checks.
 The temporary menu was written to `boot_a` and the original restored
 before booting the installer. No installation payload or erase permit

@@ -1,6 +1,7 @@
 """Exercise LUKS2, local account setup and independent rescue in QEMU."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import secrets
@@ -8,10 +9,13 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'tools'), str(ROOT / 'tests')]
-from crypt_menu import assemble, menu, pack, parser  # noqa: E402
+from boot_ram import extend  # noqa: E402
+from crypt_inspect import assemble as inspect_menu  # noqa: E402
+from crypt_menu import assemble, extension, menu, pack, parser  # noqa: E402
 from install_qemu import (  # noqa: E402
     EVENTS, START, fixtures, protected, region, writes,
 )
@@ -20,6 +24,56 @@ from preflight_qemu import dispatch  # noqa: E402
 from rescue_qemu import evidence  # noqa: E402
 from ufs_inventory import require  # noqa: E402
 from usb_wire import sha, transfer as rescue_transfer  # noqa: E402
+
+VIEWS = {
+    'view-foreign': b'TINUX_INSPECT_REJECT identity',
+    'view-corrupt': b'TINUX_INSPECT_REJECT wire',
+    'view-good': b'TINUX_INSPECT LAYOUT_OK',
+    'view-wrong': b'TINUX_INSPECT_REJECT unlock',
+    'view-swap': b'TINUX_INSPECT SWAP_MISSING',
+    'view-home': b'TINUX_INSPECT HOME_MISSING',
+    'view-marker': b'TINUX_INSPECT ROOT_INCOMPLETE',
+    'view-root': b'TINUX_INSPECT ROOT_MISSING',
+    'view-cut': b'TINUX_INSPECT_REJECT filesystem',
+}
+EARLY = {'view-foreign', 'view-corrupt'}
+
+
+def disk_hash(path: Path) -> bytes:
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').digest()
+
+
+def foreign_menu(args: argparse.Namespace) -> list[str]:
+    """Change only the fixture's expected UUID. Never edit the LUKS header."""
+    original = args.out / 'inspect'
+    folder = args.out / 'foreign'
+    folder.mkdir()
+    base = original / 'receiver.img'
+    files = extension(base.read_bytes(), (original / 'initrd').read_bytes())
+    require('tinux-virtual' in files, 'virtual inspection only')
+    files['tinux-luks'] = str(uuid.uuid4()).encode()
+    initrd = folder / 'initrd'
+    extend(base, initrd, files)
+    return pack(args, folder, initrd, (original / 'extlinux.conf').read_bytes(),
+                True)
+
+
+def prepare_fault(args: argparse.Namespace, phase: str) -> list[str]:
+    """Boot a test service on the disposable encrypted guest only."""
+    folder = args.out / phase
+    folder.mkdir()
+    base = args.out / 'rescue/receiver.img'
+    disk = (args.out / 'disk/initrd').read_bytes()
+    files = extension(base.read_bytes(), disk)
+    require('tinux-virtual' in files, 'virtual disks only')
+    fault = phase.removeprefix('prepare-')
+    require(fault in ('swap', 'home', 'marker', 'root'), 'bad fixture')
+    script = (ROOT / 'tests/inspect_fixture.sh').read_bytes()
+    files['tinux-check'] = f'fault={fault}\n'.encode() + script
+    image = folder / 'initrd'
+    extend(base, image, files)
+    return pack(args, folder, image, menu(True, False), True)
 
 
 def respond(vm: subprocess.Popen, log: Path, prompt: bytes,
@@ -36,9 +90,18 @@ def respond(vm: subprocess.Popen, log: Path, prompt: bytes,
 def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
           phase: str, guest_credential: bytes) -> None:
     out = args.out
-    boot = phase in ('first', 'second', 'wrong-key', 'login')
-    rescue = phase in ('rescue', 'final-rescue')
+    prepare = phase.startswith('prepare-')
+    boot = prepare or phase in ('first', 'second', 'wrong-key', 'login')
+    rescue = phase in ('rescue', 'final-rescue', 'view-rescue')
     folder = out / ('disk' if boot or phase == 'final-rescue' else 'install')
+    if prepare:
+        base = prepare_fault(args, phase)
+        folder = out / phase
+    if phase in VIEWS or phase == 'view-rescue':
+        folder = out / 'inspect'
+    if phase == 'view-foreign':
+        base = foreign_menu(args)
+        folder = out / 'foreign'
     if phase == 'login':
         # Use the production flags with QEMU's console and controller.
         console = out / 'console'
@@ -78,6 +141,18 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
                 if rescue:
                     rescue_transfer(tx.fileno(), args.wire.read_bytes(),
                                     args.root_sha256)
+                elif phase == 'view-foreign':
+                    # No USB frame or credential is sent for a foreign disk.
+                    pass
+                elif phase == 'view-corrupt':
+                    rescue_transfer(tx.fileno(), args.wire.read_bytes(),
+                                    args.root_sha256, case='corrupt')
+                elif phase in VIEWS:
+                    rescue_transfer(tx.fileno(), args.wire.read_bytes(),
+                                    args.root_sha256)
+                    answer = (b'incorrect' if phase == 'view-wrong'
+                              else guest_credential)
+                    respond(vm, log, b'Enter passphrase', answer)
                 elif boot:
                     bad = phase == 'wrong-key'
                     for i in range(3 if bad else 1):
@@ -92,7 +167,7 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
                                 b'/usr/bin/systemctl poweroff')
                         # Command echo first, actual sudo prompt second.
                         respond(vm, log, b'TINUXADMIN', guest_credential, 2)
-                    elif not bad:
+                    elif not bad and not prepare:
                         respond(vm, log, b'TINUX_SUDO_PROMPT', guest_credential)
                 elif phase != 'repeat':
                     token = (out / 'permit').read_bytes()
@@ -131,6 +206,21 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
             'incomplete shutdown')
     if rescue:
         evidence(report, 'inventory')
+    elif phase in VIEWS:
+        label = VIEWS[phase]
+        earlier = report.partition(label)[0]
+        last = earlier.split(b'TINUX_GPT_MATCH')[-1].split(b'Enter passphrase')[-1]
+        require(label in report.splitlines() and
+                b'TINUX_UFS_OK disks=3 partitions=77 ro=80' in last and
+                report.count(b'Enter passphrase') == int(phase not in EARLY) and
+                b'TINUX_USERDATA_RW' not in report and
+                b'TINUX_DISK_HANDOFF' not in report,
+                'inspection result')
+        require((b'TINUX_INSPECT_MAPPING_RO' in report) ==
+                (phase not in EARLY and phase != 'view-wrong'), 'read-only mapping')
+    elif prepare:
+        label = phase.removeprefix('prepare-').encode()
+        require(b'TINUX_FIXTURE_OK ' + label in report, 'fixture failed')
     elif phase == 'install':
         for event in (b'PERMIT_OK', b'LUKS_OPEN', b'USER_READY',
                       b'PROVISIONED', b'RESEALED', b'INSTALL_OK'):
@@ -156,7 +246,8 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
         require(b'TINUX_REJECT ' + expected.encode() in report and
                 b'TINUX_INSTALL_OK' not in report and
                 b'TINUX_DISK_HANDOFF' not in report, 'failure path')
-    total = writes(trace.read_text(), phase in ('install', 'first', 'second', 'login'))
+    writer = prepare or phase in ('install', 'first', 'second', 'login')
+    total = writes(trace.read_text(), writer)
     print(f'PASS {phase} written={total}', flush=True)
 
 
@@ -181,14 +272,36 @@ def run(args: argparse.Namespace) -> None:
         phases = ('cut', 'repeat', 'rescue', 'final-rescue')
     if args.old_root:
         phases = ('old-root',)
+    if args.inspect:
+        require(args.readonly and args.readonly_sha256, 'preflight guard required')
+        view = argparse.Namespace(**vars(args))
+        view.out = args.out / 'inspect'
+        view.disk_initrd = args.out / 'disk/initrd'
+        view.disk_initrd_sha256 = disk_hash(view.disk_initrd).hex()
+        inspect_menu(view, True)
+        phases = ('install', 'view-good', 'view-wrong', 'view-rescue')
+        if args.interrupt:
+            phases = ('cut', 'view-cut', 'view-rescue')
+        elif args.early:
+            phases = ('install', 'view-foreign', 'view-corrupt')
+        elif args.incomplete:
+            phases = ('install', 'prepare-marker', 'view-marker')
+        elif args.faults:
+            phases = ('install', 'prepare-swap', 'view-swap', 'prepare-home',
+                      'view-home', 'prepare-root', 'view-root')
     for phase in phases:
         for path, before in zip(disks, identity, strict=True):
             require(not path.is_symlink() and
                     os.path.samestat(path.stat(), before) and
                     path.stat().st_size == before.st_size, 'fixture changed')
         print('Booting', phase, flush=True)
+        if phase.startswith('view-'):
+            before_hash = disk_hash(disks[2])
         cycle(args, base, disks, phase, guest_credential)
         require(original == protected(disks), 'changed protected bytes')
+        if phase.startswith('view-'):
+            require(before_hash == disk_hash(disks[2]), 'user LUN changed')
+            print('Entire user LUN matched', flush=True)
 
 
 if __name__ == '__main__':
@@ -201,4 +314,18 @@ if __name__ == '__main__':
                        help='stop the disposable QEMU process after LUKS opens')
     group.add_argument('--old-root', action='store_true',
                        help='expect rejection of a pre-Tinux hostname image')
-    run(cli.parse_args())
+    group.add_argument('--faults', action='store_true',
+                       help='induce guest layout faults for inspection')
+    group.add_argument('--incomplete', action='store_true',
+                       help='simulate an unfinished root in a separate VM')
+    group.add_argument('--early', action='store_true',
+                       help='reject a wrong UUID and damaged USB payload')
+    cli.add_argument('--inspect', action='store_true')
+    cli.add_argument('--readonly', type=Path)
+    cli.add_argument('--readonly-sha256')
+    parsed = cli.parse_args()
+    if (parsed.faults or parsed.incomplete or parsed.early) and not parsed.inspect:
+        cli.error('layout fault tests require --inspect')
+    if parsed.inspect and (parsed.console or parsed.old_root):
+        cli.error('incompatible inspection mode')
+    run(parsed)

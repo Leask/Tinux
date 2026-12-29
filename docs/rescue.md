@@ -16,6 +16,9 @@ Preserve physical Fastboot access and external copies of working images.
 
 ## Handset inventory
 
+For a LUKS2 root, see the [separate inspection experiment](inspection.md).
+The original inventory path does not request a passphrase.
+
 The fifth cabled test used `--rescue inventory` on the standard Titan 2,
 worldwide TEE V01.00.14, slot A. We built a new receiver from the two
 matching GPT captures and checked the live layout first. The operator

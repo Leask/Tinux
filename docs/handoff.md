@@ -31,7 +31,7 @@ their machine.
 | [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Unplugged cold boot, charging and encrypted login on the handset. |
 | [Recovery](recovery.md) | Two reads of 23 targeted partitions and five GPT regions. Original `boot_a` restored after trials. | No whole-device restore. A working physical Fastboot entry is essential. Slot B is unproven. |
 | [Encrypted guest](encryption.md#observed-results) | Synthetic UFS install, two boots, login, sudo, swap and interrupted installation. | Real UFS writes, phone keyboard at the secret prompt, physical USB installer transport and power failure. |
-| [Rescue](rescue.md#handset-inventory) | The handset returned `INVENTORY_OK` from independent Debian in RAM. | Unlock and repair of a real encrypted root. Inventory alone cannot establish either. |
+| [Rescue](rescue.md#handset-inventory) | The handset returned `INVENTORY_OK` from independent Debian in RAM. [Read-only encrypted inspection](inspection.md) runs in a separate QEMU experiment. | Unlock and repair of a real encrypted root. Inventory alone cannot establish either. |
 
 The subsequent installation attempt wrote a temporary menu to `boot_a`.
 The host authorization step was denied before the menu booted. No payload
@@ -59,10 +59,11 @@ neither the rest of `userdata` nor a clean factory state.
    against the checkout. Confirm both menu roles, the source revision,
    input digests, output hashes and separate signature results. A successful
    signature check alone can accept an old formatter.
-4. Start the next change with a failing test. A useful open task is read-only
-   encrypted rescue on synthetic storage. Exercise a wrong key, absent root,
-   unavailable swap and interrupted setup. Prove that failed attempts leave
-   the backing bytes untouched. Never use a real backup as a writable fixture.
+4. Reproduce the [encrypted inspection](inspection.md#reproduce-on-synthetic-ufs)
+   cases before changing rescue. Misidentified disks and corrupt
+   payloads already fail before the prompt. Next, exercise a USB disconnect
+   and a timed-out unlock on synthetic storage. Keep the zero-write and
+   shutdown checks. Never use a real backup as a writable fixture.
 
 ## Before any further hardware work
 

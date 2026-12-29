@@ -77,6 +77,11 @@ The [encrypted installation lab](docs/encryption.md) puts Debian and an
 passphrase for disk unlock and the first sudo account. Root stays locked.
 The temporary installer and permanent menu both include USB RAM rescue.
 
+The [read-only encrypted inspection lab](docs/inspection.md) uses a
+separate diagnostic menu. A trusted RAM image supplies the tools. The
+operator can unlock locally and check the layout without starting the
+installed OS or activating swap. Results so far are from QEMU.
+
 ## Next experiments
 
 1. Verify the encrypted installer on the phone. Keep the USB rescue
