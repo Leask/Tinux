@@ -20,6 +20,8 @@
 
 實機已載入 [Debian SELinux 預設策略](selinux.md)，目前為 permissive。新安裝仍須另外部署。正常開機後先檢查 PID 1 的安全上下文，接著核對 USB 登入與交換檔的稽核事件。強制執行先在可拋棄的虛擬機測試，保留獨立救援入口。請勿發布稽核原始記錄。
 
+目前實機的 `boot_a` 已完成第二次單獨更新，加入[專用 GPT 讀取工具](encryption.md#delay-before-the-disk-passphrase)並保留手動 USB 登入。請分開保留本版、前一版 USB 選單與原始配對映像。新版 `crypto.tar` 必須包含 ARM64 版 GNU dd。舊映像用對應版本檢查，已更新的選單不應重複套用。
+
 ## 證據和限制
 
 | 驗證環境 | 已觀察到的結果 | 尚待驗證 |

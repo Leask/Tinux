@@ -56,18 +56,26 @@ def verify_pair(base: bytes, disk: bytes, install: bytes, virtual: bool) -> None
                 for name in ('tinux-virtual', 'tinux-check')), 'wrong profile')
     require(all(setup[name] == data for name, data in run.items()),
             'mixed encrypted pair')
+    check_reader(run.get('tinux-gpt-dd', b''))
     for name, expected in scripts(COMMON | INSTALL).items():
         require(setup.get(name) == expected, f'stale or missing {name}')
 
 
+def check_reader(data: bytes) -> None:
+    """Check format only. Trust comes from the pinned builder archive."""
+    require(data[:6] == b'\x7fELF\x02\x01' and data[18:20] == b'\xb7\0'
+            and b'GNU coreutils' in data and b'iflag=FLAGS' in data,
+            'expected Debian arm64 coreutils dd for GPT reads')
+
+
 def early_tools(path: Path) -> dict[str, bytes]:
-    """Accept only the signed-package builder's ARM64 executable and libs."""
+    """Accept only the signed-package builder's ARM64 executables and libraries."""
     result = {}
     with tarfile.open(path, 'r:') as archive:
         for item in archive:
             require(item.isfile() and 0 < item.size < 8 << 20 and
                     item.name not in result and re.fullmatch(
-                        r'usr/(sbin/cryptsetup|lib/(aarch64-linux-gnu/)?'
+                        r'usr/(bin/dd|sbin/cryptsetup|lib/(aarch64-linux-gnu/)?'
                         r'[\w.+-]+\.so[.\d]*)', item.name), 'crypto archive')
             data = archive.extractfile(item).read()
             require(data[:6] == b'\x7fELF\x02\x01' and
@@ -75,6 +83,9 @@ def early_tools(path: Path) -> dict[str, bytes]:
             result[item.name] = data
     require('usr/sbin/cryptsetup' in result and
             'usr/lib/ld-linux-aarch64.so.1' in result, 'missing unlock tools')
+    reader = result.pop('usr/bin/dd', b'')
+    check_reader(reader)
+    result['tinux-gpt-dd'] = reader
     return result
 
 

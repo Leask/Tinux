@@ -48,12 +48,26 @@ this helper cannot repair it.
 
 This change ships in the permanent boot image. An older installation
 can keep its Debian filesystem. The [offline updater](../tools/update_login.py)
-accepts the encrypted disk init from revision `4e6859d`. Run
-`python3 -IB tools/update_login.py --help` for inputs. Use a trusted
+accepts the encrypted disk init from revision `4e6859d` or its manual
+USB successor at `fbbf740`. It also updates the
+[GPT reader](encryption.md#delay-before-the-disk-passphrase).
+Run `python3 -IB tools/update_login.py --help` for inputs. Use a trusted
 SHA-256 from the previous successful disk write, the matching private
-pair, loader, packer, kernels, DTB and stock image. Keep an independent
-copy of the working Debian boot image. Never substitute the installer
-or an Android boot image.
+pair, loader, packer, kernels, DTB and stock image. If the currently
+working boot came from a disk-only upgrade, pass its directory as
+`--source-disk` and its own boot image digest as `--boot-sha256`.
+Keep `--pair` pointing at the original pair for the rescue receiver.
+
+Supply the encrypted builder's updated `crypto.tar` and its trusted digest
+as `--crypto` and `--crypto-sha256`. Use the same Debian root as the
+original build. The archive now includes `usr/bin/dd` from coreutils.
+For an existing image, verify the old signed inputs and extract this
+binary in an isolated VM from the matched read-only original root.
+Check its runtime dependencies against the existing libraries and add
+the verified ARM64 binary under that exact name to a new copy of
+the original archive. The updater rejects different library contents.
+Keep an independent copy of the working Debian boot image. Never
+substitute the installer or an Android boot image.
 
 The updater checks the old image prefix and contents, preserves the
 rescue receiver and disk identifiers, and builds an **unsigned** menu

@@ -57,6 +57,13 @@ locally before changing hosts. [Setup and safety](docs/usb-login.md)
 cover the plaintext connection and the offline update for an existing
 encrypted installation.
 
+## Disk boot time
+
+On the installed Titan 2, the [GPT reader update](docs/encryption.md#delay-before-the-disk-passphrase)
+reduced one observed boot from 107.24 s to 17.26 s. Both totals include
+manual disk unlock. The updated partition and GPT checks took 0.188 s
+with all five comparisons enabled.
+
 ## SELinux on the installed phone
 
 The [permissive rollout](docs/selinux.md) added the Debian default

@@ -48,6 +48,14 @@ Check the PID 1 context after a normal boot and review audit events for
 USB login and swap before testing enforcement in a disposable guest.
 Preserve an independent rescue path. Keep raw audit data private.
 
+The latest working `boot_a` is a second disk-only update. It uses a
+[dedicated GPT reader](encryption.md#delay-before-the-disk-passphrase)
+and retains manual USB login. Use its own backup for rollback. Preserve
+the previous USB build and the original pair separately. A matching
+`crypto.tar` now includes the ARM64 coreutils reader. Inspect older
+archives with their original source revision. Do not apply the updater
+again to an already updated menu.
+
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |

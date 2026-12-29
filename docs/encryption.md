@@ -124,6 +124,71 @@ Check the actual login prompt and kernel hostname when updating systemd.
 The lower-case mapper name, file paths and protocol tags are independent
 of the system hostname.
 
+## Delay before the disk passphrase
+
+On a standard 512 GB Titan 2, the long pause was between the second
+`TINUX_UFS_OK` and `TINUX_GPT_MATCH`. On one boot all three UFS disks
+appeared within 1.24 seconds. The encrypted initramfs started at 1.51 s
+and the first Btrfs scan occurred at 104.84 s. This interval includes
+manual passphrase entry and key derivation. Debian userspace took
+another 2.26 s.
+
+The base initrd used klibc dd. In the [klibc 2.0.14 source archive](https://deb.debian.org/debian/pool/main/k/klibc/klibc_2.0.14.orig.tar.xz),
+`usr/utils/dd.c` advances one block per seek in `skip_blocks`. Reading
+the two backup GPT ranges separately required nearly 250 million seeks
+on this model. Only nine blocks of 4096 bytes are checked in total.
+Small disk read counters can coexist with a long wait.
+
+An ARM64 QEMU comparison used a read-only sparse device of matching
+capacity, with five synthetic fragments at the same offsets. We used
+the original initrd executable and GNU dd from Debian coreutils 9.7-3.
+Both readers returned the expected lengths and digests and increased
+the block counter by 256 sectors each, including read-ahead. The
+original took 33.91 s and GNU dd about 0.02 s, measured with
+`/proc/uptime` at 0.01 s resolution. These times apply to the guest.
+
+For encrypted menus the builder exports Debian's ARM64 `/usr/bin/dd`
+and its dependencies in `crypto.tar`. The initramfs installs the reader
+as `/tinux-gpt-dd`. Only the bounded reads in `match_blocks` use it.
+The five exact size and SHA-256 comparisons still run before write access.
+The installer retains its original one-block write helper. The update
+does not change the rescue receiver, LUKS keys, installed filesystem or
+slot selection. It does not address unrelated older preflight images.
+
+After a normal boot, compare `tinux: GPT begin` and `tinux: GPT end`
+in the kernel log. The difference excludes key entry and includes
+partition discovery and fragment verification. If the markers are
+missing, report the gap as unmeasured. Do not publish raw boot logs.
+
+### Measured on the installed phone
+
+The updated encrypted menus passed the nine standard QEMU scenarios.
+A separate encrypted guest booted with the Debian SELinux policy,
+passed the ordinary login and sudo checks, then started RAM rescue.
+The ARM64 reader and the other 17 files in the test archive matched
+the dependency list and file digests from the Debian source root.
+
+We checked two copies of the prior USB menu and verified both boot
+image signatures offline. Only the device script changed in the disk
+extension and the dedicated reader was added. Fastboot acknowledged
+writing `boot_a` and rebooting. We did not independently read the
+partition back. The operator reported that the pre-unlock pause was
+gone. After login the Mac reached a normal shell over USB.
+
+| Observation | Prior boot | Updated boot |
+| --- | ---: | ---: |
+| First Btrfs scan after kernel start | 104.839 s | 14.839 s |
+| Kernel and early userspace, including local unlock | 104.974 s | 14.941 s |
+| Debian userspace | 2.264 s | 2.316 s |
+| Total reported by systemd | 107.239 s | 17.257 s |
+
+The new markers were at 2.690367 s and 2.878655 s, spanning 0.188288 s.
+The previous image had no equivalent markers. The two totals are single
+observations with different human input times. Neither includes the
+boot menu. The new boot retained SELinux in permissive mode with PID 1
+in `init_t`, active auditd, the encrypted root and swap subvolumes, the
+8 GiB swapfile and zero failed units. No Android partition was mounted.
+
 ## Reproduce the guest checks
 
 Use the [preflight toolchain](preflight.md#reproduce-on-apple-silicon)

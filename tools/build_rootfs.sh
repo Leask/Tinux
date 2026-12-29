@@ -66,14 +66,17 @@ chroot "$root" dpkg-query -W > "$out/packages.tsv"
 if [ "${TINUX_ROOT_PROFILE:-ram}" = encrypted ]; then
     # Export the standard Debian early unlock tools with their SONAMEs.
     # The receiver installs these as files in a merged-/usr initramfs.
+    chroot "$root" /usr/bin/dd --version | grep -Fq coreutils
     chroot "$root" ldd /usr/sbin/cryptsetup > "$out/ldd.txt"
+    chroot "$root" ldd /usr/bin/dd >> "$out/ldd.txt"
     if grep -q 'not found' "$out/ldd.txt"; then exit 1; fi
     {
         echo usr/sbin/cryptsetup
+        echo usr/bin/dd
         awk '$2 == "=>" && $3 ~ /^\// {print $3}
              $1 ~ /^\// {print $1}' "$out/ldd.txt" |
             sed -E 's|^/(usr/)?lib/|usr/lib/|'
-    } > "$out/crypto.list"
+    } | LC_ALL=C sort -u > "$out/crypto.list"
     tar -C "$root" -chf "$out/crypto.tar" -T "$out/crypto.list"
 fi
 truncate -s 1G "$image"

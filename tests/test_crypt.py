@@ -1,9 +1,11 @@
 """Offline invariants for the encrypted boot, payload and consent flow."""
 
 import argparse
+import io
 from pathlib import Path
 import socket
 import sys
+import tarfile
 import tempfile
 import unittest
 import uuid
@@ -14,8 +16,8 @@ sys.path[:0] = [str(ROOT / 'tools'), str(ROOT / 'tests')]
 from boot_ram import newc  # noqa: E402
 from check_crypt_pair import check_prefix  # noqa: E402
 from crypt_menu import (  # noqa: E402
-    COMMON, INSTALL, INSTALL_ONLY, format_files, menu, new_plan, scripts,
-    verify_pair,
+    COMMON, INSTALL, INSTALL_ONLY, early_tools, format_files, menu, new_plan,
+    scripts, verify_pair,
 )
 from install_wire import consume_permit, transfer  # noqa: E402
 from rescue_qemu import sample, save  # noqa: E402
@@ -28,6 +30,8 @@ class PairAudit(unittest.TestCase):
         self.disk = scripts(COMMON) | {
             'tinux-target': b'plan', 'tinux-gpt': b'gpt',
             'tinux-luks': b'volume',
+            'tinux-gpt-dd': (b'\x7fELF\x02\x01' + bytes(12) +
+                             b'\xb7\0GNU coreutils iflag=FLAGS'),
         }
         self.install = (self.disk | dict.fromkeys(INSTALL_ONLY, b'test')
                         | scripts(INSTALL))
@@ -36,6 +40,45 @@ class PairAudit(unittest.TestCase):
         prefix = self.base + b'\0'
         verify_pair(self.base, prefix + newc(self.disk),
                     prefix + newc(self.install), virtual)
+
+    def test_export_reader_separately_from_the_default_dd(self):
+        reader = self.disk['tinux-gpt-dd']
+        files = {'usr/sbin/cryptsetup': reader[:20],
+                 'usr/lib/ld-linux-aarch64.so.1': reader[:20]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'crypto.tar'
+            for name in (None, 'usr/bin/dd', 'usr/bin/other'):
+                with tarfile.open(path, 'w:') as archive:
+                    extra = {name: reader} if name else {}
+                    for key, data in (files | extra).items():
+                        entry = tarfile.TarInfo(key)
+                        entry.size = len(data)
+                        archive.addfile(entry, io.BytesIO(data))
+                if name == 'usr/bin/dd':
+                    self.assertEqual(early_tools(path),
+                                     files | {'tinux-gpt-dd': reader})
+                else:
+                    with self.assertRaises(ValueError):
+                        early_tools(path)
+
+    def test_require_arm64_gpt_reader_in_both_menus(self):
+        self.check()
+        for data in (b'wrong', b'GNU coreutils iflag=FLAGS'):
+            self.disk['tinux-gpt-dd'] = self.install['tinux-gpt-dd'] = data
+            with self.assertRaisesRegex(ValueError, 'coreutils'):
+                self.check()
+        for items in (self.disk, self.install):
+            del items['tinux-gpt-dd']
+        with self.assertRaisesRegex(ValueError, 'coreutils'):
+            self.check()
+
+    def test_gpt_reads_still_check_every_fragment(self):
+        script = self.disk['tinux-device']
+        self.assertIn(b'/tinux-gpt-dd if="$1" bs=4096 skip="$2"', script)
+        self.assertIn(b'test "$count" = 5', script)
+        self.assertIn(b'4096 * $3', script)
+        self.assertIn(b'sha256sum /run/sample', script)
+        self.assertNotIn(b'tinux-gpt-dd', self.install['tinux-stage'])
 
     def test_login_is_volatile_and_manual(self):
         init = self.disk['tinux-crypt']

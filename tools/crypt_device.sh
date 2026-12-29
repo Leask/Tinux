@@ -2,6 +2,8 @@
 # PID 1 only. Validate the private GPT profile with every node still locked.
 set -eu
 test "$$" = 1
+# Record only monotonic timestamps in the kernel log, never disk IDs.
+if [ -c /dev/kmsg ]; then echo '<6>tinux: GPT begin' >/dev/kmsg || :; fi
 read -r uuid start length blocks < /tinux-target
 read -r kind capacity < /tinux-layout
 case "$kind" in
@@ -42,7 +44,10 @@ test "$(cat "$disk/queue/logical_block_size")" = 4096
 test "$(cat "$disk/ro")" = 1
 
 match_blocks() {
-    dd if="$1" bs=4096 skip="$2" count="$3" of=/run/sample 2>/dev/null
+    # The klibc dd in the base initrd seeks once per skipped block.
+    # Use Debian coreutils for these reads only. Keep the size and digest checks.
+    /tinux-gpt-dd if="$1" bs=4096 skip="$2" count="$3" of=/run/sample \
+        status=none
     test "$(stat -c %s /run/sample)" = "$((4096 * $3))"
     actual=$(sha256sum /run/sample)
     rm /run/sample
@@ -55,6 +60,7 @@ while read -r lba size expected; do
     count=$((count + 1))
 done < /tinux-gpt
 test "$count" = 5
+if [ -c /dev/kmsg ]; then echo '<6>tinux: GPT end' >/dev/kmsg || :; fi
 echo TINUX_GPT_MATCH
 
 open_target() {
