@@ -37,6 +37,29 @@ the virtual installer. The board pack uses the stock OS version field
 and contains no Android kernel. It must stay private because its checks
 include device-specific GPT digests.
 
+## Handset results
+
+On the standard Titan 2 with worldwide TEE firmware V01.00.14 we tested
+the [preflight code](https://github.com/Leask/Tinux/commit/8e29c04)
+with the cable connected. The unsigned pack occupied 51,396,608 bytes.
+We temporarily replaced only `boot_a` with the locally test-signed image.
+
+1. The operator selected **Debian (check only)**, saw
+   `DISK CHECK OK` on the phone and observed an automatic restart
+   back to the manual menu. The preflight ran entirely in initramfs.
+2. The operator selected **USB Rescue**. The Mac matched the new USB
+   endpoint on the original port. The receiver acknowledged the verified
+   image 13.6 seconds after the send began. The second endpoint reported
+   `INVENTORY_OK` after Debian started in RAM.
+3. After shutdown or the charging screen, the operator used the hardware
+   buttons to enter stock Fastboot. We [restored the original image](recovery.md#restore-after-the-two-entry-trial)
+   and confirmed the boot-chain and partition metadata.
+
+This run establishes a manual path back to RAM rescue after a successful
+software restart. It leaves power-off charging, Recovery, the menu's own
+Fastboot action, boot with the cable removed, and an interrupted installation
+on real UFS untested. Android data was still in place throughout the test.
+
 ## QEMU results
 
 The virtual loader reached the manual wait point for LK modes 0, 3, 2,

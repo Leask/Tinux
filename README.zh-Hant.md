@@ -7,13 +7,13 @@
 `id` 和 `uname`，在方形主螢幕上讀到結果。啟動 Debian 時不需要 Android 使用者空間。
 
 **目前仍在實驗階段。** Debian 在記憶體中運行，但這版 Fastboot 拒絕了
-`boot` 指令，五次實驗都需要暫時覆寫 `boot_a`。若無法再進 Fastboot，手機可能無法使用。
+`boot` 指令，六次實驗都需要暫時覆寫 `boot_a`。若無法再進 Fastboot，手機可能無法使用。
 安裝器目前只支援 QEMU。本倉庫只提供原始碼、測試方法與紀錄，沒有可供手機刷寫的映像。
 
 ## 實機驗證
 
 測試機為標準版 Titan 2（MT6878），全球 TEE 韌體 V01.00.14、Android 16、A 槽。
-五次啟動 Linux 時都接著 USB 線。這些結果僅適用於這次測試的組合。
+六輪實驗開始時都接著 USB 線。這些結果僅適用於這次測試的組合。
 
 | 階段 | 實測結果 |
 | --- | --- |
@@ -22,7 +22,8 @@
 | [互動終端](docs/usb.md#handset-terminal-results) | Bash 在手機的 `tty1` 以 UID 65534 執行，16 × 32 字型清晰可讀。T、Shift+T、Alt+Q、Sym+F、Alt+H 都通過。USB 回傳固定狀態訊息，終端僅限本機操作。 |
 | [內部儲存](docs/ufs-trial.md) | 另一次測試啟用了 MediaTek UFS。原生 Linux 辨識出三個磁碟，77 個分區與備份配置相符。Debian 在關機前再次核對了全部 80 個唯讀旗標。 |
 | [USB 救援](docs/rescue.md#handset-inventory) | Mac 傳入獨立 Debian 救援系統。手機在 RAM 中完成分區盤點和唯讀檢查，回傳 `TINUX4 INVENTORY_OK`，全程未掛載內部檔案系統。 |
-| [回到 Android](docs/recovery.md#restore-after-the-ufs-trial) | 每次都以實體按鍵進入 Fastboot，寫回原機的 `boot_a`。Android 從 A 槽正常啟動，兩槽共 16 個開機相關分區的雜湊均與備份相符。 |
+| [雙入口預檢](docs/preflight.md#handset-results) | 選單沒有 Android 入口。磁碟核心完成唯讀檢查並自行重啟回到選單，再手動選 USB Rescue 後，Mac 收到 `INVENTORY_OK`。 |
+| [回到 Android](docs/recovery.md#restore-after-the-two-entry-trial) | 每次都以實體按鍵進入 Fastboot，寫回原機的 `boot_a`。Android 從 A 槽正常啟動，兩槽共 16 個開機相關分區的雜湊均與備份相符。 |
 
 我們只實際還原過一個分區。整機復原、從實驗選單啟動 Android 和拔線冷啟動 Linux 仍待驗證。
 另一次 [QEMU 模擬](docs/bringup.md) 在 Android 第一階段 init 載入供應商模組時發生核心錯誤。
@@ -45,13 +46,11 @@ sh tools/check.sh
 
 [USB 救援測試](docs/rescue.md)已在 QEMU 驗證，即使沒有磁碟或 Btrfs 損壞，仍能從 Mac 傳入 Debian，在 RAM 內啟動。基本模式只核對磁碟配置，另選檢查模式才會唯讀掛載並確認兩個子卷。
 
-[雙入口預檢](docs/preflight.md)搭配磁碟核心唯讀檢查與獨立的 USB 救援核心，兩個入口都需要手動選擇。
-
 [安裝器演練](docs/installer.md)已把 Debian 裝進模擬 UFS 分區，透過虛擬 Titan 2 啟動器連續兩次在沒有 USB 的情況下開機。移走根子卷後，獨立救援入口正確回報根系統遺失。選單只有 Debian 和救援兩項。
 
 ## 後續方向
 
-1. 將純文字安裝流程移植到實機，驗證沒有 Android 入口時的充電、Recovery 和安裝失敗處理。
+1. 將純文字安裝流程移植到實機，確保安裝失敗時仍能使用 USB 救援。啟用自動開機前，分別驗證充電與 Recovery。
 2. 安裝後驗證根檔案系統、拔線冷啟動、實體鍵盤與交換檔。
 3. 等開機與更新穩定後，再用相同縮放比例比較 Phosh 與 GNOME。圖形加速、休眠、無線連線和通話仍需逐項實測。
 

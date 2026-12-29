@@ -287,6 +287,19 @@ the 16 boot-chain partitions and checked the same five GPT regions.
 All digests matched preflight, including Android's reported vbmeta digest.
 We did not write or verify the full `super` partition.
 
+### Restore after the two-entry trial
+
+The [two-entry preflight](preflight.md#handset-results) removed the
+Android entry from the temporary menu. The separate hardware-key route
+to stock Fastboot still worked. Both transfers showed the same unsupported
+`super` fetch as before. Fastboot acknowledged sending and writing
+`boot_a` each time. After restoring the original, Android started on A.
+All 16 boot-chain digests, the vbmeta digest and the five GPT regions
+matched. The size of the user LUN and the index of `userdata` also matched.
+
+We did not format `userdata`. After a future installation, restoring
+`boot_a` alone cannot undo a change of filesystem or restore Android data.
+
 ## Recovery and Linux projects compared on V01.00.14
 
 The first question for each procedure is what it has already changed

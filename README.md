@@ -15,7 +15,7 @@ source and test procedures only. The installer runs only in QEMU. No flashable i
 ## What ran on the phone
 
 The test device was a standard Titan 2 (MT6878), worldwide TEE firmware
-V01.00.14, Android 16, slot A. All five Linux trials started with a
+V01.00.14, Android 16, slot A. All six Linux trials started with a
 USB cable connected. We have no equivalent results for the Elite, the
 original Titan or the Pocket.
 
@@ -26,7 +26,8 @@ original Titan or the Pocket.
 | [Console](docs/usb.md#handset-terminal-results) | Bash ran on `tty1` as UID 65534. The 16 × 32 font was readable. T, Shift+T, Alt+Q, Sym+F and Alt+H produced the expected input. USB carried fixed status messages. The shell stayed local. |
 | [Internal storage](docs/ufs-trial.md) | In a separate RAM trial Linux detected all three disks and matched 77 partitions to the saved GPT. Debian confirmed the read-only flags again before shutdown. |
 | [USB rescue](docs/rescue.md#handset-inventory) | The Mac loaded a separate Debian root into RAM. The phone returned `TINUX4 INVENTORY_OK` after matching the disk layout and checking write protection. No internal filesystem was mounted. |
-| [Return to Android](docs/recovery.md#restore-after-the-ufs-trial) | After each trial we used the physical Fastboot entry and restored the original `boot_a`. Android booted on A and all 16 checked boot-chain partitions matched their saved hashes. |
+| [Two-entry menu](docs/preflight.md#handset-results) | With no Android entry, the disk kernel passed its read-only checks and restarted to the menu. The second selection booted USB rescue in RAM and returned `INVENTORY_OK`. |
+| [Return to Android](docs/recovery.md#restore-after-the-two-entry-trial) | After each trial we used the physical Fastboot entry and restored the original `boot_a`. Android booted on A and all 16 checked boot-chain partitions matched their saved hashes. |
 
 The restore covered one partition. Whole-device recovery, booting Android
 through the experimental menu and an unplugged Linux cold boot remain
@@ -61,9 +62,6 @@ with missing storage or damaged Btrfs metadata. Inventory mode
 checks disk geometry. A separate inspection mode checks the two
 subvolumes read-only.
 
-The [two-entry preflight](docs/preflight.md) pairs a read-only disk kernel
-check with a separate USB rescue kernel. Both require manual selection.
-
 The [installer lab](docs/installer.md) writes a new Debian system to a
 synthetic UFS partition. Two starts through the virtual Titan 2 loader
 needed no USB connection. A separate rescue entry detected a missing
@@ -71,8 +69,9 @@ root. The menu contains no Android kernel or installation entry.
 
 ## Next experiments
 
-1. Adapt the text-only installation to the phone. Test how the boot menu
-   handles charging, recovery and a failed installation without Android.
+1. Adapt the text-only installation to the phone. Keep the USB rescue
+   entry usable after a failed installation. Check charging and Recovery
+   separately before relying on unattended boot.
 2. Verify a persistent root, unplugged cold boot, the keyboard and swap.
 3. Once boot and updates are reliable, compare Phosh and GNOME at the
    same scale. Graphics, suspend, radios and calling need hardware tests.
