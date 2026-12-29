@@ -15,7 +15,7 @@ During the first installation the operator chooses a new user name and enters on
 
 ## Two images
 
-Both use the [manual menu](preflight.md) and a separate swap-disabled RAM rescue kernel. The temporary image highlights USB Rescue. Explicitly selecting the erase entry starts a separate encrypted kernel and PID 1. The permanent image has Debian and USB Rescue, with no installation script or permit. Neither menu starts automatically. The Debian kernel and the rescue kernel use different configuration digests.
+Both use the [manual menu](preflight.md) and a separate swap-disabled RAM rescue kernel. The temporary image highlights USB Rescue. Explicitly selecting the erase entry starts a separate encrypted kernel and PID 1. The permanent image has Debian and USB Rescue, with no installation script or permit. Both original builds require a key. The later [installed GPU menu](graphics.md#installed-boot-menu) adds a countdown for normal boots. The installer stays manual. The Debian kernel and the rescue kernel use different configuration digests.
 
 Before enabling writes, the installer validates the controller, disk geometry, all 77 partitions, five GPT fragments and a saved SHA-256 of one raw block at byte 0 within `userdata`. This enrollment block must be captured from the raw partition, never the decrypted Android mapping. A mismatch aborts. The installer checks for existing signatures, verifies the USB image and obtains a separate one-use permit. The host and the operator must be trusted. The TINUX5 protocol protects against accidentally using a normal rescue sender, and does not authenticate a malicious USB peer.
 

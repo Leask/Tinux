@@ -339,9 +339,20 @@ sync, encrypted Btrfs mounts and swap all checked out. Systemd reported
 zero failed units. No new Wi-Fi timeout appeared. The battery read 96%,
 28.9 °C and −427 mA at 32 seconds. This is one cold boot on this unit.
 
+### Short net charge check
+
+After the battery-only cold boot, the operator reconnected the computer
+at 92%. The port advertised 5 V and 1.5 A. Three samples ten seconds
+apart showed 4.850–4.856 V and 810–815 mA on the bus. The battery
+reported +454, +437 and +424 mA. Its charge counter increased from
+4,451 to 4,452 to 4,453 mAh while the cell rose from 4.349 to 4.350 V.
+The gauge temperature held at 29.1 °C. No charging fault appeared.
+This confirms a short net gain on 5 V. Charging on a PD adapter, sustained
+current and charge termination still need separate measurements.
+
 ### Remaining checks
 
-- Let the charge level drop with ordinary use. With the phone awake
+- Let the charge level drop again before testing PD. With the phone awake
   and attended, compare battery current and remaining charge over time
   on a known source. Check cell voltage, temperature, input limits and
   fault messages. Stop on abnormal heat, faults or unexpected sourcing.
@@ -351,3 +362,24 @@ zero failed units. No new Wi-Fi timeout appeared. The battery read 96%,
   refuses ambiguous SCSI hosts.
 - Suspend, overnight charging, heavy load and long-term safety remain
   untested. Keep sleep charging disabled.
+
+### USB PHY debugfs diagnostics
+
+The first two boots of the timed GPU menu each logged seven
+`debugfs` errors. On the first boot they appeared at 1.8006–1.8067 s.
+The names were `type`, `vrt`, `term`, `efuse`, `intr`, `discth` and
+`preemph`. All reported an existing file in the same USB 2 PHY directory.
+The PHY had two live consumer links, MTU3 and the MT6375 charger.
+
+The [T-PHY lookup](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/phy/mediatek/phy-mtk-tphy.c)
+calls `phy_debugfs_init` on each successful translation. The USB 2 path
+creates the type file and six tuning files. The PHY core owns the directory
+for the PHY lifetime. A second lookup can thus repeat all seven names.
+The debugfs helpers return no error to this driver. The same boot still
+reported a device role, net battery current and no charger faults.
+
+Keep kernel errors visible. On a future kernel update, recheck the
+upstream driver before adding a local fix. If needed, guard only debugfs
+creation per PHY instance under the existing provider mutex. Keep property
+parsing, role switching and calibration intact. Verify both consumers
+still bind and test device and host roles again.

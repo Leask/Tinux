@@ -171,3 +171,89 @@ removed. The opt-in runtime stays installed for the Panthor trial.
   management and inhibit automatic sleep during the attended test.
   Confirm input, panel update counters, frame pacing, temperature and
   the ability to exit to text mode before considering a display manager.
+
+## Hardware renderer on the phone
+
+The running kernel build ID matched the checked GPU image. The firmware
+started, Panthor bound to the Mali-G615 and the GPU power domain and
+mailbox bound. The display stayed on simpledrm. The kernel exposed one
+Panthor render node, a 265–1,047 MHz devfreq range with simple_ondemand
+and one GPU cooling link. Five samples on the manual GPU build covered
+24 SoC sensors and the battery. The GPU reported 35 °C in each sample.
+The 85 °C passive and 110 °C critical trips were present but never
+exercised. A reported clock rate can persist during runtime suspend.
+Check runtime_status and the active and suspended counters together.
+
+The ordinary remote login lacked access to the render node. Both
+versions used llvmpipe in that session. We granted just the unprivileged
+test process the render group for its lifetime. No permissions, permanent
+groups or global library settings changed. The same 2 × 2 surfaceless
+GLES test and pixel readback then gave these results on both the manual
+and timed GPU builds.
+
+| Runtime | Actual renderer | OpenGL ES |
+| --- | --- | --- |
+| Debian 25.0.7 | llvmpipe | 3.2 |
+| Opt-in 26.3.3 | Mali-G615 MC2 (Panfrost) | 3.1 |
+| Debian 25.0.7 again | llvmpipe | 3.2 |
+
+Test the compositor on the actual seat. Check the simpledrm KMS device,
+GBM, the render node and the libraries loaded by the compositor. The
+surfaceless test does not establish desktop acceleration, Vulkan support,
+frame pacing or sustained-load stability.
+
+## Installed boot menu
+
+The original installed image used the same manual-only loader as the
+preflight. Editing TIMEOUT alone cannot enable its countdown. The new
+loader is specific to the installed two-entry menu. It accepts normal
+and software reboot modes, UFS off, a three-second timeout and Debian 13
+as the first and default entry. Unexpected modes or missing boot mode
+data leave this menu manual. Keep the original installer and all
+preflight builds manual.
+
+1. Start with a second clean private source tree of the [same pinned
+   loader](https://github.com/Serlk/titan2-boot/tree/358b88c8a3c011d0d83d7c8aa285171d324432a7).
+   In a disposable Debian ARM64 build guest run the following steps
+   from the Tinux checkout. Preserve the upstream license.
+
+   ```sh
+   python3 -IB tools/menu_policy.py --installed "$TIMED_SOURCE/src/main.c"
+   make -C "$TIMED_SOURCE" TOOLCHAIN=/usr/lib/llvm-21
+   sha256sum "$TIMED_SOURCE/out/titan2-boot.bin"
+   ```
+
+2. Repeat the [offline GPU build](#offline-kernel-preparation), retaining
+   the original manual loader for source validation. Supply the additional
+   option `--installed-loader "$TIMED_SOURCE/out/titan2-boot.bin"` to
+   tools/titan2_gpu.py. The tool checks the two loader digests separately.
+   Omitting that option reproduces the manual GPU menu.
+3. Compare with the verified manual GPU pack before any hardware trial.
+   Check that the only payload change besides the loader is
+   `TIMEOUT 200` to `TIMEOUT 30` in the packed extlinux.conf. Units are
+   tenths of a second. Check both kernel files, both device trees and
+   the shared initramfs byte for byte. Keep signed recovery copies private.
+
+Two clean guest builds produced matching loader bytes. A host replay of
+the patched C loop with a simulated clock and key inputs passed 20 cases.
+Run `python3 -IB tests/countdown.py "$CLEAN_LOADER_SOURCE"` with a clean
+upstream checkout and a host C compiler to repeat it. The cases covered
+automatic dispatch, prompt cancellation through the deadline,
+a held confirm key, fallback controls, switching to Rescue, other boot
+modes, zero timeout and an installer menu. This replay did not emulate
+the hardware. The encrypted QEMU suite used the manual virtual loader.
+
+On the handset the countdown began after drawing the menu. On the first
+boot the operator saw it start Debian automatically. A normal restart
+then tested a volume key. The selection moved, the countdown stopped
+and the menu stayed open past five seconds. Manual Debian selection and
+disk unlock worked. Wi-Fi and SSH returned on both boots.
+
+During the countdown, tap a volume key to stop it and navigate. The
+first press of the indicated start key also cancels the timer. Release
+and press again to start the selected entry. Follow the footer if the
+power key is unavailable. Keys already held at entry must be released
+and pressed again. The physical keyboard and touchscreen do not control
+this menu. The disk always requires its passphrase. Special boot modes,
+cold boot with this loader and launching Rescue from this revision
+remain unverified on hardware.

@@ -76,9 +76,11 @@ sh tools/check.sh
 
 磁碟解鎖後，[Wi-Fi 與單一金鑰 SSH](docs/network.md) 會自動啟動。USB 登入保持關閉時，已透過 Wi-Fi 登入，並驗證 DNS、網路校時和 APT 簽章索引更新。第一版會出現韌體逾時，[修正版](docs/network.md#physical-result-with-the-change) 在一次實機重啟中未再出現。
 
-[供電與 USB 角色測試](docs/power.md#handset-power-and-usb-results)在 Debian 入口啟用了 Linux 充電控制。手機可從電腦接收 5 V，也能與 PD 充電器協商到 9 V。手機可為外接 USB 鍵盤供電，並已確認能打字，換回電腦後再次出現 USB 登入提示。測試時電池接近滿電，仍待驗證能否持續充入電量。
+[供電與 USB 角色測試](docs/power.md#handset-power-and-usb-results)在 Debian 入口啟用了 Linux 充電控制。手機可從電腦接收 5 V，也能與 PD 充電器協商到 9 V。手機可為外接 USB 鍵盤供電，並已確認能打字，換回電腦後再次出現 USB 登入提示。後續接回電腦，在 5 V 供電下量到 20 秒內淨增加 2 mAh。持續充電仍待驗證。
 
-[顯示與輸入實測](docs/graphics.md)已確認主螢幕雙指觸控、鍵盤觸控板事件與背光調節。現有終端使用 simpledrm。已實測切換 Mesa 25.0.7 和 26.3.3，兩者目前均使用軟體繪圖。下一步測試 Panthor，GNOME 沿用 Debian Stable，保留文字登入和 USB 救援。
+[顯示與輸入實測](docs/graphics.md)已確認主螢幕雙指觸控、鍵盤觸控板事件與背光調節。現有終端使用 simpledrm。Mesa 26.3.3 在取得繪圖裝置權限後，已用 Mali-G615 完成繪圖和像素讀回。預設 Mesa 25.0.7 使用軟體繪圖。GNOME 桌面的加速效果需要另外確認。
+
+[常駐開機選單](docs/graphics.md#installed-boot-menu)正常開機時倒數 3 秒後進入 Debian。倒數期間短按音量鍵會停止倒數並移動選項。第一次按確認鍵也會停止倒數，再按才啟動。仍須在手機上解鎖磁碟，可手動選 USB Rescue。
 
 系統以 Debian Stable 和安全更新為基礎。裝置核心、模組、裝置樹與 initramfs 分開管理。
 當 Stable 的套件確實缺少必要功能，且能測試升級和回退時，才考慮個別重建。

@@ -1,0 +1,130 @@
+/* Test doubles for tests/countdown.py. Times are in microseconds. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "conf.h"
+
+#define POLL_US 10000
+#define BOOTMODE_NORMAL 0
+#define BOOTMODE_SW_REBOOT 3
+#define DEFAULT_TIMEOUT_DS 50
+#define UFS_LABEL "ufs"
+#define COL_FG 1
+#define COL_ERR 2
+#define log_puts(x) (void)0
+#define log_hex(x, y) (void)0
+#define disp_init() (void)0
+#define disp_flush() (void)0
+#define draw_bar(x, y) (void)0
+#define draw_menu(x) (void)0
+#define draw_item(x, y) (void)0
+#define layout() (void)0
+#define scroll_to(x) 0
+#define key_init() (void)0
+#define wdt_kick() (void)0
+#define linux_partition(x, y, z) 0
+
+enum action { ACT_ENTRY, ACT_UFS, ACT_FASTBOOT, ACT_RECOVERY, ACT_REBOOT };
+struct item {
+    enum action act;
+    const char *label;
+    const struct boot_entry *entry;
+};
+
+static struct item items[10];
+static struct boot_conf conf;
+static int power_key_ok, n_items;
+static u64 tick;
+static const char *scenario;
+
+static int test(const char *name)
+{
+    return !strcmp(scenario, name);
+}
+
+int key_power(void)
+{
+    if (test("fallback"))
+        return -1;
+    return (test("power-held") && tick >= 500000 && tick < 4000000)
+        || (test("confirm-twice") && (tick == 500000 || tick == 4000000))
+        || (test("rescue") && tick == 4100000)
+        || (test("back") && tick == 4200000);
+}
+
+int key_vol_down(void)
+{
+    return (test("volume-late") && tick == 2990000)
+        || (test("deadline") && tick == 3000000)
+        || (test("fallback") && tick == 4100000)
+        || ((test("rescue") || test("back")) && tick == 1000000);
+}
+
+int key_vol_up(void)
+{
+    return ((test("up") || test("fallback")) && tick == 500000)
+        || (test("back") && tick == 1500000);
+}
+
+u64 timer_us(void)
+{
+    return tick;
+}
+
+static void draw_status(const char *s, int color)
+{
+    if (s)
+        puts(s);
+}
+
+void udelay(u64 wait)
+{
+    tick += wait;
+    if (tick > 5000000) {
+        puts("WAIT");
+        exit(0);
+    }
+}
+
+static void run(struct item *item, const void *fdt)
+{
+    printf("RUN %s %lu\n", item->label, tick);
+    exit(0);
+}
+
+static void add_item(enum action a, const char *s, const struct boot_entry *e)
+{
+    if (n_items >= 10)
+        abort();
+    items[n_items++] = (struct item){a, s, e};
+}
+
+static const char *boot_entry(struct boot_entry *entry, const void *fdt)
+{
+    abort();
+}
+
+void uart_putc(char c)
+{
+    abort();
+}
+
+/* CLOCK_TEXT */
+
+int main(int argc, char **argv)
+{
+    const void *lk_fdt = NULL;
+    int mode, sel = 0, def = 0, prev_up, prev_dn, prev_pwr, counting, i;
+    int android = -1;
+    u64 deadline = 0, last_s = ~0ul, timeout_us;
+    char buf[64], text[8192];
+    size_t bytes = fread(text, 1, sizeof(text), stdin);
+
+    if (argc != 3 || bytes == sizeof(text) || ferror(stdin))
+        abort();
+    mode = atoi(argv[1]);
+    scenario = argv[2];
+    conf_init(&conf);
+    if (conf_parse(&conf, text, bytes, NULL) != 2)
+        abort();
+    /* The test driver appends the patched selection loop and closing brace. */

@@ -1,4 +1,4 @@
-"""Produce the manual-only preflight build of Serlk/titan2-boot.
+"""Prepare manual and installed variants of Serlk/titan2-boot.
 
 Run against a disposable checkout of the pinned GPL upstream. The resulting
 loader and modified upstream sources retain their upstream licensing.
@@ -48,8 +48,53 @@ def patch(source: bytes) -> bytes:
     return code.encode()
 
 
+def installed(source: bytes) -> bytes:
+    """Allow the countdown only on the installed two-entry Debian menu."""
+    if sha256(source).hexdigest() != UPSTREAM:
+        raise ValueError('unexpected loader source')
+    code = source.decode()
+    start = code.index('\tcounting = n_items > 3 && timeout_us;')
+    end = code.index('\tkey_init();', start)
+    # Do not retain upstream's immediate dispatch when TIMEOUT is zero.
+    guard = """    counting = (mode == BOOTMODE_NORMAL || mode == BOOTMODE_SW_REBOOT)
+        && timeout_us == 3000000 && conf.ufs == 0 && conf.n == 2
+        && android < 0 && def == 0 && !strcmp(conf.def, "debian")
+        && !strcmp(conf.entry[0].label, "debian")
+        && !strcmp(conf.entry[0].title, "Debian 13")
+        && !strcmp(conf.entry[1].label, "rescue");
+
+"""
+    code = code[:start] + guard + code[end:]
+    # The first confirm edge pauses. A new edge starts the selection.
+    # Keep upstream's movement, key-release detection and PMIC fallback.
+    edits = {
+        '\t*p++ = \'s\';\n\t*p = 0;':
+            '    for (q = "s - key pauses"; *q && p < buf + 44; q++)\n'
+            '        *p++ = *q;\n    *p = 0;',
+        ('if (move || start) {\n\t\t\tif (counting) {\n'
+         '\t\t\t\tcounting = 0;\n\t\t\t\tdraw_status(NULL, COL_FG);\n'
+         '\t\t\t}'):
+            """if (counting && (move || start)) {
+            counting = 0;
+            start = 0;
+            draw_status("Countdown stopped", COL_FG);
+            if (!move)
+                disp_flush();
+        }
+        if (move || start) {""",
+    }
+    for old, new in edits.items():
+        if code.count(old) != 1:
+            raise ValueError('installed loader source anchor')
+        code = code.replace(old, new)
+    return code.encode()
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('main', type=Path)
-    path = parser.parse_args().main
-    path.write_bytes(patch(path.read_bytes()))
+    parser.add_argument('--installed', action='store_true',
+                        help='build the three-second installed menu')
+    args = parser.parse_args()
+    change = installed if args.installed else patch
+    args.main.write_bytes(change(args.main.read_bytes()))

@@ -24,6 +24,8 @@ from usb_wire import sha  # noqa: E402
 # Pinned Wi-Fi DTS with the upstream GPU include. No panel or radio edits.
 REFERENCE = '79c8157e67955c60bfeb6bf881f7b09958c2671c68d44419c982aada4d5c02ca'
 FIRMWARE = '98ef32f43f05d03711580fb78f44a5b24dcd1f8a2f3ab09a25410fb3d39d7e1d'
+# Build from the pinned loader using menu_policy.py --installed.
+INSTALLED = 'fb06e3c8f7ac2093125552364f687bfd6352d5d5097d0fb1139aaeeeafe22dfa'
 GPU = '/soc@0/gpu@13000000'
 FREQ = '/soc@0/power-controller@13c3fd1c'
 MAILBOX = '/soc@0/mailbox@13c3fd80'
@@ -86,11 +88,27 @@ def gpu_tree(source: Path, target: Path) -> bytes:
     return target.read_bytes()
 
 
+def installed_menu() -> bytes:
+    """Change only the installed Debian timeout, in tenths of a second."""
+    original = gauge_menu()
+    old = b'\nTIMEOUT 200\nDEFAULT debian\n'
+    require(original.count(old) == 1 and original.count(b'TIMEOUT ') == 1
+            and original.count(b'DEFAULT ') == 1
+            and b'tinux.stage=disk ' in original and b'install' not in original,
+            'unexpected installed Debian menu')
+    return original.replace(old, b'\nTIMEOUT 30\nDEFAULT debian\n')
+
+
 def build(args: argparse.Namespace) -> None:
     out = args.out.resolve()
     for parent in (ROOT, args.source_disk.resolve(), args.pair.resolve()):
         require(parent not in (out, *out.parents), 'use a private directory')
     expected = inspect_menu(args, powered=True)
+    board = argparse.Namespace(**vars(args))
+    if args.installed_loader is not None:
+        check_file(args.installed_loader, INSTALLED)
+        board.loader = args.installed_loader
+        expected[GAUGE_NAMES[0]] = installed_menu()
     for key in ('gpu_kernel', 'gpu_config'):
         check_file(getattr(args, key), getattr(args, key + '_sha256'))
     check_file(args.firmware, FIRMWARE)
@@ -115,11 +133,10 @@ def build(args: argparse.Namespace) -> None:
     expected['linux/initramfs'] = initrd.read_bytes()
     require(extension(original, initrd.read_bytes()) == files,
             'changed rescue or disk payload')
-    board = argparse.Namespace(**vars(args))
     board.disk_kernel = args.gpu_kernel
-    pack(board, out, initrd, gauge_menu(), False, gauge=target)
+    pack(board, out, initrd, expected[GAUGE_NAMES[0]], False, gauge=target)
     _, version = v4(args.stock.read_bytes())
-    audit((out / 'menu.img').read_bytes(), args.loader.read_bytes(),
+    audit((out / 'menu.img').read_bytes(), board.loader.read_bytes(),
           expected, version, 0x40000000)
     print('Unsigned GPU menu checked. No device operation.')
 
@@ -128,6 +145,8 @@ if __name__ == '__main__':
     os.umask(0o077)
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('out', type=Path)
+    cli.add_argument('--installed-loader', type=Path,
+                     help='use the three-second loader for the installed system')
     for key in ('loader', 'packer', 'pair', 'source-disk', 'stock', 'dtb',
                 'kernel', 'disk-kernel', 'disk-config', 'gpu-kernel',
                 'gpu-config', 'gpu-dtb', 'firmware'):

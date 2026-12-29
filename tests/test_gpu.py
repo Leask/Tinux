@@ -8,12 +8,40 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+from crypt_menu import menu  # noqa: E402
+from menu_policy import installed  # noqa: E402
+from preflight_menu import BOARD, VIRT  # noqa: E402
+from titan2_gauge import gauge_menu  # noqa: E402
 from titan2_gpu import (  # noqa: E402
-    FREQ, GPU, MAILBOX, MODULES, ZONE, check_config, check_gpu, gpu_tree,
+    FREQ, GPU, INSTALLED, MAILBOX, MODULES, ZONE,
+    check_config, check_gpu, gpu_tree, installed_menu,
 )
 
 
 class GpuTest(unittest.TestCase):
+    def test_installed_timeout(self):
+        timed = installed_menu()
+        self.assertEqual(timed.replace(b'TIMEOUT 30\n', b'TIMEOUT 200\n'),
+                         gauge_menu())
+        self.assertIn(b'UFS off\nTIMEOUT 30\nDEFAULT debian\n', timed)
+        self.assertIn(b'LABEL rescue\n  MENU LABEL USB Rescue\n', timed)
+        self.assertEqual(len({BOARD, VIRT, INSTALLED}), 3)
+        with self.assertRaisesRegex(ValueError, 'unexpected loader'):
+            installed(b'unverified source')
+
+    def test_no_installer_or_ambiguous_countdown(self):
+        original = gauge_menu()
+        for changed in (
+            menu(False, True),
+            original.replace(b'200', b'0'),
+            original + b'TIMEOUT 30\n',
+            original + b'DEFAULT rescue\n',
+            original.replace(b'stage=disk', b'stage=install'),
+        ):
+            with patch('titan2_gpu.gauge_menu', return_value=changed):
+                with self.assertRaisesRegex(ValueError, 'unexpected installed'):
+                    installed_menu()
+
     def test_driver_delta(self):
         common = [
             'CONFIG_MTK_GPUEB_MBOX=y',

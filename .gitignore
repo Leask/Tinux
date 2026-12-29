@@ -55,6 +55,8 @@
 !/tests/
 !/tests/test_wifi.py
 !/tests/test_gpu.py
+!/tests/countdown.py
+!/tests/countdown.c.in
 !/tests/mesa_pixel.c
 !/tests/test_port.py
 !/tests/crypt_check.sh

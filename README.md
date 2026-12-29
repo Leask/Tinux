@@ -136,14 +136,19 @@ The [Type-C trial](docs/power.md#handset-power-and-usb-results) enabled
 Linux charger control on the Debian entry. The phone accepted 5 V from
 a computer and negotiated 9 V from a PD adapter. It powered a working
 USB keyboard and returned to the computer's serial login prompt.
-The battery was near full, so sustained net charging remains unverified.
+The [5 V charge counter](docs/power.md#short-net-charge-check) rose by
+2 mAh in 20 seconds. Sustained charging remains unverified.
 
 The [graphics trial](docs/graphics.md) confirmed two simultaneous
 touches on the main panel, keyboard touchpad events and visible backlight
-control. The current console uses simpledrm. Both stock Mesa 25.0.7
-and an opt-in 26.3.3 build passed software pixel tests on the phone.
-Panthor acceleration remains unverified. Preserve text login and USB
-rescue for a GNOME trial on Debian Stable.
+control. The console uses simpledrm. With access to the render node, the
+opt-in Mesa 26.3.3 build drew and read back a pixel on Mali-G615. Stock
+Mesa 25.0.7 used llvmpipe. Desktop acceleration needs its own test.
+
+The [installed menu](docs/graphics.md#installed-boot-menu) starts Debian
+after three seconds. Press a volume key during the countdown to stop it
+and select another entry. The first confirm press during the countdown
+also stops it. Disk unlock stays local. USB Rescue remains selectable.
 
 Tinux follows Debian Stable, including security updates. We aim to keep
 board support small and rebuild individual packages only when we can

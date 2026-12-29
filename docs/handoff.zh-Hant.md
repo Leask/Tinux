@@ -22,13 +22,13 @@
 
 第二次單獨更新 `boot_a` 時，加入[專用 GPT 讀取工具](encryption.md#delay-before-the-disk-passphrase)並保留手動 USB 登入。請分開保留本版、前一版 USB 選單與原始配對映像。新版 `crypto.tar` 必須包含 ARM64 版 GNU dd。舊映像用對應版本檢查，已更新的選單不應重複套用。
 
-接手前先看[實機系統與驅動盤點](system-audit.md)。新登入已驗證 C.UTF-8。目前實測的 Debian 入口具備[電量計、LVTS 與 CPU 調頻](power.md#cpu-scaling-trial)、[修正版 Wi-Fi](network.md) 和 [USB 供電與角色切換](power.md#handset-power-and-usb-results)。請保留兩份已核驗的供電版選單，另保留兩份無線修正版作為回退目標。最早的無線版在開機時會重設無線晶片一次。若要回到無 Wi-Fi 的版本，可用調頻版。
+接手前先看[實機系統與驅動盤點](system-audit.md)。新登入已驗證 C.UTF-8。目前實測的 Debian 入口具備[電量計、LVTS 與 CPU 調頻](power.md#cpu-scaling-trial)、[修正版 Wi-Fi](network.md) 和 [USB 供電與角色切換](power.md#handset-power-and-usb-results)。目前的 [3 秒選單](graphics.md#installed-boot-menu)和上一版手動 GPU 選單均已保留兩份核驗過的映像，供電版可供停用 GPU 時回退。最早的無線版在開機時會重設無線晶片一次。若要回到無 Wi-Fi 的版本，可用調頻版。
 
 這台完成設定的手機在磁碟解鎖後會自動連線並啟動單一金鑰 SSH。登入前核對主機金鑰，登入後檢查 MT7921 逾時有沒有再出現。校準檔、網路設定與金鑰不可公開。USB 終端維持手動啟用。接線時可[直接重啟至原廠 Fastboot](usb-login.md#restart-directly-into-stock-fastboot)，仍須保留實體按鍵救援路徑。寫入新映像須另外取得授權。
 
-本輪在同一次開機中測過電腦供電、固定 9 V PD、外接鍵盤打字與接回電腦後的 USB 登入提示。保留休眠充電關閉的設定。等電量自然下降後，在手機保持清醒且有人看管時量測電池淨充電。已完成一次[全程拔線冷啟動](power.md#cold-boot-on-battery)，休眠、持續充電和 IPv6 端對端連線仍待驗證。請先核對[圖形與輸入](graphics.md)。GNOME 採用 Debian 13 穩定庫。
+本輪在同一次開機中測過電腦供電、固定 9 V PD、外接鍵盤打字與接回電腦後的 USB 登入提示。保留休眠充電關閉的設定。接回電腦後已量到電池短時間淨充電，9 V PD 下的淨充電仍需另外量測。已完成一次[全程拔線冷啟動](power.md#cold-boot-on-battery)，休眠、持續充電和 IPv6 端對端連線仍待驗證。請先核對[圖形與輸入](graphics.md)。GNOME 採用 Debian 13 穩定庫。
 
-已在手機另裝可單獨選用的 Mesa 26.3.3，系統預設維持 25.0.7。三次像素讀回都通過，目前均為軟體繪圖。Panthor 候選映像完成離線驗證，實機仍使用供電版選單，尚未安裝顯示管理器。
+已在手機另裝可單獨選用的 Mesa 26.3.3，系統預設維持 25.0.7。實機已確認 Panthor 可用，只有測試程序暫時以 render 群組完成 Mali-G615 繪圖。尚未驗證桌面工作階段有相同權限及加速。已測過倒數自動進 Debian 和音量鍵停止倒數。保留磁碟解鎖及手動 USB 救援。核心仍會顯示 [USB PHY 重複註冊訊息](power.md#usb-phy-debugfs-diagnostics)。
 
 ## 證據和限制
 

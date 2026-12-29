@@ -59,8 +59,9 @@ Read the [installed system and driver audit](system-audit.md) before the
 next trial. New logins use C.UTF-8. The working Debian entry includes
 [SH366100, LVTS and CPU scaling](power.md#cpu-scaling-trial),
 [revised Wi-Fi](network.md) and [Type-C support](power.md#handset-power-and-usb-results).
-Preserve the two verified copies of this signed menu and the two copies
-of the preceding Wi-Fi revision for rollback. The first Wi-Fi revision
+The phone now uses the [three-second menu](graphics.md#installed-boot-menu).
+Keep both verified copies and both copies of the preceding manual GPU
+build. The Type-C build is the fallback without Panthor. The first Wi-Fi revision
 reset the radio once during startup. The scaling build is the fallback
 without Wi-Fi.
 
@@ -73,16 +74,19 @@ specific write approval before changing the active menu.
 
 One running phone switched between computer power, a fixed 9 V PD
 contract, a working USB keyboard and the original computer port. The
-serial login prompt returned. Keep charging in suspend off. Check net
-battery gain at a lower state of charge with the phone awake and attended.
+serial login prompt returned. Keep charging in suspend off. A short
+measurement confirmed net gain on 5 V. Repeat with the PD adapter at a
+lower charge level. Review the [USB PHY diagnostics](power.md#usb-phy-debugfs-diagnostics).
 The phone passed [one battery-only cold boot](power.md#cold-boot-on-battery).
 Sleep, sustained charging and end-to-end IPv6 still need testing.
 Review the [graphics checks](graphics.md) before the GNOME trial. Keep
 Debian Stable as the package source for GNOME and its dependencies.
 The handset has the opt-in Mesa 26.3.3 runtime alongside 25.0.7.
-All three handset pixel tests used software rendering. The signed
-Panthor candidate passed offline checks only. The working menu is still
-the Type-C build. No display manager was installed.
+The 26.3.3 pixel test used Mali-G615 when the process alone ran with
+the render group. Verify the actual local seat and desktop renderer
+separately. The operator confirmed automatic Debian selection and a
+second boot with the timer stopped by a volume key. No display manager
+was installed.
 
 ## Evidence and limits
 
