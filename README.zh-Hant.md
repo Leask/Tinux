@@ -41,7 +41,7 @@ sh tools/check.sh
 
 ## 後續方向
 
-1. 在虛擬磁碟上測試[單一 Debian 根檔案系統](docs/persistence.md)，將 `/home` 保留在根子卷內，比較只用 ZRAM 和加用磁碟 swapfile 的表現，並驗證從 Mac 經 USB 載入獨立救援環境。
+1. 在虛擬磁碟上測試[直接以 Btrfs 頂層作為 Debian 根目錄](docs/persistence.md)，只為 swapfile 建立 `@swap` 子卷。比較同一個 swapfile 搭配與不搭配 ZRAM 的表現，並驗證從 Mac 經 USB 載入獨立救援環境。
 2. 驗證拔線冷啟動，再考慮安裝到內部儲存。
 3. 在同樣的縮放比例下，用主螢幕和實體鍵盤比較 Phosh 與 GNOME。圖形加速、休眠、無線連線和通話仍需逐項實測。
 

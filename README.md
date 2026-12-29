@@ -52,9 +52,9 @@ compiler and Linux userspace headers for the console helper check.
 
 ## Next experiments
 
-1. Test [one Debian root on Btrfs](docs/persistence.md) on a virtual disk.
-   Keep `/home` in the root, compare zram with and without a disk
-   swapfile, and verify independent USB rescue.
+1. Test [the Btrfs top level as the Debian root](docs/persistence.md)
+   on a virtual disk. Compare a swapfile with and without zram and
+   verify independent USB rescue.
 2. Test unplugged cold boot before relying on a host-free installation.
 3. Compare Phosh and GNOME on the main display at the same scale, with
    the physical keyboard. Graphics, suspend, radios and calling still

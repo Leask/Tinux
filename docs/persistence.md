@@ -9,11 +9,15 @@ again after restoration. No persistent installation has been performed.
 
 ## Filesystem layout
 
-Mount `subvol=@` at `/` on the existing `userdata` partition. Keep
+Mount the [Btrfs top level](https://btrfs.readthedocs.io/en/latest/btrfs-subvolume.html)
+of `userdata` directly at `/` (ID 5). Leave it as the default. Keep
 `/home` as an ordinary directory alongside `/etc`, `/usr` and `/var`.
-Debian and personal files share all available space. A future rollback
-of `@` will also roll back local files and sync client state. Snapshot
-management is deferred.
+The only additional subvolume is `/@swap`. It shares free space and
+is visible through the root mount without a second mount or quota.
+
+The top level cannot be deleted or replaced. Future recovery work must
+account for this and for local files and sync state under `/home`.
+Snapshot management is deferred.
 
 Use normal APT updates from Debian Stable, updates and security.
 Only mount Tinux filesystems from internal storage. Disable GPT
@@ -23,32 +27,36 @@ Verify that those partitions remain unmounted and read-only while
 
 ## Swap experiment
 
-Compare two configurations in the installed system. Start with a 4 GiB
-zram device at priority 100 using Debian's
+Start with a 4 GiB disk swapfile at priority 10. Verify that `/@swap`
+is a nested subvolume before creating `/@swap/swapfile`. Keep it separate
+because [Btrfs](https://btrfs.readthedocs.io/en/latest/Swapfile.html)
+cannot snapshot a subvolume containing an active swapfile.
+
+Use [`btrfs filesystem mkswapfile`](https://manpages.debian.org/trixie/btrfs-progs/btrfs-filesystem.8.en.html)
+on the 4 KiB page target to preallocate an uncompressed NOCOW file
+with mode 0600. Run `btrfs inspect-internal map-swapfile` before
+activation. Allow boot to continue if the file is missing. Never
+create a replacement automatically in an ordinary directory.
+
+Repeat the same workload with the same swapfile and a 4 GiB
+[zram](https://docs.kernel.org/admin-guide/blockdev/zram.html)
+device at priority 100 using Debian's
 [systemd-zram-generator](https://manpages.debian.org/trixie/systemd-zram-generator/zram-generator.conf.5.en.html).
-Then add a 4 GiB disk swapfile at priority 10 for memory pressure
-beyond zram. These are trial sizes. Zram consumes RAM as pages are
-stored. The disk file reserves its full size on UFS.
+[Swap priority](https://man7.org/linux/man-pages/man2/swapon.2.html)
+directs new allocations to zram first. It does not migrate existing
+pages to the file. Compression costs CPU time and uses RAM, but can
+reduce storage traffic and the time spent waiting for swapped pages.
+Keep [zswap](https://docs.kernel.org/admin-guide/mm/zswap.html) off
+in both runs to isolate the effect of zram.
 
-Only the disk experiment adds a sibling `@swap` mounted at `/swap`.
-This shares the same filesystem without a quota or GPT change.
-[Btrfs](https://btrfs.readthedocs.io/en/latest/Swapfile.html) cannot
-snapshot a subvolume containing an active swapfile. A filename exclusion
-cannot change that rule. Keep the file outside `@`.
-
-Verify the mount before creating `/swap/swapfile`. Use
-[`btrfs filesystem mkswapfile`](https://manpages.debian.org/trixie/btrfs-progs/btrfs-filesystem.8.en.html)
-on the 4 KiB page target to preallocate a private, uncompressed NOCOW
-file with mode 0600. Run `btrfs inspect-internal map-swapfile` before
-activation. If the mount or file is missing, continue with zram alone.
 Disable disk swap before a full scrub or balance because active swap
 can cause Btrfs to skip block groups.
 Resolve data protection before writing memory contents to phone storage.
 
 ## Two boot paths
 
-- **Normal boot** should mount `@` locally. No Mac or streamed root
-  should be needed.
+- **Normal boot** should mount the local Btrfs top level at `/`.
+  No Mac or streamed root should be needed.
 - **Rescue** should receive a maintenance system from the Mac over USB
   independently of `userdata`. Keep swap off and start with read-only
   inspection. Require an explicit repair action before enabling writes.
@@ -73,11 +81,15 @@ installed system and RAM rescue environment.
 
 Use a separate persistent kernel target with built-in swap, zram and
 its compressor. Keep the existing RAM and UFS probe targets swap-free.
-On a synthetic QEMU disk, verify a local boot, a package change and a
-home file across reboot. Check `swapon --show` for the expected devices
-and priorities. Under bounded memory pressure compare zram usage, disk
-writes, memory stalls and OOM events. Repeat with the swapfile absent.
-Use real desktop workloads before settling on a phone configuration.
+On a synthetic QEMU disk, verify root ID 5, a distinct subvolume ID
+for `/@swap`, and persistence of a package change and a home file
+across reboot. Check `swapon --show` for devices and priorities.
+Test boot with the swapfile absent and with `/@swap` missing.
+
+Use the same GUI workload on the handset to compare application
+switching latency, memory stalls, UFS writes, CPU time and energy.
+Record zram memory use and OOM events. Both swap sizes are trial
+values. Decide whether to enable zram based on handset measurements.
 
 Verify that USB rescue starts without mounting the installed root or
 activating disk swap, even with an absent, full or unbootable disk.
