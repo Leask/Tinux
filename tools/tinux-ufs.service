@@ -1,0 +1,16 @@
+[Unit]
+Description=Tinux one-shot RAM and UFS inventory
+DefaultDependencies=no
+FailureAction=poweroff-force
+SuccessAction=poweroff-force
+JobTimeoutSec=55
+JobTimeoutAction=poweroff-force
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /run/tinux/proof
+StandardInput=null
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
+TimeoutStartSec=42

@@ -1,9 +1,8 @@
 # UFS discovery on Android and QEMU
 
-**Decision. Keep UFS disabled in the handset Linux build.** We now know
-where the saved partition layout appears in Android. The virtual experiment
-can detect writable disks after discovery. It cannot protect physical media
-while a driver is loading.
+This first experiment measured Android and a PCI-emulated controller.
+The subsequent [native UFS trial](ufs-trial.md) used a separate board
+target. The default diskless build continues to exclude UFS.
 
 ## What the phone exposed
 
@@ -103,7 +102,7 @@ produced both a SCSI WRITE(10) and a QEMU backend write event. The runner
 does not perform that calibration. The offline tests inject write and
 discard events into the parser.
 
-## What still blocks a hardware trial
+## Limits of the PCI experiment
 
 Even with read-only backends the trace included four WRITE ATTR requests,
 one SET FLAG and one CLEAR FLAG. These are UFS management requests. The
@@ -114,10 +113,9 @@ A stable data image cannot rule out controller state changes.
   sets the device initialization flag. Also review write booster policy,
   RTC updates, power transitions and shutdown.
 - [SCSI disk revalidation](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/scsi/sd.c#L3045-L3104)
-  can clear and reread the write-protect state. A one-time userspace
-  read-only setting leaves a window before the first observation.
-- The next experiment needs a guest-side protection mechanism that
-  survives reprobe on a writable synthetic backend. Include passthrough
-  commands, all block nodes, unexpected devices and busy-node checks.
-  Review the MediaTek controller and PHY independently before considering
-  a physical test. QEMU's PCI controller cannot exercise those drivers.
+  refreshes the driver write-protect state. The userspace block-device
+  flag is a separate input to the effective read-only check. An early
+  userspace lock still leaves an initial probe window.
+- The [subsequent guest tests](ufs-trial.md) exercised explicit block
+  locks on writable synthetic media. Reprobe and controller state changes
+  remain outside that evidence. QEMU cannot exercise the MediaTek PHY.

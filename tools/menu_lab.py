@@ -22,8 +22,17 @@ from titan2_dtb import verify_board  # noqa: E402
 # tools/mkpack.py in Serlk/titan2-boot, 358b88c8a3c011d0d83d7c8aa285171d324432a7
 PACKER = '0e664b79d36efbe7b19c301dcafeadcf4fc6376b57f568bb7625e4ac03859976'
 BOARD_MODES = ('capacity', 'capacity-local', 'capacity-debian',
-               'capacity-console')
+               'capacity-console', 'capacity-ufs')
 MODES = BOARD_MODES + ('linux', 'local', 'android', 'recovery')
+UFS_FLAGS = (
+    ' noresume systemd.unit=tinux-ufs.service systemd.gpt_auto=0'
+    ' systemd.swap=0 fstab=no systemd.getty_auto=no'
+    ' systemd.mask=systemd-udevd.service systemd.mask=systemd-udev-trigger.service'
+    ' systemd.mask=systemd-udevd-kernel.socket'
+    ' systemd.mask=systemd-udevd-control.socket systemd.show_status=0'
+    ' systemd.mask=systemd-repart.service systemd.mask=udisks2.service'
+    ' systemd.mask=systemd-fsck-root.service loglevel=4'
+)
 PARTITION = 64 << 20
 PACK_START = 1 << 20
 FDT_ADDR = 0x47C80000
@@ -96,6 +105,9 @@ def config(mode: str) -> bytes:
     opts = CMDLINE
     if mode == 'capacity-local':
         opts = 'console=tty0 rdinit=/tinux-init panic=5 noresume'
+    elif mode == 'capacity-ufs':
+        opts = ('console=tty0 rdinit=/tinux-init panic=5 tinux.ufs=board'
+                + UFS_FLAGS)
     elif mode in BOARD_MODES:
         opts = CMDLINE.replace('ttyAMA0', 'tty0')
         if mode == 'capacity-debian':
@@ -357,7 +369,7 @@ def run(args: argparse.Namespace) -> None:
             setattr(args, key, path)
     args.out.mkdir(mode=0o700)
     os.environ['TMPDIR'] = str(args.out)
-    verify_board(args.dtb, 'disabled')
+    verify_board(args.dtb, 'okay' if args.mode == 'capacity-ufs' else 'disabled')
     if args.mode in BOARD_MODES:
         pack(args, args.dtb)
     else:

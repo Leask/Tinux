@@ -37,9 +37,10 @@ echo TINUX_QEMU_END
 """
 
 
-def trace_check(trace: str, case: str) -> tuple[int, int]:
+def trace_check(trace: str, case: str, *,
+                missing: bool = False) -> tuple[int, int]:
     """Reject unexpected media operations. Count management changes apart."""
-    expected = {0, 2} if case == 'missing' else {0, 1, 2}
+    expected = {0, 2} if missing or case == 'missing' else {0, 1, 2}
     reads = set()
     commands = 0
     changes = 0

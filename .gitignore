@@ -18,15 +18,18 @@
 !/configs/
 !/configs/titan2_ram.config
 !/configs/titan2_ram.dts
+!/configs/titan2_ufs.config
 !/configs/ufs_qemu.config
 
 !/docs/
 !/docs/boot.md
 !/docs/bringup.md
 !/docs/getting-started.md
+!/docs/persistence.md
 !/docs/ram.md
 !/docs/recovery.md
 !/docs/storage.md
+!/docs/ufs-trial.md
 !/docs/ufs.md
 !/docs/usb.md
 
@@ -36,8 +39,10 @@
 !/tests/test_scsi.py
 !/tests/test_tools.py
 !/tests/test_ufs.py
+!/tests/test_ufs_trial.py
 !/tests/test_usb.py
 !/tests/test_wire.py
+!/tests/ufs_guest.py
 !/tests/ufs_qemu.py
 
 !/tools/
@@ -61,12 +66,16 @@
 !/tools/stock_board.py
 !/tools/stock_boot.py
 !/tools/super_image.py
+!/tools/tinux-ufs.service
 !/tools/titan2_dtb.py
 !/tools/tty_guest.sh
 !/tools/tty_session.sh
 !/tools/tty_setup.c
 !/tools/tty_status.py
+!/tools/ufs_guard.c
 !/tools/ufs_inventory.py
+!/tools/ufs_proof.sh
+!/tools/ufs_receiver.py
 !/tools/usb_relay.sh
 !/tools/usb_roundtrip.py
 !/tools/usb_target.sh

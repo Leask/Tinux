@@ -12,6 +12,7 @@ for file in tools/*.sh; do
     esac
 done
 if [ "$(uname -s)" = Linux ]; then
-    cc -std=c11 -Wall -Wextra -Werror -fsyntax-only tools/tty_setup.c
+    cc -std=c11 -Wall -Wextra -Werror -fsyntax-only tools/tty_setup.c \
+        tools/ufs_guard.c
 fi
 python3 -I -B -m unittest discover -s tests -v

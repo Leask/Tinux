@@ -41,8 +41,17 @@ else
         echo "Kernel config digest mismatch"
         stop
     fi
-    grep -Fxq '# CONFIG_SCSI_UFSHCD is not set' /run/tinux/config
-    if grep -E '^CONFIG_(SCSI_UFS.*|PHY_MTK_UFS|MTD|SWAP)=[ym]$' \
+    if [ -f /tinux-ufs ]; then
+        deny='BLK_DEV_BSG|SCSI_UFS_BSG|CHR_DEV_SG|RPMB|MD|SWAP|MTD'
+        deny="$deny|MMC|ZRAM|HIBERNATION|BLK_DEV_NBD|BLK_DEV_RAM"
+        for opt in SCSI_UFSHCD SCSI_UFS_MEDIATEK PHY_MTK_UFS BLK_DEV_SD; do
+            grep -Fxq "CONFIG_$opt=y" /run/tinux/config
+        done
+    else
+        grep -Fxq '# CONFIG_SCSI_UFSHCD is not set' /run/tinux/config
+        deny='SCSI_UFS.*|PHY_MTK_UFS|MTD|SWAP'
+    fi
+    if grep -E "^CONFIG_($deny)=[ym]$" \
             /run/tinux/config; then
         stop
     else
@@ -51,10 +60,32 @@ else
     echo TINUX_CONFIG_OK
 fi
 
-# Permit only unused virtual loop nodes. In particular, never read a
-# fallback virtio disk, even if it is offered as a read-only device.
+# Only the dedicated UFS probe may see physical storage.
+if [ -f /tinux-ufs ]; then
+    step=ufs-init
+    test "$cfg" != -
+    test ! -e /tinux-console
+    test ! -e /tinux-local
+    test ! -e /tinux-relay
+    test ! -e /tinux-acm
+    grep -Eq '(^| )systemd.unit=tinux-ufs.service( |$)' /proc/cmdline
+    # Lock visible disks immediately. Allow a short enumeration window.
+    step=ufs-lock
+    for retry in 1 2 3 4 5 6 7 8; do
+        if /tinux-ufs lock /tinux-layout; then break; fi
+        test "$retry" != 8
+        sleep 1
+    done
+    sleep 1
+fi
+
 check_disks() {
     step=storage
+    if [ -f /tinux-ufs ]; then
+        step=ufs-check
+        /tinux-ufs check /tinux-layout
+        return
+    fi
     test -d /sys/class/block
     test -b /dev/loop0
     for device in /sys/class/block/*; do
@@ -151,6 +182,15 @@ echo TINUX_DETACHED
 step=root
 test -x /root/sbin/init
 cat /tinux-proof > /run/tinux/proof
+if [ -f /tinux-ufs ]; then
+    step=ufs-service
+    mkdir -p /root/etc/systemd/system
+    cp /tinux-service /root/etc/systemd/system/tinux-ufs.service
+    cp /tinux-ufs /run/tinux/ufs
+    cp /tinux-layout /run/tinux/layout
+    test -x /run/tinux/ufs
+    check_disks
+fi
 if [ -f /tinux-console ]; then
     step=console
     test -f /tinux-usb

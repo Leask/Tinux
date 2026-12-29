@@ -1,6 +1,6 @@
 # Checking the Titan 2 storage layout offline
 
-The RAM kernel still excludes UFS. This host tool checks the storage
+The default RAM kernel excludes UFS. This host tool checks the storage
 layout saved before the Linux trials. It can also compare two normalized
 reports from one user data logical unit (LUN) against that layout. It
 never opens a phone connection or changes a partition or read-only flag.
@@ -12,7 +12,7 @@ never opens a phone connection or changes a partition or read-only flag.
 | Existing .14 recovery set | Two captures of each of five GPT regions matched the saved digests. The protective MBR, both headers and both tables passed. All 77 entries were in bounds and disjoint. |
 | Synthetic user LUN reports | The tests exercised unit conversion, expected geometry, missing and busy devices, and read-only checks. |
 | [Android and QEMU observations](ufs.md) | Two Android snapshots matched the saved GPT on LUN 2. The separate PCI test detected writable or missing virtual disks. |
-| Titan 2 native Linux with UFS enabled | Pending. No physical UFS trial has been run under the Tinux kernel. |
+| [Titan 2 native UFS](ufs-trial.md) | A dedicated kernel matched all entries. Debian in RAM reported the read-only flags before shutdown. |
 
 Use `sh tools/check.sh` to run the public synthetic tests. For the
 offline checks below, use an existing, trusted private backup outside
@@ -69,11 +69,9 @@ units fail. Success adds `TINUX_USER_LUN_REPORTS_MATCH`. A failed check
 returns a nonzero exit status with a stage marker and omits private
 file contents. Two distinct files can still come from the same capture.
 
-## Before any hardware test
+## Hardware scope
 
-The [Android observations](ufs.md) identify the exposed SCSI units on
-one build. A future Linux collector must account for every device,
-reject unknown or busy nodes and establish how writes are prevented
-from first probe through shutdown. Consistent reports from one LUN
-cannot prove these properties. Keep the [existing diskless target](boot.md)
-unchanged and separately review any experiment that would enable UFS.
+The [board experiment](ufs-trial.md) uses an independent early helper
+and checks real block nodes against geometry derived from the saved GPT.
+It does not establish that a future writable installation is recoverable.
+Keep the [diskless build](boot.md) available.

@@ -15,8 +15,10 @@ controller() {
     grep -Fxq '# CONFIG_USB_DUMMY_HCD is not set' config
     grep -Fxq '# CONFIG_USB_ACM is not set' config
     grep -Fxq 'CONFIG_USB_MTU3=y' config
-    grep -Fzxq 'disabled' "$soc/ufshci@112b0000/status"
-    grep -Fzxq 'disabled' "$soc/ufsphy@112a0000/status"
+    storage_status=disabled
+    if [ -f /tinux-ufs ]; then storage_status=okay; fi
+    grep -Fzxq "$storage_status" "$soc/ufshci@112b0000/status"
+    grep -Fzxq "$storage_status" "$soc/ufsphy@112a0000/status"
     grep -Fzxq 'mediatek,mtu3' "$usb/compatible"
     grep -Fzxq 'peripheral' "$usb/dr_mode"
     grep -Fzxq 'high-speed' "$usb/maximum-speed"

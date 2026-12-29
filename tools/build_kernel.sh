@@ -24,21 +24,28 @@ expected=bc57d7b2bb77b185d4aca643a6270eb43e64dc9580c328b14584a92f800d4c34
 printf '%s  %s\n' "$expected" "$mainline" | sha256sum -c -
 test -r "$cfg/titan2_ram.config"
 test -r "$cfg/titan2_ram.dts"
+target=${TINUX_TARGET:-virt}
 board=mt6878-unihertz-titan2-ram
+status=disabled
 dts=arch/arm64/boot/dts/mediatek
-test ! -e "$dts/$board.dts"
-cp "$cfg/titan2_ram.dts" "$dts/$board.dts"
+if [ "$target" = ufs-probe ]; then
+    board=mt6878-unihertz-titan2
+    status=okay
+else
+    test ! -e "$dts/$board.dts"
+    cp "$cfg/titan2_ram.dts" "$dts/$board.dts"
+fi
 
 kbuild() {
     make ARCH=arm64 LLVM=-21 O="$out" -j"${JOBS:-4}" "$@"
 }
 
 fragment="$out/tinux.config"
-case "${TINUX_TARGET:-virt}" in
+case "$target" in
     virt)
         cp "$cfg/titan2_ram.config" "$fragment"
         ;;
-    mtu3)
+    mtu3|ufs-probe)
         sed '/^CONFIG_USB_DUMMY_HCD=/d; /^CONFIG_USB_ACM=/d' \
             "$cfg/titan2_ram.config" > "$fragment"
         cat >> "$fragment" <<'MTU3'
@@ -49,6 +56,11 @@ CONFIG_CONFIGFS_FS=y
 CONFIG_USB_CONFIGFS=y
 CONFIG_USB_F_ACM=y
 MTU3
+        if [ "$target" = ufs-probe ]; then
+            sed -i '/^# CONFIG_SCSI_UFSHCD /d; /^# CONFIG_PHY_MTK_UFS /d' \
+                "$fragment"
+            cat "$cfg/titan2_ufs.config" >> "$fragment"
+        fi
         ;;
     *) echo 'Unknown TINUX_TARGET' >&2; exit 2 ;;
 esac
@@ -67,21 +79,30 @@ while IFS= read -r line; do
             ;;
     esac
 done < "$fragment"
-if [ "${TINUX_TARGET:-virt}" = mtu3 ]; then
+if [ "$target" != virt ]; then
     grep -Fxq '# CONFIG_USB_DUMMY_HCD is not set' "$out/.config"
     grep -Fxq '# CONFIG_USB_ACM is not set' "$out/.config"
 fi
-if grep -E '^CONFIG_(SCSI_UFS.*|PHY_MTK_UFS|MTD|BLK_DEV_NBD|BLK_DEV_RAM|SWAP)=[ym]$' \
-        "$out/.config"; then
+deny='MTD|BLK_DEV_NBD|BLK_DEV_RAM|SWAP'
+if [ "$target" = ufs-probe ]; then
+    deny="$deny|SCSI_UFS_BSG|SCSI_UFS_CRYPTO|RPMB|BLK_DEV_BSG|CHR_DEV_SG"
+    deny="$deny|MD|MMC|ZRAM|BLK_DEV_NVME|SCSI_SCAN_ASYNC|HIBERNATION"
+    grep -Fxq 'CONFIG_SCSI_UFS_MEDIATEK=y' "$out/.config"
+else
+    deny="$deny|SCSI_UFS.*|PHY_MTK_UFS"
+    grep -Fxq '# CONFIG_SCSI_UFSHCD is not set' "$out/.config"
+fi
+if grep -E "^CONFIG_($deny)=[ym]$" "$out/.config"; then
     echo 'Unexpected storage or swap support' >&2
     exit 1
+else
+    test "$?" = 1
 fi
-grep -Fxq '# CONFIG_SCSI_UFSHCD is not set' "$out/.config"
 echo TINUX_CONFIG_CHECKED
 kbuild "mediatek/$board.dtb"
 blob="$out/$dts/$board.dtb"
 for node in ufshci@112b0000 ufsphy@112a0000; do
-    test "$(fdtget -t s "$blob" "/soc@0/$node" status)" = disabled
+    test "$(fdtget -t s "$blob" "/soc@0/$node" status)" = "$status"
 done
 echo TINUX_DTB_CHECKED
 kbuild Image.gz

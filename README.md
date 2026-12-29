@@ -15,7 +15,7 @@ source and test procedures only. There is no installer or flashable image.
 ## What ran on the phone
 
 The test device was a standard Titan 2 (MT6878), worldwide TEE firmware
-V01.00.14, Android 16, slot A. All three Linux trials started with a
+V01.00.14, Android 16, slot A. All four Linux trials started with a
 USB cable connected. We have no equivalent results for the Elite, the
 original Titan or the Pocket.
 
@@ -24,7 +24,8 @@ original Titan or the Pocket.
 | [Boot](docs/ram.md#first-handset-run) | The test menu loaded the Titan 2 Linux 7.2.0 build. Both initramfs markers appeared on the main display. The test kernel excluded UFS and the device tree disabled the storage controller and PHY. |
 | [Debian](docs/ram.md#debian-13-on-the-handset) | The host sent a compressed root filesystem over USB. The receiver verified the 1 GiB image, switched to a RAM root and started systemd as PID 1. |
 | [Console](docs/usb.md#handset-terminal-results) | Bash ran on `tty1` as UID 65534. The 16 × 32 font was readable. T, Shift+T, Alt+Q, Sym+F and Alt+H produced the expected input. USB carried fixed status messages. The shell stayed local. |
-| [Return to Android](docs/recovery.md#restore-after-the-interactive-terminal-trial) | After each trial we used the physical Fastboot entry and restored the original `boot_a`. Android booted on A and all 16 checked boot-chain partitions matched their saved hashes. |
+| [Internal storage](docs/ufs-trial.md) | In a separate RAM trial Linux detected all three disks and matched 77 partitions to the saved GPT. Debian confirmed the read-only flags again before shutdown. |
+| [Return to Android](docs/recovery.md#restore-after-the-ufs-trial) | After each trial we used the physical Fastboot entry and restored the original `boot_a`. Android booted on A and all 16 checked boot-chain partitions matched their saved hashes. |
 
 The restore covered one partition. Whole-device recovery, booting Android
 through the experimental menu and an unplugged Linux cold boot remain
@@ -51,12 +52,9 @@ compiler and Linux userspace headers for the console helper check.
 
 ## Next experiments
 
-1. Test guest-side write protection on synthetic UFS disks. [Android
-   discovery and QEMU tests](docs/ufs.md) matched the 77 saved GPT entries
-   to LUN 2 and detected writable and missing virtual disks. The handset
-   RAM build still excludes UFS.
-2. Test cold boot without a host and design a persistent root with a
-   separately recoverable boot path.
+1. Rehearse a [persistent Debian root and rollback](docs/persistence.md) on virtual disks.
+   Keep the [diskless boot](docs/ram.md) available independently.
+2. Test unplugged cold boot before relying on a host-free installation.
 3. Compare Phosh and GNOME on the main display at the same scale, with
    the physical keyboard. Graphics, suspend, radios and calling still
    need their own hardware tests.

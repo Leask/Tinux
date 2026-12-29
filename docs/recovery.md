@@ -268,6 +268,17 @@ restored from the first same-device capture. Android booted normally
 on A. Live digests for both sets of eight boot-chain partitions matched
 the immediate preflight, the prior restore and the paired backup files.
 
+### Restore after the UFS trial
+
+After [native UFS discovery](ufs-trial.md) the operator returned via
+physical Fastboot. We wrote back the same-device original `boot_a` and
+booted Android on A. Both slots' 16 boot-chain digests matched preflight,
+the previous restore and the two sets of backup hashes. Android's vbmeta
+digest also matched preflight. The protective MBR, both GPT headers and
+both partition arrays matched the five saved SHA-256 values. This checks
+36 KiB of partition metadata in addition to the boot-chain reads. No
+whole-disk comparison was made.
+
 ## Recovery and Linux projects compared on V01.00.14
 
 The first question for each procedure is what it has already changed

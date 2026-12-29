@@ -36,7 +36,7 @@ after identifying a missing feature and testing rollback.
    disks, active swap or incomplete checks.
 4. The [offline GPT check](storage.md) validates the saved user LUN layout.
    The [PCI experiment](ufs.md) runs only in QEMU with synthetic disks.
-   Future handset tests with UFS enabled need a different policy. Identify
+   The [dedicated board probe](ufs-trial.md) uses its own policy. Identify
    the controller and require a nonempty, complete inventory of disks and
    partitions, each locked read-only. Stop on any missing lock or device.
    Treat network block storage as a separate mode. Test link loss, shutdown
