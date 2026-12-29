@@ -257,3 +257,103 @@ and pressed again. The physical keyboard and touchscreen do not control
 this menu. The disk always requires its passphrase. Special boot modes,
 cold boot with this loader and launching Rescue from this revision
 remain unverified on hardware.
+
+## Debian Stable desktop preparation
+
+### Internal storage
+
+Keep the UFS policy enforced in the kernel and early userspace.
+[UDisks hints](https://manpages.debian.org/trixie/udisks2/udisks.8.en.html)
+are an additional desktop preference. They do not prevent explicit
+mounts by an administrator. On this device the system uses three
+physical UFS disks, 77 partitions and a decrypted mapping named
+`tinux`. Check the parent of all three disks before relying on the
+[board rules](../configs/99-tinux-ufs.rules). The controller must be
+`112b0000.ufshci`. Verify 76 read-only partitions and that the one
+writable partition backs the encrypted system. Keep external storage
+disconnected for this first check.
+
+Install the rules before adding the desktop packages. First run
+`udevadm verify configs/99-tinux-ufs.rules` on Debian. Check for a
+conflicting file and copy it to the same basename in
+`/etc/udev/rules.d` as root with mode 0644. Restore the SELinux file
+context if the policy is active. Reload rules, trigger change events
+only for block devices under the verified controller and for the
+decrypted root mapping, then run `udevadm settle`. A subsequent boot
+will also apply the rules. Check the udev properties of every internal
+device. Require `UDISKS_IGNORE=1` and `UDISKS_AUTO=0`. Confirm no raw
+partition has been mounted. After installation verify HintIgnore is
+true and HintAuto is false on those same 81 objects with UDisks.
+Do not apply a blanket rule to external USB disks.
+
+### Packages and input
+
+The manual trial used Debian 13 arm64 with the opt-in Mesa build already
+installed. Review the simulation against the current system. Changes to
+boot components, network management and display managers require separate
+review. Do not enable automatic login.
+
+```sh
+apt-get -s --no-remove --no-install-recommends install \
+    gnome-session gnome-shell gnome-console fonts-cantarell \
+    dbus-user-session libpam-systemd libegl-mesa0 libgl1-mesa-dri \
+    libgles2 mesa-utils xwayland
+```
+
+The reviewed installation added 482 packages, with zero upgrades or
+removals. GNOME Shell and Mutter were 48.7, GNOME Session 48.0 and
+Console 48.0.1. GDM was absent. The default target remained
+`graphical.target` with a working text getty and no display manager.
+A polkit activation attempt during unpack failed before the package
+created its service account. After configuration, starting polkit
+succeeded. UDisks checked all 81 internal objects, no raw mounts
+appeared, dpkg audit was empty and zero system units were failed.
+The temporary APT cache was removed.
+
+A libinput capability check classified TitanKey as a keyboard and
+the two Synaptics devices as touch and pointer respectively, without
+adding tags or capturing input. Test physical keys and layout separately.
+Log in locally after package installation to get the new PAM session.
+
+### Attended native Shell trial
+
+This follows the [GNOME 48 native test](https://github.com/GNOME/gnome-shell/blob/48.0/docs/building-and-running.md#L75-L88).
+It is a standalone Shell inside a private D-Bus session. A full
+GNOME Session includes additional services such as settings and logout.
+The trial does not enable a display manager or change the login target.
+
+Check that the local getty, a separate authenticated SSH connection,
+charging and thermal monitoring are working. Save work. Use a fresh
+boot with no existing trial files or inhibitor unit. Keep the handset
+attended, and stop on faults or abnormal temperatures. The following
+steps assume that the local checkout is trusted, the GNOME packages
+above have been installed and the installed desktop rules were checked.
+Stage the two scripts from the reviewed revision. Do not overwrite
+existing paths or run the desktop as root.
+
+```sh
+sudo install -d -m 0755 /run/tinux-wayland
+sudo install -m 0755 tools/with_mesa.sh /run/tinux-wayland/with-mesa
+sudo install -m 0755 tools/try_gnome.sh /run/gui
+sudo restorecon /run/tinux-wayland/with-mesa /run/gui
+sudo systemd-run --unit=tinux-gnome-awake --collect --service-type=exec \
+    --property=RuntimeMaxSec=1250 systemd-inhibit --what=sleep:idle \
+    --mode=block --who=Tinux --why='Attended Wayland test' sleep 1200
+systemd-inhibit --list
+```
+
+After confirming the block inhibitor, run `/run/gui` from the foreground
+local text login as a regular user. Start within the first few minutes
+of the inhibitor lifetime. The [trial command](../tools/try_gnome.sh)
+checks local seat access and stops Shell after 120 seconds. A private
+diagnostic file is kept in a unique directory under the user's runtime
+directory. Never publish the log. Observe the panel and inputs in person.
+Check compositor file descriptors, loaded libraries and GPU counters
+from the separate connection. A Wayland socket alone cannot verify the
+panel, touch or hardware rendering.
+
+After returning to the local text prompt, stop the temporary unit if it
+is still active with `sudo systemctl stop tinux-gnome-awake.service`.
+Remove only the two trial scripts you staged above, their empty
+directory and the trial user's matching temporary diagnostic directory.
+Verify the SSH session, getty and storage policy again.

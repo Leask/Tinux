@@ -153,6 +153,11 @@ The [USB PHY update](docs/power.md#single-registration-on-the-installed-kernel)
 removed all seven duplicate registration errors while retaining both
 consumers and their debugfs files.
 
+[Debian GNOME 48](docs/graphics.md#debian-stable-desktop-preparation)
+is installed on the test handset. Text login remains enabled. No GDM
+or automatic graphical login was added. The desktop volume manager
+ignores all internal UFS disks and partitions and the root mapping.
+
 Tinux follows Debian Stable, including security updates. We aim to keep
 board support small and rebuild individual packages only when we can
 demonstrate a gap in Stable and test the upgrade and rollback.

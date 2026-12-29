@@ -30,6 +30,8 @@
 
 已在手機另裝可單獨選用的 Mesa 26.3.3，系統預設維持 25.0.7。實機已確認 Panthor 可用，只有測試程序暫時以 render 群組完成 Mali-G615 繪圖。尚未驗證桌面工作階段有相同權限及加速。已測過倒數自動進 Debian 和音量鍵停止倒數。保留磁碟解鎖及手動 USB 救援。[USB PHY 重複註冊](power.md#single-registration-on-the-installed-kernel)已修正，實機的 7 個除錯檔均保留，重複訊息為零。
 
+實機已完成 [GNOME 套件和儲存規則設定](graphics.md#debian-stable-desktop-preparation)，保留文字登入和 SSH。啟動桌面前核對本機登入狀態和 UDisks 的 81 個內部裝置提示。
+
 ## 證據和限制
 
 | 驗證環境 | 已觀察到的結果 | 尚待驗證 |

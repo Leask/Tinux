@@ -1,0 +1,5 @@
+# Keep internal Titan 2 volumes out of desktop automatic mounting.
+SUBSYSTEM!="block", GOTO="tinux_ufs_end"
+KERNELS=="112b0000.ufshci", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+KERNEL=="dm-*", ENV{DM_NAME}=="tinux", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+LABEL="tinux_ufs_end"

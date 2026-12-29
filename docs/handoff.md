@@ -89,6 +89,11 @@ separately. The operator confirmed automatic Debian selection and a
 second boot with the timer stopped by a volume key. No display manager
 was installed.
 
+[GNOME desktop preparation](graphics.md#debian-stable-desktop-preparation)
+added Shell 48.7 and GNOME Session from Stable. Text login and SSH
+remain available. Keep UFS rules in place. Verify the active local
+seat before launching a graphical session.
+
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |
