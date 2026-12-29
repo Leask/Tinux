@@ -126,10 +126,10 @@ or test the entire 8 GiB. Snapshot scheduling is deferred.
 The [handset test](ufs-trial.md) used a RAM root and checked all 77
 partitions read-only. The new kernel has no handset write results.
 Verify that only `userdata` is writable during normal operation and
-prevent automounts of vendor partitions. Keep the separate RAM rescue
-path swap-free. It still needs to demonstrate USB startup from a Mac
-when the installed filesystem is unavailable. Prove unplugged cold
-boot separately. Measure app latency, swap traffic, memory pressure
+prevent automounts of vendor partitions. The swap-free [USB rescue
+receiver](rescue.md) boots independently of the installed filesystem
+in QEMU. Verify it on the phone before relying on it. Prove unplugged
+cold boot separately. Measure app latency, swap traffic, memory pressure
 and OOM events with real GUI workloads before changing swap size.
 
 Keep known-good boot artifacts on the Mac. If the boot image fails,

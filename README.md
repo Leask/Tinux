@@ -55,9 +55,15 @@ on virtual hardware. Six Debian boots verified a writable `@` root,
 a sibling `@swap` with an 8 GiB file, and rollback of a local package
 and home files. No phone storage was modified in this experiment.
 
+[USB rescue in QEMU](docs/rescue.md) starts Debian entirely in RAM
+with missing storage or damaged Btrfs metadata. Inventory mode
+checks disk geometry. A separate inspection mode checks the two
+subvolumes read-only.
+
 ## Next experiments
 
-1. Verify independent USB rescue with a missing or damaged installed root.
+1. Verify the rescue receiver and its status channel on the phone
+   with Android storage intact.
 2. Test unplugged cold boot before relying on a host-free installation.
 3. Compare Phosh and GNOME on the main display at the same scale, with
    the physical keyboard. Graphics, suspend, radios and calling still

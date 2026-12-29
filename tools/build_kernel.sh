@@ -28,7 +28,12 @@ target=${TINUX_TARGET:-virt}
 board=mt6878-unihertz-titan2-ram
 status=disabled
 dts=arch/arm64/boot/dts/mediatek
-if [ "$target" = ufs-probe ] || [ "$target" = persistent ]; then
+case "$target" in
+    ufs-probe|persistent|rescue|rescue-virt) storage=yes ;;
+    virt|mtu3) storage=no ;;
+    *) echo 'Unknown TINUX_TARGET' >&2; exit 2 ;;
+esac
+if [ "$storage" = yes ]; then
     board=mt6878-unihertz-titan2
     status=okay
 else
@@ -45,7 +50,7 @@ case "$target" in
     virt)
         cp "$cfg/titan2_ram.config" "$fragment"
         ;;
-    mtu3|ufs-probe|persistent)
+    mtu3|ufs-probe|persistent|rescue|rescue-virt)
         sed '/^CONFIG_USB_DUMMY_HCD=/d; /^CONFIG_USB_ACM=/d' \
             "$cfg/titan2_ram.config" > "$fragment"
         cat >> "$fragment" <<'MTU3'
@@ -56,17 +61,28 @@ CONFIG_CONFIGFS_FS=y
 CONFIG_USB_CONFIGFS=y
 CONFIG_USB_F_ACM=y
 MTU3
-        if [ "$target" = ufs-probe ] || [ "$target" = persistent ]; then
+        if [ "$storage" = yes ]; then
             sed -i '/^# CONFIG_SCSI_UFSHCD /d; /^# CONFIG_PHY_MTK_UFS /d' \
                 "$fragment"
             cat "$cfg/titan2_ufs.config" >> "$fragment"
+            case "$target" in
+                rescue|rescue-virt)
+                    cat "$cfg/titan2_rescue.config" >> "$fragment"
+                    ;;
+            esac
+            if [ "$target" = rescue-virt ]; then
+                # The simulated host exists only in this QEMU build.
+                sed -i '/^# CONFIG_USB_DUMMY_HCD /d; /^# CONFIG_USB_ACM /d' \
+                    "$fragment"
+                printf '%s\n' CONFIG_USB_DUMMY_HCD=y CONFIG_USB_ACM=y \
+                    >> "$fragment"
+            fi
             if [ "$target" = persistent ]; then
                 sed -i '/^# CONFIG_SWAP is not set$/d' "$fragment"
                 cat "$cfg/titan2_persistent.config" >> "$fragment"
             fi
         fi
         ;;
-    *) echo 'Unknown TINUX_TARGET' >&2; exit 2 ;;
 esac
 kbuild defconfig
 scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" \
@@ -83,7 +99,7 @@ while IFS= read -r line; do
             ;;
     esac
 done < "$fragment"
-if [ "$target" != virt ]; then
+if [ "$target" != virt ] && [ "$target" != rescue-virt ]; then
     grep -Fxq '# CONFIG_USB_DUMMY_HCD is not set' "$out/.config"
     grep -Fxq '# CONFIG_USB_ACM is not set' "$out/.config"
 fi
@@ -95,7 +111,7 @@ if [ "$target" = persistent ]; then
 else
     deny="$deny|SWAP"
 fi
-if [ "$target" = ufs-probe ] || [ "$target" = persistent ]; then
+if [ "$storage" = yes ]; then
     deny="$deny|SCSI_UFS_BSG|SCSI_UFS_CRYPTO|RPMB|BLK_DEV_BSG|CHR_DEV_SG"
     deny="$deny|MD|MMC|ZRAM|BLK_DEV_NVME|SCSI_SCAN_ASYNC|HIBERNATION"
     grep -Fxq 'CONFIG_SCSI_UFS_MEDIATEK=y' "$out/.config"

@@ -36,7 +36,7 @@ class UfsTrial(unittest.TestCase):
             self.assertIn(arg, menu)
         for bad in (b'tinux.console', b'systemd.run=', b'root='):
             self.assertNotIn(bad, menu)
-        for mode in set(MODES) - {'capacity-ufs'}:
+        for mode in set(MODES) - {'capacity-ufs', 'capacity-rescue'}:
             self.assertNotIn(b'tinux.ufs=', config(mode))
 
     def test_only_complete_ordered_proof(self):

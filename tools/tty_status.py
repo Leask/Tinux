@@ -26,9 +26,19 @@ UFS_FRAMES = {
 }
 
 
+RESCUE_STATES = (
+    'ABSENT', 'LAYOUT_MISMATCH', 'INVENTORY_OK', 'NO_BTRFS_ID',
+    'UNREADABLE', 'ROOT_MISSING', 'SWAP_MISSING', 'LAYOUT_OK',
+)
+RESCUE_FRAMES = {b'TINUX4 ' + s.encode('ascii'): s for s in RESCUE_STATES}
+
+
 def events(fd: int, seconds: float = 600, *,
-           ufs: bool = False) -> Iterator[str]:
+           ufs: bool = False, rescue: bool = False) -> Iterator[str]:
     """Never return unknown traffic, command text, or a partial frame."""
+    if ufs and rescue:
+        raise ValueError('Select one status protocol')
+    states = RESCUE_FRAMES if rescue else (UFS_FRAMES if ufs else FRAMES)
     pending = bytearray()
     seen = set()
     end = time.monotonic() + seconds
@@ -45,10 +55,12 @@ def events(fd: int, seconds: float = 600, *,
         pending.extend(chunk)
         while b'\n' in pending:
             frame, _, pending = pending.partition(b'\n')
-            states = UFS_FRAMES if ufs else FRAMES
             state = states.get(bytes(frame))
             if state is None:
                 raise ValueError('Unrecognized USB status')
+            if rescue:
+                yield state
+                return
             if not ufs and not seen and state != 'DEBIAN_OK':
                 continue
             if state not in seen:
@@ -61,7 +73,8 @@ def events(fd: int, seconds: float = 600, *,
     raise TimeoutError('Stopped waiting for the status channel')
 
 
-def watch(port: Path, *, ufs: bool = False) -> Iterator[str]:
+def watch(port: Path, *, ufs: bool = False,
+          rescue: bool = False) -> Iterator[str]:
     if not re.fullmatch(r'/dev/cu\.usbmodem[A-Za-z0-9._-]+', str(port)):
         raise ValueError('Choose an explicit macOS USB modem callout')
     fd = os.open(port, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY |
@@ -69,7 +82,8 @@ def watch(port: Path, *, ufs: bool = False) -> Iterator[str]:
     try:
         fcntl.ioctl(fd, termios.TIOCEXCL)
         tty.setraw(fd, termios.TCSANOW)
-        yield from events(fd, 25 if ufs else 600, ufs=ufs)
+        yield from events(fd, 25 if ufs or rescue else 600, ufs=ufs,
+                          rescue=rescue)
     finally:
         os.close(fd)
 
@@ -77,7 +91,9 @@ def watch(port: Path, *, ufs: bool = False) -> Iterator[str]:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('port', type=Path)
-    parser.add_argument('--ufs', action='store_true')
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--ufs', action='store_true')
+    group.add_argument('--rescue', action='store_true')
     args = parser.parse_args()
-    for event in watch(args.port, ufs=args.ufs):
+    for event in watch(args.port, ufs=args.ufs, rescue=args.rescue):
         print(event, flush=True)

@@ -1,4 +1,4 @@
-"""Assemble a private inventory receiver. No device or partition writes."""
+"""Assemble a private inventory or rescue receiver. No device or partition writes."""
 
 import argparse
 import os
@@ -23,7 +23,17 @@ def geometry(disk: Layout, mode: str) -> bytes:
     return ('\n'.join(rows) + '\n').encode('ascii')
 
 
-def build(args: argparse.Namespace, *, virtual: bool = False) -> None:
+def rescue_policy(disk: Layout, mode: str) -> bytes:
+    """Only an explicit request can examine a pinned userdata partition."""
+    if mode == 'inventory':
+        return b'inventory\n'
+    require(mode == 'inspect' and disk.userdata is not None and
+            1 <= disk.userdata <= len(disk.extents), 'missing userdata')
+    return f'{disk.userdata}\n'.encode('ascii')
+
+
+def build(args: argparse.Namespace, *, virtual: bool = False,
+          rescue: str | None = None) -> None:
     for key in ('wire', 'initrd', 'config', 'helpers', 'lock', 'out'):
         path = getattr(args, key).resolve()
         require(TOOLS.parent not in (path, *path.parents) and
@@ -59,7 +69,18 @@ def build(args: argparse.Namespace, *, virtual: bool = False) -> None:
         'tinux-proof': (TOOLS / 'ufs_proof.sh').read_bytes(),
         'tinux-manifest': manifest.encode(),
     })
-    if not virtual:
+    if rescue is not None:
+        require('CONFIG_BTRFS_FS=y' in conf and 'CONFIG_ARM64_4K_PAGES=y' in conf,
+                'need built-in Btrfs and 4 KiB pages')
+        for driver in ('USB_ACM', 'USB_DUMMY_HCD'):
+            expected = (f'CONFIG_{driver}=y' if virtual else
+                        f'# CONFIG_{driver} is not set')
+            require(expected in conf, 'wrong USB controller profile')
+        files['tinux-rescue'] = rescue_policy(disk, rescue)
+        files['tinux-proof'] = (TOOLS / 'rescue.sh').read_bytes()
+        if virtual:
+            files['tinux-relay'] = (TOOLS / 'usb_relay.sh').read_bytes()
+    if not virtual or rescue is not None:
         files['tinux-usb'] = (TOOLS / 'usb_target.sh').read_bytes()
     args.out.mkdir(mode=0o700)
     image = args.out / 'receiver.img'
@@ -81,4 +102,6 @@ if __name__ == '__main__':
     os.umask(0o077)
     cli = options()
     cli.add_argument('--backup', type=Path, required=True)
-    build(cli.parse_args())
+    cli.add_argument('--rescue', choices=('inventory', 'inspect'))
+    opts = cli.parse_args()
+    build(opts, rescue=opts.rescue)

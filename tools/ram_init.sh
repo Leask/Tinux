@@ -66,13 +66,21 @@ if [ -f /tinux-ufs ]; then
     test "$cfg" != -
     test ! -e /tinux-console
     test ! -e /tinux-local
-    test ! -e /tinux-relay
     test ! -e /tinux-acm
     grep -Eq '(^| )systemd.unit=tinux-ufs.service( |$)' /proc/cmdline
+    action=lock
+    if [ -f /tinux-rescue ]; then
+        grep -qw 'tinux.rescue=1' /proc/cmdline
+        grep -Fxq CONFIG_BTRFS_FS=y /run/tinux/config
+        test -f /tinux-usb
+        action=seal
+    else
+        test ! -e /tinux-relay
+    fi
     # Lock visible disks immediately. Allow a short enumeration window.
     step=ufs-lock
     for retry in 1 2 3 4 5 6 7 8; do
-        if /tinux-ufs lock /tinux-layout; then break; fi
+        if /tinux-ufs "$action" /tinux-layout; then break; fi
         test "$retry" != 8
         sleep 1
     done
@@ -83,7 +91,11 @@ check_disks() {
     step=storage
     if [ -f /tinux-ufs ]; then
         step=ufs-check
-        /tinux-ufs check /tinux-layout
+        if [ -f /tinux-rescue ]; then
+            /tinux-ufs sealed /tinux-layout
+        else
+            /tinux-ufs check /tinux-layout
+        fi
         return
     fi
     test -d /sys/class/block
@@ -188,6 +200,9 @@ if [ -f /tinux-ufs ]; then
     cp /tinux-service /root/etc/systemd/system/tinux-ufs.service
     cp /tinux-ufs /run/tinux/ufs
     cp /tinux-layout /run/tinux/layout
+    if [ -f /tinux-rescue ]; then
+        cp /tinux-rescue /run/tinux/rescue
+    fi
     test -x /run/tinux/ufs
     check_disks
 fi

@@ -19,6 +19,7 @@
 !/configs/titan2_persistent.config
 !/configs/titan2_ram.config
 !/configs/titan2_ram.dts
+!/configs/titan2_rescue.config
 !/configs/titan2_ufs.config
 !/configs/ufs_qemu.config
 
@@ -29,6 +30,7 @@
 !/docs/persistence.md
 !/docs/ram.md
 !/docs/recovery.md
+!/docs/rescue.md
 !/docs/storage.md
 !/docs/ufs-trial.md
 !/docs/ufs.md
@@ -39,9 +41,12 @@
 !/tests/layout_init.sh
 !/tests/layout_maintenance.sh
 !/tests/persistent_qemu.py
+!/tests/rescue_fixture.sh
+!/tests/rescue_qemu.py
 !/tests/test_persistent.py
 !/tests/test_ram.py
 !/tests/test_recovery.py
+!/tests/test_rescue.py
 !/tests/test_scsi.py
 !/tests/test_tools.py
 !/tests/test_ufs.py
@@ -68,6 +73,7 @@
 !/tools/ram_init.sh
 !/tools/ram_proof.sh
 !/tools/recovery_audit.py
+!/tools/rescue.sh
 !/tools/scsi_snapshot.sh
 !/tools/scsi_topology.py
 !/tools/slot_map.py

@@ -29,7 +29,7 @@ static struct extent layout[PARTS];
 static sector_t sizes[] = {8192, 8192, 0};
 static char host[PATH_MAX];
 static unsigned index_no;
-static bool pci, lock;
+static bool pci, lock, rescue;
 
 static void verify(bool ok, const char *step)
 {
@@ -110,13 +110,16 @@ static void profile(const char *path)
     verify(fgets(line, sizeof(line), f) && strchr(line, '\n'), "cmdline");
     fclose(f);
     const char *mode = pci ? "tinux.ufs=pci" : "tinux.ufs=board";
-    int matched = 0;
-    for (char *s = strtok(line, " \n"); s; s = strtok(NULL, " \n"))
+    int matched = 0, opt_in = 0;
+    for (char *s = strtok(line, " \n"); s; s = strtok(NULL, " \n")) {
+        if (!strcmp(s, "tinux.rescue=1"))
+            opt_in++;
         if (!strncmp(s, "tinux.ufs=", 10)) {
             verify(!strcmp(s, mode), "target");
             matched++;
         }
-    verify(matched == 1, "opt-in");
+    }
+    verify(matched == 1 && (!rescue || opt_in == 1), "opt-in");
 }
 
 static void controller(void)
@@ -204,6 +207,37 @@ static void protect(const char *name, const char *dir)
     fclose(f);
 }
 
+/* An unavailable layout must not keep the independent RAM root from
+ * starting. Seal all visible SCSI nodes, without authorizing a mount.
+ * The original full check is still mandatory before inspection. */
+static void seal(void)
+{
+    char dir[PATH_MAX], path[PATH_MAX], link[PATH_MAX], tail;
+    DIR *d = directory(BLOCK);
+    for (int partitions = 0; partitions <= 1; partitions++) {
+        const char *name;
+        rewinddir(d);
+        while ((name = next(d))) {
+            fmt(dir, BLOCK "%s", name);
+            verify(realpath(dir, link) != NULL, "syspath");
+            unsigned loop;
+            if (sscanf(link, "/sys/devices/virtual/block/loop%u%c",
+                       &loop, &tail) == 1) {
+                fmt(path, "%s/loop/backing_file", dir);
+                verify(access(path, F_OK) && errno == ENOENT, "active-loop");
+                continue;
+            }
+            verify(!strncmp(name, "sd", 2), "foreign");
+            fmt(path, "%s/partition", dir);
+            int part = access(path, F_OK) == 0;
+            verify(part || errno == ENOENT, "partition-attribute");
+            if (part == partitions)
+                protect(name, dir);
+        }
+    }
+    closedir(d);
+}
+
 static void inventory(void)
 {
     char dir[PATH_MAX], link[PATH_MAX], disks[3][PATH_MAX] = {{0}};
@@ -268,10 +302,16 @@ static void inventory(void)
 int main(int argc, char **argv)
 {
     verify(argc == 3, "arguments");
-    lock = !strcmp(argv[1], "lock");
-    verify(lock || !strcmp(argv[1], "check"), "phase");
+    lock = !strcmp(argv[1], "lock") || !strcmp(argv[1], "seal");
+    rescue = !strcmp(argv[1], "seal") || !strcmp(argv[1], "sealed");
+    verify(rescue || lock || !strcmp(argv[1], "check"), "phase");
     profile(argv[2]);
     verify(access("/proc/swaps", F_OK) && errno == ENOENT, "swap");
+    if (rescue) {
+        seal();
+        puts("TINUX_RESCUE_SEALED");
+        return 0;
+    }
     controller();
     inventory();
     scsi();

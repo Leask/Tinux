@@ -72,6 +72,7 @@ class Layout:
     blocks: int
     # GPT index order, inclusive first and last logical block.
     extents: tuple[tuple[int, int], ...]
+    userdata: int | None = None
 
 
 def header(data: bytes, table: bytes, last: int, backup: bool) -> bytes:
@@ -107,6 +108,7 @@ def layout(parts: dict[str, bytes], last: int) -> Layout:
 
     seen_ids = set()
     labels = set()
+    userdata = None
     extents = []
     for kind, guid, start, end, _, raw in ENTRY.iter_unpack(
             primary[:TABLE_BYTES]):
@@ -116,13 +118,15 @@ def layout(parts: dict[str, bytes], last: int) -> Layout:
         require(re.fullmatch(r'[a-zA-Z0-9_.-]+', label) is not None and
                 label not in labels, 'entry label')
         labels.add(label)
+        if label == 'userdata':
+            userdata = len(extents) + 1
         require(8 <= start <= end <= last - 8, 'entry bounds')
         extents.append((start, end))
     previous = 0
     for start, end in sorted(extents):
         require(start > previous, 'overlapping partitions')
         previous = end
-    return Layout(last + 1, tuple(extents))
+    return Layout(last + 1, tuple(extents), userdata)
 
 
 def baseline(folder: Path, inputs: Inputs) -> Layout:
