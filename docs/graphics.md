@@ -1,0 +1,173 @@
+# Display, input and GPU on the Titan 2
+
+## Battery-only console test
+
+The [unplugged boot](power.md#cold-boot-on-battery) used the signed
+Type-C build. The phone exposed a connected 1440 × 1440 display through
+simpledrm with a 32-bit framebuffer. The display trigger's frame counter
+advanced from 366 to 1,174. Its timeout and DCS error counters stayed at
+zero. The operator saw the PWM backlight dim and recover. Its reported
+brightness moved from 16 to 10 and back to 16.
+
+udev classified the two Synaptics devices independently. In a short
+second test, a contact counter saw 42 contact starts on the main screen
+with two slots active together, and 22 on the keyboard touchpad with one
+active at a time. Use the device path and input tags to select them.
+Event numbers can change between boots. The test counted tracking IDs and
+synchronization reports without storing coordinates, keystrokes or text.
+Desktop gestures and coordinate mapping remain untested. TitanKey carried
+the key tag but lacked the keyboard tag. Check libinput on the active
+seat before adding an exception.
+
+The original boot had no render node. The GPU, its power controller and
+mailbox were disabled, and Panthor was modular. Module loading stays
+locked. The bootloader provided the GPUEB shared memory reservation.
+The proposed change keeps the working display path and adds a separate
+GPU render path. Native DSI scanout is another experiment.
+
+## Why a separate Mesa package
+
+Debian 13's ARM64 [Mesa](https://packages.debian.org/trixie/arm64/libgl1-mesa-dri)
+was 25.0.7 on this system. The signed trixie-backports ARM64 package
+index on 29 December 2026 offered 26.1.6. [Mesa 26.3](https://docs.mesa3d.org/relnotes/26.3.0.html)
+added Mali-G615 support to Panfrost and PanVK. The
+[Serlk port](https://github.com/Serlk/titan2-docs/blob/main/docs/STATUS.md#display-input-sound)
+uses its own [Alpine build](https://github.com/Serlk/titan2-tools/blob/main/scripts/build-mesa.sh).
+Tinux uses an isolated build on Debian 13, leaving the desktop and the
+default graphics stack on Stable. Recheck the Debian versions before
+rebuilding. Prefer supported packages when they provide this driver.
+
+The local package owns a versioned directory under `/opt/tinux`. It has
+no maintainer scripts, linker configuration or automatic repository.
+Using it entails tracking Mesa fixes ourselves. No changes to the
+phone's APT sources are required. Never replace a single DRI library in
+a different Mesa version.
+
+## Offline kernel preparation
+
+Use a disposable ARM64 guest and the [pinned kernel tree](boot.md).
+No signing key, handset backup or device access belongs in that guest.
+
+1. Verify Debian's trixie-backports InRelease with the Debian archive
+   keyring. Check the validity period, the signed index digest, and the
+   package size and SHA-256. The tested
+   [firmware-misc-nonfree](https://packages.debian.org/trixie-backports/all/firmware-misc-nonfree/filelist)
+   version was `20261124-1~bpo13+1`. Extract only
+   `usr/lib/firmware/arm/mali/arch11.8/mali_csffw.bin` into the disposable
+   kernel source at `tinux-firmware/arm/mali/arch11.8/mali_csffw.bin`.
+   The builder checks the 299,008-byte file's digest. Keep the firmware
+   and resulting kernel private.
+2. Follow the [Wi-Fi build](network.md#build-the-debian-entry) with
+   `TINUX_GPU=1 TINUX_WIFI=1 TINUX_TARGET=encrypted`. Include the new
+   config fragment. Start with a clean source tree for every run.
+   [build_kernel.sh](../tools/build_kernel.sh) appends the pinned
+   [GPU include](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-gpu.dtsi)
+   to the disposable Wi-Fi DTS. It keeps the thermal sensor, passive trip,
+   critical trip and cooling map from that include. The private kernel
+   embeds the CSF firmware for early probe. Four DRM options move from
+   modules to built-ins.
+3. Use `python3 -IB tools/titan2_gpu.py --help` for the private packaging
+   inputs. Check the prior [Type-C build](power.md#combined-type-c-trial)
+   and rollback copy independently. The source disk is that menu's
+   directory. Use its disk kernel and config, the original rescue inputs,
+   the verified firmware and the newly built GPU kernel, config and
+   Wi-Fi DTB. Verify artifact hashes against separate build records.
+   The GPU DTB must match the pinned reference. The tool replays the
+   existing six status changes and nine power changes, checks cooling
+   links and requires the installed disk scripts and rescue payload.
+   The shared initramfs changes only the disk config digest. The result
+   is unsigned and this tool never communicates with a phone.
+
+An independently compiled GPU DTB matched the isolated build. The
+kernel contained one copy of the checked firmware. The encrypted QEMU
+suite passed all nine cases with the new kernel, including both disk
+boots and both read-only rescue runs. A separate local signature check
+passed for a 64 MiB candidate. QEMU cannot test the real GPU or thermal
+sensors.
+
+## Build and exercise Mesa privately
+
+Use a disposable Debian 13 ARM64 guest. Install the following build and
+test dependencies from the signed Stable repositories, then disable
+network access. Keep the package lists and build cache off the phone.
+
+```sh
+apt-get install --no-install-recommends build-essential meson ninja-build \
+    pkg-config python3-mako python3-yaml python3-packaging python3-ply \
+    python3-pycparser python3-setuptools python3-venv python3-jinja2 \
+    python3-markupsafe flex bison xz-utils libdrm-dev libwayland-dev \
+    libwayland-egl-backend-dev libdisplay-info-dev libelf-dev libzstd-dev \
+    libglvnd-dev libexpat1-dev libxcb-dri3-dev libxcb-present-dev \
+    libxcb-shm0-dev libxcb-xfixes0-dev libxcb-randr0-dev libxcb-glx0-dev \
+    libxcb-keysyms1-dev libxcb-sync-dev libx11-xcb-dev libxext-dev \
+    libxdamage-dev libxfixes-dev libxrandr-dev libxshmfence-dev \
+    libxxf86vm-dev libxrender-dev libxkbcommon-dev libx11-dev \
+    libxcb-dri2-0-dev libudev-dev llvm-19-dev libclang-19-dev \
+    libclang-cpp19-dev lld-19 clang-19 libllvmspirvlib-19-dev \
+    libclc-19-dev libclc-19 spirv-tools spirv-headers glslang-tools \
+    zlib1g-dev libunwind-dev cmake libgbm-dev gettext mesa-utils \
+    vulkan-tools libvulkan-dev libvulkan1 bzip2 libarchive-tools
+```
+
+Prepare a new private build directory owned by the unprivileged builder.
+Place the [Mesa 26.3.3 archive](https://archive.mesa3d.org/mesa-26.3.3.tar.xz)
+there as `mesa.tar.xz`. Verify its
+[release digest](https://docs.mesa3d.org/relnotes/26.3.3.html). Verify
+Debian's signed index for the architecture-independent
+[wayland-protocols 1.50-1](https://packages.debian.org/forky/wayland-protocols)
+package and save it as `wayland.deb`. This supplies build-time XML only.
+The script extracts it without installing it or enabling another suite.
+
+Run `sh /path/to/tools/build_mesa.sh` from that directory. It checks
+both digests and produces a private `tinux-mesa.deb`. Record the package
+hash. Test installation in a disposable guest first. The
+[opt-in wrapper](../tools/with_mesa.sh) sets library, DRI, GLVND and
+Vulkan paths only for a regular user's selected command and its children.
+Do not export these globally or assume systemd user services inherit
+them. On removal, first exit any session using the private runtime.
+
+The ARM64 VM rendered and read back a red pixel with a surfaceless
+OpenGL ES context. The default renderer reported Mesa 25.0.7. Through
+the wrapper it reported 26.3.3. The default still reported 25.0.7 both
+with the package present and after purging it. All four used llvmpipe.
+They establish software rendering and package isolation only.
+
+## Handset software baseline
+
+Three isolated builds produced the same ARM64 package digest. On the
+cold-booted Type-C system, APT added the local package and 36 libraries
+from Debian Stable. The transaction upgraded and removed nothing. The
+phone kept its original Stable, updates and security sources. GNOME and
+GDM were absent. The Debian package audit and service checks were clean.
+
+Compile [the pixel test](../tests/mesa_pixel.c) in a disposable ARM64
+guest with `libglvnd-dev`. Verify the binary hash before using it.
+With the test binary and wrapper in a private directory, run as an
+ordinary user. Avoid forcing a software driver during hardware testing.
+
+```sh
+cc -Wall -Werror mesa_pixel.c -o pixel -lEGL -lGLESv2
+EGL_PLATFORM=surfaceless ./pixel
+EGL_PLATFORM=surfaceless sh with_mesa.sh ./pixel
+EGL_PLATFORM=surfaceless ./pixel
+```
+
+The handset passed all three pixel readbacks in order, reporting
+25.0.7, 26.3.3 and 25.0.7. The GPU node was still disabled and all
+three runs used llvmpipe. The test files and temporary APT cache were
+removed. The opt-in runtime stays installed for the Panthor trial.
+
+## Hardware acceptance
+
+- With the operator present and recovery ready, check the booted kernel
+  identity, encrypted mounts, swap, Wi-Fi, SSH and power. Check the GPU
+  driver, devfreq, thermal sensor, cooling link and render node. Stop on
+  faults or implausible temperature readings. Never force clocks.
+- Check the actual renderer and a pixel readback on the render node.
+  Verify the compositor separately. A render node alone cannot establish
+  that Mutter uses it. Keep console login available.
+- Use Debian Stable GNOME on a local seat for the first trial. Review
+  the APT simulation, keep internal partitions out of desktop volume
+  management and inhibit automatic sleep during the attended test.
+  Confirm input, panel update counters, frame pacing, temperature and
+  the ability to exit to text mode before considering a display manager.

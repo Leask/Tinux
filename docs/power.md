@@ -323,6 +323,22 @@ Systemd reported zero failed units. We verified two copies of the signed
 menu and retained the prior Wi-Fi pair. This run did not read back
 `boot_a`, restore a partition or boot USB rescue.
 
+### Cold boot on battery
+
+The operator disconnected all accessories, powered off Debian, then
+powered on and unlocked the disk with the built-in keyboard. The local
+login prompt appeared with the cable still unplugged. A fresh SSH session
+verified a changed boot ID and systemd as PID 1. The charger reported zero
+input at probe. Both input supplies stayed offline. USB had no role and
+the manual login gadget was absent.
+
+Wi-Fi associated at 19.24 seconds of kernel uptime. NetworkManager
+finished activation at 19.91 seconds, including the time taken to unlock.
+The pinned SSH key, Wi-Fi route, DNS, RTC initialization, network clock
+sync, encrypted Btrfs mounts and swap all checked out. Systemd reported
+zero failed units. No new Wi-Fi timeout appeared. The battery read 96%,
+28.9 °C and −427 mA at 32 seconds. This is one cold boot on this unit.
+
 ### Remaining checks
 
 - Let the charge level drop with ordinary use. With the phone awake
@@ -330,7 +346,7 @@ menu and retained the prior Wi-Fi pair. This run did not read back
   on a known source. Check cell voltage, temperature, input limits and
   fault messages. Stop on abnormal heat, faults or unexpected sourcing.
   The near-full samples cannot establish sustained charging or termination.
-- Verify unplugged cold boot separately. Keep physical Fastboot available.
+- Keep physical Fastboot available and repeat cold boot after kernel changes.
   Leave USB storage disconnected at boot. The UFS guard intentionally
   refuses ambiguous SCSI hosts.
 - Suspend, overnight charging, heavy load and long-term safety remain

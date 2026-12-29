@@ -10,6 +10,8 @@ change is implied by the offline results below.
 The hardware table describes the pre-gauge boot. Later trials cover
 [thermal monitoring and CPU scaling](power.md#cpu-scaling-trial),
 [Wi-Fi and SSH](network.md) and [PD and USB host operation](power.md#handset-power-and-usb-results).
+See also [cold boot on battery](power.md#cold-boot-on-battery) and
+[display, touch and GPU preparation](graphics.md).
 
 ## Base system
 

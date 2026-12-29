@@ -377,7 +377,8 @@ power-off test below.
    cable and verify local systemd as PID 1 and usable keyboard input.
    Record warm reboots and charging-only starts separately. The
    [single partition restore](#single-partition-restore) followed a
-   cabled reboot with a local initramfs. The unplugged test remains open.
+   cabled reboot with a local initramfs. The installed Debian system later passed a
+   [cold boot on battery](power.md#cold-boot-on-battery).
 
 ### Titan 2 TWRP
 

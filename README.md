@@ -42,9 +42,10 @@ the host wrote the matching Debian and USB Rescue menu to `boot_a`.
 Restoring the original Android boot image cannot undo the change to
 `userdata`.
 
-The restore covered one partition. Whole-device recovery, booting Android
-through the experimental menu and an unplugged Linux cold boot remain
-unverified. A separate [QEMU replay](docs/bringup.md) of the stock Android
+The restore covered one partition. Whole-device recovery and booting Android
+through the experimental menu remain unverified. The installed system
+passed [one cold boot on battery](docs/power.md#cold-boot-on-battery).
+A separate [QEMU replay](docs/bringup.md) of the stock Android
 path reached first-stage init and then panicked in a vendor module.
 
 ## USB terminal
@@ -137,10 +138,12 @@ a computer and negotiated 9 V from a PD adapter. It powered a working
 USB keyboard and returned to the computer's serial login prompt.
 The battery was near full, so sustained net charging remains unverified.
 
-1. Measure net charging at a lower state of charge, check unplugged cold
-   boot and observe ordinary temperatures. Preserve USB rescue.
-2. Try GNOME from Debian 13 Stable on the square panel once those paths
-   are reliable. Keep console login available.
+The [graphics trial](docs/graphics.md) confirmed two simultaneous
+touches on the main panel, keyboard touchpad events and visible backlight
+control. The current console uses simpledrm. Both stock Mesa 25.0.7
+and an opt-in 26.3.3 build passed software pixel tests on the phone.
+Panthor acceleration remains unverified. Preserve text login and USB
+rescue for a GNOME trial on Debian Stable.
 
 Tinux follows Debian Stable, including security updates. We aim to keep
 board support small and rebuild individual packages only when we can

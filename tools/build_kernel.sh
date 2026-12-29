@@ -50,6 +50,17 @@ if [ "${TINUX_WIFI:-0}" = 1 ]; then
     python3 -IB "$helper" "$src"
 fi
 
+if [ "${TINUX_GPU:-0}" = 1 ]; then
+    test "${TINUX_WIFI:-0}" = 1
+    fw=arm/mali/arch11.8/mali_csffw.bin
+    csf=98ef32f43f05d03711580fb78f44a5b24dcd1f8a2f3ab09a25410fb3d39d7e1d
+    gpu=ca62f5f5ec9c7e4dc428e39a55625166c19bfdaa8b875847f22f2ddade40e421
+    include=mt6878-unihertz-titan2-gpu.dtsi
+    printf '%s  %s\n' "$csf" "tinux-firmware/$fw" | sha256sum -c -
+    printf '%s  %s\n' "$gpu" "$dts/$include" | sha256sum -c -
+    printf '#include "%s"\n' "$include" >> "$dts/$board.dts"
+fi
+
 kbuild() {
     make ARCH=arm64 LLVM=-21 O="$out" -j"${JOBS:-4}" "$@"
 }
@@ -99,6 +110,9 @@ MTU3
 esac
 if [ "${TINUX_WIFI:-0}" = 1 ]; then
     cat "$cfg/titan2_wifi.config" >> "$fragment"
+fi
+if [ "${TINUX_GPU:-0}" = 1 ]; then
+    cat "$cfg/titan2_gpu.config" >> "$fragment"
 fi
 kbuild defconfig
 scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" \

@@ -24,7 +24,7 @@
 
 新版[加密安裝器](docs/encryption.md#hardware-boundary)在這台手機上顯示 `TINUX_INSTALL_OK`。接著從實體按鍵進入 Fastboot，寫入同一輪的 Debian 和 USB Rescue 常駐選單。只還原原廠 `boot_a` 無法復原已改為 LUKS2 的 `userdata`。
 
-我們只實際還原過一個分區。整機復原、從實驗選單啟動 Android 和拔線冷啟動 Linux 仍待驗證。
+我們只實際還原過一個分區。整機復原和從實驗選單啟動 Android 仍待驗證。已安裝的 Debian 完成一次[全程拔線冷啟動](docs/power.md#cold-boot-on-battery)。
 另一次 [QEMU 模擬](docs/bringup.md) 在 Android 第一階段 init 載入供應商模組時發生核心錯誤。
 
 ## USB 終端
@@ -78,8 +78,7 @@ sh tools/check.sh
 
 [供電與 USB 角色測試](docs/power.md#handset-power-and-usb-results)在 Debian 入口啟用了 Linux 充電控制。手機可從電腦接收 5 V，也能與 PD 充電器協商到 9 V。手機可為外接 USB 鍵盤供電，並已確認能打字，換回電腦後再次出現 USB 登入提示。測試時電池接近滿電，仍待驗證能否持續充入電量。
 
-1. 等電量自然下降再量充電電流及剩餘電量的變化，另測拔線冷啟動與日常溫度。保留 USB 救援。
-2. 基礎功能穩定後，使用 Debian 13 穩定庫提供的 GNOME 測試方形螢幕，保留純文字登入。
+[顯示與輸入實測](docs/graphics.md)已確認主螢幕雙指觸控、鍵盤觸控板事件與背光調節。現有終端使用 simpledrm。已實測切換 Mesa 25.0.7 和 26.3.3，兩者目前均使用軟體繪圖。下一步測試 Panthor，GNOME 沿用 Debian Stable，保留文字登入和 USB 救援。
 
 系統以 Debian Stable 和安全更新為基礎。裝置核心、模組、裝置樹與 initramfs 分開管理。
 當 Stable 的套件確實缺少必要功能，且能測試升級和回退時，才考慮個別重建。

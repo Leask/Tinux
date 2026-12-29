@@ -75,14 +75,20 @@ One running phone switched between computer power, a fixed 9 V PD
 contract, a working USB keyboard and the original computer port. The
 serial login prompt returned. Keep charging in suspend off. Check net
 battery gain at a lower state of charge with the phone awake and attended.
-Unplugged cold boot, sleep, sustained charging and end-to-end IPv6 remain
-open. Use Debian Stable packages for the first GNOME trial.
+The phone passed [one battery-only cold boot](power.md#cold-boot-on-battery).
+Sleep, sustained charging and end-to-end IPv6 still need testing.
+Review the [graphics checks](graphics.md) before the GNOME trial. Keep
+Debian Stable as the package source for GNOME and its dependencies.
+The handset has the opt-in Mesa 26.3.3 runtime alongside 25.0.7.
+All three handset pixel tests used software rendering. The signed
+Panthor candidate passed offline checks only. The working menu is still
+the Type-C build. No display manager was installed.
 
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |
 | --- | --- | --- |
-| [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Unplugged cold boot, sustained net charging and broader keyboard coverage. |
+| [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Repeated cold starts, sustained charging and desktop input. |
 | [Recovery](recovery.md) | Two reads of 23 targeted partitions and five GPT regions. Original `boot_a` restored after trials. | No whole-device restore. A working physical Fastboot entry is essential. Slot B is unproven. |
 | [Encrypted guest](encryption.md#observed-results) | Synthetic UFS install, two boots, login, sudo, swap and interrupted installation. | Retry behavior on the physical keypad and abrupt power loss on real UFS. |
 | [Rescue](rescue.md#handset-inventory) | The handset returned `INVENTORY_OK` from independent Debian in RAM. [Read-only encrypted inspection](inspection.md) runs in a separate QEMU experiment. | Unlock and repair of a real encrypted root. Inventory alone cannot establish either. |

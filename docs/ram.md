@@ -247,8 +247,8 @@ matched every byte before the trial image's AVB metadata.
 
 The [restore](recovery.md#single-partition-restore) used the original
 boot image. Android through the experimental menu remains unverified.
-A start from shutdown on battery with the cable unplugged throughout
-remains a separate test. The next trial kept USB connected.
+The next RAM trial kept USB connected. The later installed system
+passed a separate [cold boot on battery](power.md#cold-boot-on-battery).
 
 ## Debian 13 on the handset
 

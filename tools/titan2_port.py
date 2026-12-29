@@ -99,7 +99,8 @@ def check_base(path: Path) -> None:
     check_wiring(path)
 
 
-def inspect_menu(args: argparse.Namespace) -> dict[str, bytes]:
+def inspect_menu(args: argparse.Namespace, *,
+                 powered: bool = False) -> dict[str, bytes]:
     """Authenticate inputs against an independently checked Wi-Fi menu."""
     folder = args.source_disk
     check_file(args.loader, BOARD)
@@ -124,12 +125,19 @@ def inspect_menu(args: argparse.Namespace) -> dict[str, bytes]:
     check_disk(extension(base, expected['linux/initramfs']), config)
     verify_board(args.dtb, 'okay')
     check_power(args.dtb, 'disabled')
-    check_base(folder / 'gauge.dtb')
+    if powered:
+        require(sha(expected[GAUGE_NAMES[-1]]) == PORT_HASH,
+                'expected the pinned Type-C build')
+        check_profile(folder / 'gauge.dtb', True)
+        check_wiring(folder / 'gauge.dtb')
+    else:
+        check_base(folder / 'gauge.dtb')
     return expected
 
 
 # Compare against the pinned Wi-Fi DT built with the six validated changes.
 # No handset-specific data or firmware is present in this board description.
+PORT_HASH = 'aa46d5c4a287704fefc1ef54c82f9facb5867d60274ed9b732e42e858ae4640c'
 BASE_HASH = 'ca1963ffa9e6466c707ce2833ee4cf689204fbd9f4428183b86901a42c14bfc2'
 CV = 'constant-charge-voltage-max-microvolt'
 # Each row gives node, key, fdt type, previous value and experimental value.

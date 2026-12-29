@@ -18,6 +18,7 @@
 
 !/configs/
 !/configs/titan2_wifi.config
+!/configs/titan2_gpu.config
 !/configs/titan2_encrypted.config
 !/configs/titan2_persistent.config
 !/configs/titan2_ram.config
@@ -37,6 +38,7 @@
 !/docs/inspection.md
 !/docs/persistence.md
 !/docs/power.md
+!/docs/graphics.md
 !/docs/network.md
 !/docs/preflight.md
 !/docs/ram.md
@@ -52,6 +54,8 @@
 
 !/tests/
 !/tests/test_wifi.py
+!/tests/test_gpu.py
+!/tests/mesa_pixel.c
 !/tests/test_port.py
 !/tests/crypt_check.sh
 !/tests/crypt_qemu.py
@@ -92,6 +96,7 @@
 !/tools/
 !/tools/titan2_wifi_probe.py
 !/tools/titan2_wifi.py
+!/tools/titan2_gpu.py
 !/tools/titan2_port.py
 !/tools/enroll_ssh.sh
 !/tools/enroll_wifi.sh
@@ -101,6 +106,8 @@
 !/tools/boot_ext4.py
 !/tools/boot_ram.py
 !/tools/build_kernel.sh
+!/tools/build_mesa.sh
+!/tools/with_mesa.sh
 !/tools/build_rootfs.sh
 !/tools/check.sh
 !/tools/check_crypt_pair.py
