@@ -4,7 +4,10 @@ This note separates observations on Tinux from results on other phones.
 The [base audit](system-audit.md) predates the gauge update. Device-tree
 and driver references here use the kernel revision pinned by Tinux.
 
-## Observed on Tinux
+## Battery gauge trial
+
+The current build also includes [SoC temperature](#soc-temperature-trial)
+and [CPU scaling](#cpu-scaling-trial). Each stage was tested separately.
 
 On 29 December 2026 Fastboot acknowledged a single `boot_a` update and
 reboot on the standard Titan 2. The operator unlocked the existing
@@ -71,7 +74,7 @@ writes interrupt masks and clears events. Treat that as a separate
 hardware change. Keep PD, host mode, charger control and suspend charging
 out of the gauge and thermal trials.
 
-## Next experiments
+## Test sequence
 
 1. **Observe SoC temperature.** The running system exposed the boot
    firmware's devinfo property and bound NVMEM provider. Only their
@@ -121,5 +124,93 @@ path is retained inside the pack.
 
 The gauge-only control rebuilt byte-for-byte. Offline comparison of the
 thermal candidate confirmed identical menu text, kernels, initrd and
-rescue tree. No physical thermal boot, CPU scaling, charger or suspend
-test is claimed here. Separate approval is required before a hardware trial.
+rescue tree. A hardware trial requires separate approval.
+
+## SoC temperature trial
+
+An attended [warm restart](usb-login.md#restart-directly-into-stock-fastboot)
+from the gauge build reached stock Fastboot. Only `boot_a` was changed.
+The next Debian boot exposed 23 SoC zones plus a separate SH366100
+battery zone. Five rounds at idle with USB connected produced 115 valid
+SoC readings. All 23 points varied, with a range of 34.2–36.5 °C overall.
+The battery read 29.3 °C. Two LVTS warnings indicated a difference
+between firmware and efuse calibration. The driver uses the calibration
+already active in hardware. No calibration data was changed or published.
+This observation cannot certify absolute sensor accuracy.
+
+All 23 SoC zones exposed critical trips at 110 °C. The twelve CPU zones
+also exposed passive trips at 85 °C. Leave these trips unchanged. Do not
+heat the device to test them. The kernel reported no CPU policies or
+cooling devices on this intermediate build. The previous gauge-only
+build and verified copies of the thermal build are retained privately.
+
+## Build the scaling candidate offline
+
+Use the same builder and original rescue inputs with `--cpufreq`
+instead of `--thermal`. The input is now the verified signed thermal
+menu, including its matching `gauge.dtb`, unchanged `initrd` and recorded
+boot digest. The flags are mutually exclusive. A gauge-only build cannot
+skip straight to this stage. Only the Debian performance controller
+changes from disabled to enabled. The builder checks both CPU clusters,
+their performance domains, all twelve passive cooling maps and the
+kernel's default governors before repacking. No service, frequency
+table, voltage setting or boot-time policy script is installed.
+
+The previous thermal menu rebuilt byte-for-byte. The scaling pack kept the
+same menu, both kernels, initrd and rescue tree. Two synthetic ARM64
+boots in QEMU exercised disk and rescue tree selection. Those tests
+cannot exercise the handset's sensors or MCUPM.
+
+## CPU scaling trial
+
+The second warm restart reached the same stock Fastboot port and slot.
+The host checked 14 bootloader values before updating only `boot_a`.
+After local unlock and manual USB login, all eight cores were online.
+Both policies reported `mtk-cpufreq-hw` and `schedutil`. Their allowed
+ranges matched the hardware ranges exported by the driver.
+
+| CPUs | Firmware table | Most frequent request during a quiet 12 s window | Passive cooling |
+| --- | --- | --- | --- |
+| 0–3, Cortex-A55 | 17 levels, 450–2,000 MHz | 500 MHz, 99.9% | Four zones linked to `cpufreq-cpu0`, state 0 of 16 |
+| 4–7, Cortex-A78 | 22 levels, 400–2,500 MHz | 600 MHz, 99.8% | Eight zones linked to `cpufreq-cpu4`, state 0 of 21 |
+
+Both policies moved between levels during that window. The bottom of
+each range is a lower bound. There is no fixed target for idle. Cumulative
+[time in state](https://docs.kernel.org/cpu-freq/cpufreq-stats.html)
+included the maximum for each cluster since boot. The
+[driver in kHz mode](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/cpufreq/mediatek-cpufreq-hw.c#L213-L218)
+reads back the last request. These counters cannot establish actual
+clock rates, CPU utilization, throughput or energy savings. The USB cable
+remained connected. No workload was run to force throttling.
+
+Five rounds returned 115 SoC readings between 33.9 and 35.4 °C.
+The battery read 96% and 29.2 °C. All 24 zones used `step_wise`.
+The two LVTS calibration warnings persisted. There were no new thermal
+or CPUFreq probe failures in the log checks. The earlier Arm RSI and USB
+link errors remain. The encrypted root and swap subvolumes were mounted,
+8 GiB of swap was active, SELinux was permissive, auditd was active and
+systemd reported zero failed units. The MT6375 parent and Type-C port
+controller remained disabled.
+
+For a read-only check after a future update, run this twice several
+seconds apart. Compare counter differences for matching frequencies.
+A single current-frequency reading can include the work of the probe.
+
+```sh
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+    echo "$p"
+    cat "$p"/related_cpus "$p"/scaling_driver "$p"/scaling_governor
+    cat "$p"/scaling_min_freq "$p"/scaling_max_freq
+    cat "$p"/stats/time_in_state
+done
+for c in /sys/class/thermal/cooling_device*; do
+    echo "$c"
+    cat "$c"/type "$c"/cur_state "$c"/max_state
+done
+```
+
+Both hardware updates have successful Fastboot replies, post-boot
+checks and separately verified private image copies. Neither update
+included a raw readback of `boot_a`, a physical rescue boot or a restore
+drill. Keep the thermal build for rollback. Unplugged cold boot,
+sustained load, charging and suspend remain separate tests.

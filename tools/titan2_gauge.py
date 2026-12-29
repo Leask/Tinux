@@ -1,4 +1,4 @@
-"""Prepare a Debian-only Titan 2 gauge or thermal experiment, entirely offline."""
+"""Prepare staged Debian-only Titan 2 power updates, entirely offline."""
 
 import argparse
 from functools import partial
@@ -42,10 +42,46 @@ def check_thermal_config(config: bytes) -> None:
     require(needed.issubset(config.splitlines()), 'missing thermal support')
 
 
-def check_thermal(path: Path, status: str) -> None:
+def check_scaling_config(config: bytes) -> None:
+    needed = {b'CONFIG_ARM_MEDIATEK_CPUFREQ_HW=y', b'CONFIG_CPU_FREQ=y',
+              b'CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y',
+              b'CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y', b'CONFIG_CPU_FREQ_THERMAL=y',
+              b'CONFIG_THERMAL_DEFAULT_GOV_STEP_WISE=y'}
+    require(needed.issubset(config.splitlines()), 'missing CPU scaling support')
+
+
+def check_clusters(path: Path) -> None:
+    """Use the controller selected by the original CPU and cooling maps."""
+    read = partial(read_property, path)
+    controller = read(PERFORMANCE, 'phandle', 'x')
+    for cluster, model in enumerate(('arm,cortex-a55', 'arm,cortex-a78')):
+        members = []
+        for core in range(4):
+            node = f'/cpus/cpu@{256 * cluster + core:x}'
+            require(read(node, 'compatible') == model
+                    and read(node, 'performance-domains', 'x')
+                    == f'{controller} {cluster}'
+                    and read(node, '#cooling-cells', 'x') == '2',
+                    'unexpected CPU topology')
+            members.append(read(node, 'phandle', 'x'))
+        require(len(set(members)) == 4, 'duplicate CPU reference')
+        for core in range(4):
+            cpu = 4 * cluster + core
+            for suffix in (('-0', '-1') if cluster else ('',)):
+                zone = f'/thermal-zones/cpu{cpu}{suffix}-thermal'
+                trip = zone + '/trips/trip-alert'
+                mapping = zone + '/cooling-maps/map0'
+                devices = read(mapping, 'cooling-device', 'x').split()
+                require(len(devices) == 12 and devices[::3] == members
+                        and read(trip, 'type') == 'passive'
+                        and read(mapping, 'trip', 'x') == read(trip, 'phandle', 'x'),
+                        'missing CPU cooling link')
+
+
+def check_thermal(path: Path, status: str, *, scaling: bool = False) -> None:
     read = partial(read_property, path)
 
-    require(read(PERFORMANCE, 'status') == 'disabled'
+    require(read(PERFORMANCE, 'status') == ('okay' if scaling else 'disabled')
             and read(PERFORMANCE, 'compatible') == 'mediatek,mt6878-cpufreq-hw',
             'unexpected performance controller')
     require(read('/efuse', 'compatible') == 'mediatek,mt6878-devinfo',
@@ -107,6 +143,20 @@ def check_delta(before: bytes, after: bytes, *, count: int = 1) -> None:
 def tree(path: Path) -> bytes:
     return subprocess.check_output(
         ['dtc', '-q', '-I', 'dtb', '-O', 'dts', path])
+
+
+def enable_scaling(source: Path, dest: Path) -> bytes:
+    check_thermal(source, 'okay')
+    check_power(source, 'okay')
+    check_clusters(source)
+    with dest.open('xb') as stream:
+        stream.write(source.read_bytes())
+    subprocess.run(['fdtput', '-t', 's', dest, PERFORMANCE, 'status', 'okay'],
+                   check=True)
+    check_thermal(dest, 'okay', scaling=True)
+    check_power(dest, 'okay')
+    check_delta(tree(source), tree(dest))
+    return dest.read_bytes()
 
 
 def enable_thermal(source: Path, dest: Path) -> bytes:
@@ -176,14 +226,19 @@ def build(args: argparse.Namespace) -> None:
              args.kernel.read_bytes(), args.dtb.read_bytes(), initrd.read_bytes())
     expected = dict(zip(LINUX_NAMES, files, strict=True))
     config = args.disk_config.read_bytes()
-    if args.thermal:
-        # Start only from a pinned, gauge-only menu. Check the Debian tree
-        # against the original rescue tree before accepting it as a base.
+    if args.thermal or args.cpufreq:
+        # Each change starts with the signed menu from the preceding stage.
+        # Attribute every difference from the rescue tree to a known node.
         old_gauge = folder / 'gauge.dtb'
         check_thermal_config(config)
         check_power(args.dtb, 'disabled')
         check_power(old_gauge, 'okay')
-        check_delta(tree(args.dtb), tree(old_gauge))
+        check_thermal(args.dtb, 'disabled')
+        check_thermal(old_gauge, 'okay' if args.cpufreq else 'disabled')
+        check_delta(tree(args.dtb), tree(old_gauge),
+                    count=3 if args.cpufreq else 1)
+        if args.cpufreq:
+            check_scaling_config(config)
         expected['extlinux.conf'] = gauge_menu()
         expected[GAUGE_NAMES[-1]] = old_gauge.read_bytes()
     loader = args.loader.read_bytes()
@@ -194,7 +249,9 @@ def build(args: argparse.Namespace) -> None:
     verify_board(args.dtb, 'okay')
     out.mkdir(mode=0o700)
     gauge = out / 'gauge.dtb'
-    if args.thermal:
+    if args.cpufreq:
+        expected[GAUGE_NAMES[-1]] = enable_scaling(old_gauge, gauge)
+    elif args.thermal:
         expected[GAUGE_NAMES[-1]] = enable_thermal(old_gauge, gauge)
     else:
         expected[GAUGE_NAMES[-1]] = enable_gauge(args.dtb, gauge)
@@ -211,8 +268,11 @@ if __name__ == '__main__':
     os.umask(0o077)
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('out', type=Path)
-    cli.add_argument('--thermal', action='store_true',
-                     help='enable both LVTS blocks on a gauge-only menu')
+    stage = cli.add_mutually_exclusive_group()
+    stage.add_argument('--thermal', action='store_true',
+                       help='enable both LVTS blocks on a gauge-only menu')
+    stage.add_argument('--cpufreq', action='store_true',
+                       help='enable CPU scaling on a verified LVTS menu')
     for key in ('source-disk', 'pair', 'loader', 'packer', 'dtb', 'stock',
                 'kernel', 'disk-kernel', 'disk-config'):
         cli.add_argument('--' + key, type=Path, required=True)

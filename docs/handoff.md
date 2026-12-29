@@ -56,11 +56,17 @@ archives with their original source revision. Do not apply the updater
 again to an already updated menu.
 
 Read the [installed system and driver audit](system-audit.md) before the
-next trial. New logins use C.UTF-8. The current working menu is the
-[Debian-only gauge update](power.md). Two matching private copies were
-verified. Keep both and the earlier images. The isolated LVTS candidate
-was checked offline only. Next priorities are power, thermal
-management and optional USB networking, followed by Wi-Fi and graphics.
+next trial. New logins use C.UTF-8. The last working menu has the
+[SH366100 gauge, LVTS and CPU scaling](power.md#cpu-scaling-trial) on
+the Debian path only. Keep both verified private copies of this build
+and the previous thermal build. The latter is the rollback target for a
+scaling regression. Two [direct restarts into stock Fastboot](usb-login.md#restart-directly-into-stock-fastboot)
+worked. The physical entry remains essential for recovery. A new image
+still needs its own write approval.
+
+Input power and charging remain unverified. Keep charger control and
+Type-C changes separate. Check unplugged cold boot and ordinary thermal
+behavior, then test optional USB networking before Wi-Fi and graphics.
 Use Debian Stable packages for the first GNOME trial.
 
 ## Evidence and limits

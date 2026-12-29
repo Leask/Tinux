@@ -14,7 +14,8 @@ from crypt_menu import COMMON, menu, scripts  # noqa: E402
 from titan2_gauge import (  # noqa: E402
     BUS, GAUGE, PMIC, check_config, check_delta, check_disk, check_power,
     PERFORMANCE, SENSORS, check_thermal, check_thermal_config,
-    enable_gauge, enable_thermal, gauge_menu, sha,
+    check_clusters, check_scaling_config, enable_gauge, enable_scaling,
+    enable_thermal, gauge_menu, sha,
 )
 
 CONFIG = b"""CONFIG_POWER_SUPPLY=y
@@ -68,6 +69,52 @@ class GaugeTests(unittest.TestCase):
                 check_disk(files | {name: b'wrong'}, CONFIG)
         with self.assertRaisesRegex(ValueError, 'config mismatch'):
             check_disk(files, CONFIG + b'\n')
+
+    def test_scaling_drivers_required(self):
+        data = b"""CONFIG_ARM_MEDIATEK_CPUFREQ_HW=y
+CONFIG_CPU_FREQ=y
+CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y
+CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y
+CONFIG_CPU_FREQ_THERMAL=y
+CONFIG_THERMAL_DEFAULT_GOV_STEP_WISE=y
+"""
+        check_scaling_config(data)
+        for option in data.splitlines():
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                check_scaling_config(data.replace(option, option[:-1] + b'm'))
+
+    def test_cluster_cooling_maps(self):
+        properties = {(PERFORMANCE, 'phandle'): 'f'}
+        for index in range(8):
+            big = index >= 4
+            node = f'/cpus/cpu@{(index + 252 if big else index):x}'
+            properties[node, 'compatible'] = 'arm,cortex-a' + ('78' if big else '55')
+            properties[node, 'phandle'] = str(index + 1)
+            properties[node, '#cooling-cells'] = '2'
+            properties[node, 'performance-domains'] = 'f 1' if big else 'f 0'
+            for suffix in (('-0', '-1') if big else ('',)):
+                zone = f'/thermal-zones/cpu{index}{suffix}-thermal'
+                trip = zone + '/trips/trip-alert'
+                mapping = zone + '/cooling-maps/map0'
+                properties[trip, 'type'] = 'passive'
+                properties[trip, 'phandle'] = properties[mapping, 'trip'] = zone
+                group = range(5, 9) if big else range(1, 5)
+                properties[mapping, 'cooling-device'] = ' '.join(
+                    f'{i} ffffffff ffffffff' for i in group)
+
+        def read(path, name, prop, fmt='s'):
+            return properties[name, prop]
+
+        with patch('titan2_gauge.read_property', read):
+            check_clusters(Path('fixture'))
+            for node, field, wrong in [
+                ('/cpus/cpu@100', 'performance-domains', 'f 0'),
+                (mapping, 'trip', 'another'),
+                (mapping, 'cooling-device', '1 0 0 2 0 0 3 0 0 4 0 0'),
+            ]:
+                with patch.dict(properties, {(node, field): wrong}):
+                    with self.assertRaises(ValueError):
+                        check_clusters(Path('fixture'))
 
     def test_thermal_drivers_required(self):
         config = b"""CONFIG_THERMAL=y
@@ -125,6 +172,15 @@ CONFIG_NVMEM_MTK_DEVINFO=y
                                  [call(src, 'okay'), call(out, 'okay')])
             self.assertEqual(src.read_bytes(), blob)
             check_thermal(out, 'okay')
+            freq = Path(tmp) / 'scaling.dtb'
+            with patch('titan2_gauge.check_power'), patch(
+                    'titan2_gauge.check_clusters'):
+                with self.assertRaises(ValueError):
+                    enable_scaling(src, freq)
+                enable_scaling(out, freq)
+                check_thermal(freq, 'okay', scaling=True)
+                with self.assertRaises(ValueError):
+                    enable_scaling(freq, Path(tmp) / 'repeat.dtb')
             for node, prop, fmt, value in (
                     (PERFORMANCE, 'status', 's', 'okay'),
                     ('/efuse/lvts-data1@1ac', 'reg', 'x', '140'),

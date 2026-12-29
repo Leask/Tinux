@@ -35,6 +35,54 @@ to the account. Closing a window or detaching a client may leave an active
 login. If the host disconnects unexpectedly, turn the service off locally
 before attaching a different computer. Do not send a password to an agent.
 
+## Restart directly into stock Fastboot
+
+The installed Titan 2 kernel registers a
+[reboot-mode driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878.dtsi).
+Its `bootloader` value matches [Fastboot in the boot menu](https://github.com/Serlk/titan2-boot/blob/358b88c8a3c011d0d83d7c8aa285171d324432a7/src/io.h).
+Debian's [systemctl](https://manpages.debian.org/trixie/systemd/systemctl.1.en.html)
+can pass this value through normal shutdown. No persistent phone helper
+or modified bootloader is needed.
+
+Before an attended update, finish the offline checks, verify the signed
+rollback image and save open work. Keep the data cable connected to
+the same trusted host. From the authenticated Debian console, check
+for the exact mode before requesting an orderly restart.
+
+```sh
+(
+    set -- /sys/class/reboot-mode/*/reboot_modes
+    test "$#" = 1 && grep -awq bootloader "$1" &&
+        sudo systemctl --reboot-argument=bootloader reboot
+)
+```
+
+This command only requests Fastboot. Do not use forced reboot. The
+terminal disconnects, so verify the result independently on the host.
+Two trials from encrypted Debian reached stock Fastboot in roughly
+15 seconds including host checks. A physical cold entry remains the
+fallback if Linux cannot start. See [recovery](recovery.md).
+
+For automated iteration, keep per-device records outside the repository.
+The lab host checked the following conditions in order.
+
+1. Reject an existing or ambiguous Fastboot connection. Verify the
+   attended terminal, expected user session and health of the running
+   system. Check that no other reboot or update is in progress.
+2. After the request, wait for one Fastboot device. Match its private
+   identity and physical port against the known-good lab record. Check
+   the bootloader variables including slot A, unlock state, absence of
+   an OTA snapshot and boot partition size. Stop on timeout or mismatch.
+3. A restart is independent of authorization to change the phone.
+   For an approved update, verify the exact image, signature and rollback
+   material again. Record a single write intent before sending anything.
+   Require successful transfer and write replies for `boot_a` and
+   recheck the device and slot before reboot. Never replay a failed or
+   ambiguous write automatically.
+4. The operator still unlocks the disk and signs in. Enable USB manually
+   and verify the actual hardware change, storage, swap and failed units.
+   Keep the previous known-good version until the new boot is confirmed.
+
 ## Boot and recovery
 
 Only the normal encrypted disk path stages the helper and a static
@@ -93,9 +141,9 @@ The phone reported Debian 13.8 arm64, Linux 7.2.0, the LUKS2 mapping,
 Btrfs `/@` and `/@swap`, and 8,388,604 KiB usable swap. Normal system
 state and zero failed units were observed. One startup took about
 105 seconds including manual unlock. Userspace accounted for about two
-seconds. No battery or charger appeared in `/sys/class/power_supply`.
-The live device tree and build input both disable the MT6375 parent and
-the SH366100 fuel gauge. This leaves actual charging unverified.
+seconds. That earlier image had no power supplies registered. The
+[subsequent gauge trial](power.md) exposed the SH366100. The Linux
+MT6375 charger remains disabled.
 
 ## Offline evidence
 

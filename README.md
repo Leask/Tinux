@@ -117,15 +117,16 @@ installed OS or activating swap. Results so far are from QEMU.
 ## Next experiments
 
 The [installed-system audit](docs/system-audit.md) covers the console,
-package checks, expected runtime files and driver gaps. Charging, thermal
-control, network updates and graphics remain unverified.
+package checks, expected runtime files and driver gaps. On encrypted
+Debian, the [power trials](docs/power.md#cpu-scaling-trial) verified the
+battery gauge, 23 SoC temperature zones and two CPU frequency policies
+using `schedutil`. All twelve CPU zones have passive cooling links.
+Linux charger control remains disabled. Two
+[direct restarts into stock Fastboot](docs/usb-login.md#restart-directly-into-stock-fastboot)
+worked with the USB cable connected.
 
-The [SH366100 trial](docs/power.md) produced live battery readings on
-encrypted Debian. The charger and CPU performance controller remain
-disabled in the Linux tree.
-
-1. Verify SoC temperatures, CPU frequency policies and input power separately.
-   Preserve USB rescue and check unplugged cold boot.
+1. Verify input power and unplugged cold boot. Preserve USB rescue and
+   check thermal behavior in ordinary use before any load testing.
 2. Test optional USB networking alongside the serial console and verify
    Debian updates. Bring up Wi-Fi and graphics separately.
 3. Try GNOME from Debian 13 Stable on the square panel once those paths

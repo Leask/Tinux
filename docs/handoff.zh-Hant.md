@@ -22,7 +22,9 @@
 
 第二次單獨更新 `boot_a` 時，加入[專用 GPT 讀取工具](encryption.md#delay-before-the-disk-passphrase)並保留手動 USB 登入。請分開保留本版、前一版 USB 選單與原始配對映像。新版 `crypto.tar` 必須包含 ARM64 版 GNU dd。舊映像用對應版本檢查，已更新的選單不應重複套用。
 
-接手前先看[實機系統與驅動盤點](system-audit.md)。新登入已驗證 C.UTF-8。目前實機使用[電量計版](power.md)，只有 Debian 入口選用新的裝置樹。SH366100 已可讀取，Linux 仍未接管充電。已核對兩份可回退的電量計版副本。SoC 測溫版只通過離線驗證。先做供電、散熱和選用的 USB 網路，再處理 Wi-Fi 與圖形。第一輪 GNOME 採用 Debian 13 穩定庫。
+接手前先看[實機系統與驅動盤點](system-audit.md)。新登入已驗證 C.UTF-8。目前已實測的選單只在 Debian 入口啟用[電量計、LVTS 與 CPU 調頻](power.md#cpu-scaling-trial)。請保留調頻版和前一版測溫版各兩份已核驗的私有副本。若調頻出問題，回退目標是測溫版。兩次[直接重啟至原廠 Fastboot](usb-login.md#restart-directly-into-stock-fastboot)都成功，仍須保留實體按鍵救援路徑。寫入新映像須另外取得授權。
+
+輸入供電和充電仍待驗證。分開處理充電控制與 Type-C 角色，另測拔線冷啟動和日常操作時的溫度。接著測試選用的 USB 網路，再處理 Wi-Fi 和圖形。第一輪 GNOME 採用 Debian 13 穩定庫。
 
 ## 證據和限制
 
