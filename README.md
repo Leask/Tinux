@@ -51,8 +51,9 @@ compiler and Linux userspace headers for the console helper check.
 
 ## Next experiments
 
-1. Check an offline model of the internal storage layout against a trusted
-   inventory. Keep UFS disabled in the working RAM build.
+1. Build on the [offline GPT check](docs/storage.md), which validated all
+   77 partition entries in the saved layout. Identify every storage device
+   and test the read-only policy separately. UFS stays off in the RAM build.
 2. Test cold boot without a host and design a persistent root with a
    separately recoverable boot path.
 3. Compare Phosh and GNOME on the main display at the same scale, with

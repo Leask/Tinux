@@ -25,12 +25,14 @@
 !/docs/getting-started.md
 !/docs/ram.md
 !/docs/recovery.md
+!/docs/storage.md
 !/docs/usb.md
 
 !/tests/
 !/tests/test_ram.py
 !/tests/test_recovery.py
 !/tests/test_tools.py
+!/tests/test_ufs.py
 !/tests/test_usb.py
 !/tests/test_wire.py
 
@@ -58,6 +60,7 @@
 !/tools/tty_session.sh
 !/tools/tty_setup.c
 !/tools/tty_status.py
+!/tools/ufs_inventory.py
 !/tools/usb_relay.sh
 !/tools/usb_roundtrip.py
 !/tools/usb_target.sh

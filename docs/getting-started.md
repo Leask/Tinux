@@ -10,6 +10,8 @@ Use the repository root as your working directory.
   oversized files, links, binary content and selected privacy risks.
 - `tools/inspect_ota.py` checks a local Titan 2 A/B OTA ZIP and its payload
   against an externally obtained size and SHA-256. It reads metadata only.
+- [Storage checks](storage.md) validate saved GPT fragments and compare
+  normalized reports of the user LUN without connecting to a phone.
 - `tools/qemu_smoke.py` checks a stock Debian ARM64 cloud image on an Apple
   Silicon Mac with QEMU, UEFI and hdiutil. The guest has no networking,
   shared host directory, phone or physical disk. It reports its architecture,
