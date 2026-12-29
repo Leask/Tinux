@@ -40,7 +40,9 @@ class UsbChecks(unittest.TestCase):
                 else:
                     with self.assertRaises(RuntimeError):
                         send_acm(tx, b'abc', 'ok')
-                    tx.close()
+                    # The rejected frame may leave VERIFIED unread.
+                    # A full close can reset a Linux socket in that state.
+                    tx.shutdown(socket.SHUT_WR)
                     self.assertEqual(rx.recv(3), b'')
 
     def test_boot_header(self):
