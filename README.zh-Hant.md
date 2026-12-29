@@ -39,11 +39,12 @@ sh tools/check.sh
 [啟動設計](docs/boot.md)、[記憶體啟動實驗](docs/ram.md) 和
 [USB 與鍵盤測試](docs/usb.md) 包含建置方法、固定的上游版本及失敗案例。
 
-[QEMU 持久化測試](docs/persistence.md#virtual-disk-results)使用 Debian ARM64 核心，直接以 Btrfs 頂層作為根目錄，只為 8 GiB swapfile 建立 `@swap` 子卷。六次開機涵蓋正常啟用、缺檔和復原，另以 16 MiB 資料驗證換出與讀回。
+[QEMU 持久化測試](docs/persistence.md)使用 Titan 2 專用核心在虛擬硬體上完成六次 Debian 開機。
+`@` 包含系統和家目錄，同層的 `@swap` 存放 8 GiB 交換檔。測試確認回退後程式、dpkg 紀錄和家目錄測試檔都回到同一版本，交換檔依然可用。這輪沒有寫入手機。
 
 ## 後續方向
 
-1. 使用手機專用核心在虛擬機重測 Btrfs，並驗證從 Mac 經 USB 載入獨立救援環境。
+1. 驗證安裝的根檔案系統遺失或損壞時，仍能從 Mac 經 USB 載入獨立救援環境。
 2. 驗證拔線冷啟動，再考慮安裝到內部儲存。
 3. 在同樣的縮放比例下，用主螢幕和實體鍵盤比較 Phosh 與 GNOME。圖形加速、休眠、無線連線和通話仍需逐項實測。
 

@@ -22,8 +22,14 @@ esac
 mkdir -m 700 -- "$out"
 root="$out/tree"
 image="$out/tinux-trixie-arm64.ext4"
+packages=systemd-sysv,udev,dbus,iproute2,kmod,ca-certificates
+case "${TINUX_ROOT_PROFILE:-ram}" in
+    ram) ;;
+    persistent) packages="$packages,btrfs-progs" ;;
+    *) echo 'Unknown TINUX_ROOT_PROFILE' >&2; exit 2 ;;
+esac
 mmdebstrap --architectures=arm64 --variant=minbase --format=directory \
-    --include=systemd-sysv,udev,dbus,iproute2,kmod,ca-certificates \
+    --include="$packages" \
     trixie "$root" \
     'deb https://deb.debian.org/debian trixie main' \
     'deb https://deb.debian.org/debian trixie-updates main' \

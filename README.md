@@ -50,11 +50,14 @@ compiler and Linux userspace headers for the console helper check.
 - [USB and keyboard](docs/usb.md) documents the transfer protocol, keyboard map and terminal session.
 - [Recovery evidence](docs/recovery.md) explains the backup limits and why slot B cannot be treated as spare space.
 
-[Persistent root in QEMU](docs/persistence.md#virtual-disk-results) covers six Debian boots with a single 8 GiB swapfile, including missing-file tests, and a separate paging check.
+[Persistent root in QEMU](docs/persistence.md) runs the Titan 2 kernel
+on virtual hardware. Six Debian boots verified a writable `@` root,
+a sibling `@swap` with an 8 GiB file, and rollback of a local package
+and home files. No phone storage was modified in this experiment.
 
 ## Next experiments
 
-1. Repeat the Btrfs tests with the device kernel and verify independent USB rescue.
+1. Verify independent USB rescue with a missing or damaged installed root.
 2. Test unplugged cold boot before relying on a host-free installation.
 3. Compare Phosh and GNOME on the main display at the same scale, with
    the physical keyboard. Graphics, suspend, radios and calling still

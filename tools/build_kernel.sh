@@ -28,7 +28,7 @@ target=${TINUX_TARGET:-virt}
 board=mt6878-unihertz-titan2-ram
 status=disabled
 dts=arch/arm64/boot/dts/mediatek
-if [ "$target" = ufs-probe ]; then
+if [ "$target" = ufs-probe ] || [ "$target" = persistent ]; then
     board=mt6878-unihertz-titan2
     status=okay
 else
@@ -45,7 +45,7 @@ case "$target" in
     virt)
         cp "$cfg/titan2_ram.config" "$fragment"
         ;;
-    mtu3|ufs-probe)
+    mtu3|ufs-probe|persistent)
         sed '/^CONFIG_USB_DUMMY_HCD=/d; /^CONFIG_USB_ACM=/d' \
             "$cfg/titan2_ram.config" > "$fragment"
         cat >> "$fragment" <<'MTU3'
@@ -56,10 +56,14 @@ CONFIG_CONFIGFS_FS=y
 CONFIG_USB_CONFIGFS=y
 CONFIG_USB_F_ACM=y
 MTU3
-        if [ "$target" = ufs-probe ]; then
+        if [ "$target" = ufs-probe ] || [ "$target" = persistent ]; then
             sed -i '/^# CONFIG_SCSI_UFSHCD /d; /^# CONFIG_PHY_MTK_UFS /d' \
                 "$fragment"
             cat "$cfg/titan2_ufs.config" >> "$fragment"
+            if [ "$target" = persistent ]; then
+                sed -i '/^# CONFIG_SWAP is not set$/d' "$fragment"
+                cat "$cfg/titan2_persistent.config" >> "$fragment"
+            fi
         fi
         ;;
     *) echo 'Unknown TINUX_TARGET' >&2; exit 2 ;;
@@ -83,8 +87,15 @@ if [ "$target" != virt ]; then
     grep -Fxq '# CONFIG_USB_DUMMY_HCD is not set' "$out/.config"
     grep -Fxq '# CONFIG_USB_ACM is not set' "$out/.config"
 fi
-deny='MTD|BLK_DEV_NBD|BLK_DEV_RAM|SWAP'
-if [ "$target" = ufs-probe ]; then
+deny='MTD|BLK_DEV_NBD|BLK_DEV_RAM'
+if [ "$target" = persistent ]; then
+    deny="$deny|ZSWAP"
+    grep -Fxq 'CONFIG_SWAP=y' "$out/.config"
+    grep -Fxq 'CONFIG_BTRFS_FS=y' "$out/.config"
+else
+    deny="$deny|SWAP"
+fi
+if [ "$target" = ufs-probe ] || [ "$target" = persistent ]; then
     deny="$deny|SCSI_UFS_BSG|SCSI_UFS_CRYPTO|RPMB|BLK_DEV_BSG|CHR_DEV_SG"
     deny="$deny|MD|MMC|ZRAM|BLK_DEV_NVME|SCSI_SCAN_ASYNC|HIBERNATION"
     grep -Fxq 'CONFIG_SCSI_UFS_MEDIATEK=y' "$out/.config"

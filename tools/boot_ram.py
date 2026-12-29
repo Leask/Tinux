@@ -128,15 +128,17 @@ def payload(root: Path, corrupt: bool) -> bytes:
     return buf.getvalue()
 
 
-def qemu(kernel: Path, initrd: Path, port: str | None,
+def qemu(kernel: Path, initrd: Path | None, port: str | None,
          args: str) -> list[str]:
     command = [
         'qemu-system-aarch64', '-machine', 'virt,accel=hvf',
         '-cpu', 'host', '-smp', '2', '-m', '3072', '-nodefaults',
         '-display', 'none', '-monitor', 'none', '-serial', 'stdio',
         '-no-reboot', '-nic', 'none', '-kernel', str(kernel),
-        '-initrd', str(initrd), '-append', args,
     ]
+    if initrd is not None:
+        command.extend(['-initrd', str(initrd)])
+    command.extend(['-append', args])
     if port is not None:
         command.extend([
             '-device', 'virtio-serial-pci', '-chardev', port,

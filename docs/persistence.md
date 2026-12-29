@@ -1,132 +1,141 @@
-# One Debian root and Mac-assisted recovery
+# Persistent Debian on a virtual disk
 
-**QEMU result.** Debian 13 arm64 booted from a persistent Btrfs root
-with one 8 GiB swapfile. This used a Debian cloud kernel on a synthetic
-disk. The [Titan 2 trial](ufs-trial.md) still used a RAM root and
-read-only storage. Android booted after restoration. No persistent
-installation has been performed on the handset.
+## Layout
 
-## Filesystem layout
+The virtual guest runs one Debian Stable installation. The planned
+phone layout uses the existing `userdata` partition. Keep the GPT,
+vendor partitions, Android slot layout and physical Fastboot entry.
+Debian uses one Btrfs filesystem, without a Debian A/B pair, separate
+recovery partition or Android dual boot.
 
-The planned installation uses one Btrfs filesystem on the existing
-`userdata` partition. Keep the GPT layout, vendor partitions and
-physical Fastboot entry. The design has one Debian installation
-without Debian A/B slots, a recovery partition or Android dual boot.
+| Top level (ID 5) | Mount | Contents |
+| --- | --- | --- |
+| `@` | `/` | Debian and a regular `/home` directory |
+| `@swap` | `/swap` | One preallocated 8 GiB swapfile |
+| `snapshots/` | Offline only | Read-only test checkpoint |
+| `@other` | Offline only | Temporary replacement or previous root |
 
-Mount the [Btrfs top level](https://btrfs.readthedocs.io/en/latest/btrfs-subvolume.html)
-of `userdata` directly at `/` (ID 5). Leave it as the default. Keep
-`/home` as an ordinary directory alongside `/etc`, `/usr` and `/var`.
-The only additional subvolume is `/@swap`. It shares free space and
-is visible through the root mount without a second mount or quota.
+The two permanent subvolumes share free space. ID 5 stays the default
+for maintenance. Boot with `rootflags=subvol=@` so a replacement root
+can have a different ID. Switching `@` rolls back the package database,
+service state, local files and sync client state together. Check for
+unsynced files before discarding an old root or reconnecting sync clients.
+The separate kernel, device tree and initramfs need their own backups.
 
-The top level cannot be deleted or replaced. Restoring the file tree
-offline keeps ID 5 as the root. Alternatively a future rescue environment
-could boot a writable copy of a snapshot by selecting a different root.
-It would need to make swap available separately because snapshots do
-not include nested subvolumes. Defer snapshot tooling for now.
-
-Use Debian Stable, updates and security. Only mount Tinux filesystems
-from internal storage. Disable GPT auto-discovery and desktop automount
-for the other internal partitions. Verify that they stay unmounted and
-read-only while `userdata` is writable.
-
-## One 8 GiB swapfile
-
-Use one disk swapfile, with zram and zswap off for this phase.
-The installed system needs only this swap entry in `/etc/fstab`.
+The [provisioner](../tools/provision_root.sh) expects an empty Btrfs
+top level and a trusted read-only Debian tree in the guest. It writes
+the same filesystem UUID in both mount entries.
 
 ```fstab
-/@swap/swapfile none swap sw,nofail 0 0
+UUID=<uuid> / btrfs subvol=@,noatime 0 0
+UUID=<uuid> /swap btrfs subvol=@swap,noatime,nofail 0 0
+/swap/swapfile none swap sw,nofail 0 0
 ```
 
-The root mount already exposes `/@swap`. No extra mount or priority
-setting is needed. [systemd](https://manpages.debian.org/trixie/systemd/systemd.swap.5.en.html)
-attempts activation at boot. With `nofail`, a failed swap unit leaves
-the system running without swap. Do not inherit `fstab=no` or
-`systemd.swap=0` from the probe. Keep swap disabled in rescue.
+[A sibling of the mounted root](https://btrfs.readthedocs.io/en/latest/btrfs-subvolume.html)
+needs its own mount. [systemd](https://manpages.debian.org/trixie/systemd/systemd.swap.5.en.html)
+orders the swap unit after its mount. We also require `/swap` to be a
+mount point. Both optional entries use `nofail` to allow startup without
+swap. Do not carry `fstab=no` or `systemd.swap=0` over from the RAM tests.
 
-Provision the file once. Verify that `/@swap` is a distinct subvolume,
-then use [`btrfs filesystem mkswapfile --size 8G`](https://manpages.debian.org/trixie/btrfs-progs/btrfs-filesystem.8.en.html)
-on the 4 KiB page target. Check mode 0600, size 8,589,934,592 bytes
-and `btrfs inspect-internal map-swapfile`. The file is preallocated
-and uncompressed with copy-on-write disabled. Never create a replacement
-automatically in an ordinary directory.
+The swapfile is uncompressed, NOCOW and mode 0600. A separate subvolume
+keeps the active file out of root snapshots. [Active Btrfs swapfiles](https://btrfs.readthedocs.io/en/latest/Swapfile.html)
+can still cause scrub and balance to skip block groups. Deactivate swap
+before full maintenance. To resize later, recreate and check the file
+at the same path while swap is off. Zram, zswap and hibernation stay off.
+The 8 GiB trial size adds paging capacity with higher latency than RAM.
 
-To resize, use a swap-free rescue session or confirm there is enough
-memory and successfully deactivate the file first. Recreate and verify
-the file at the same path. The fstab entry stays unchanged.
-[Active Btrfs swapfiles](https://btrfs.readthedocs.io/en/latest/Swapfile.html)
-also affect scrub and balance. Disable swap before full maintenance.
-Address data protection before paging memory to phone storage.
+## Reproduce in QEMU
 
-## Virtual disk results
+Use the [Debian base recipe](boot.md#build-a-small-debian-root) as root
+inside an isolated arm64 builder with `TINUX_ROOT_PROFILE=persistent`.
+It includes Debian's [btrfs-progs](https://packages.debian.org/trixie/btrfs-progs)
+in the ext4 input. The default RAM profile is unchanged.
 
-The offline guest used QEMU virt, 3 GiB RAM, a 12 GiB virtual disk,
-Debian kernel `6.12.122+deb13-cloud-arm64` and its initramfs. We copied
-the [Debian base](boot.md#build-a-small-debian-root) to Btrfs on the
-blank disk and used btrfs-progs 6.14 during preparation. Each systemd
-boot used only that disk, with a single Btrfs mount at `/` (ID 5).
-The nested `@swap` had ID 256 in this test. Its ID can vary.
+```sh
+TINUX_ROOT_PROFILE=persistent sh tools/build_rootfs.sh "$BASE"
+```
 
-| Boot | Result |
+In a fresh [kernel builder](ram.md), use the same pinned source, board
+configuration and build dependencies. As an unprivileged user, run
+
+```sh
+TINUX_TARGET=persistent JOBS=4 sh tools/build_kernel.sh \
+    "$LINUX_COPY" "$MAINLINE_CONFIG" "$PWD/configs" "$BUILD"
+```
+
+The target builds in Btrfs, swap, pressure stall accounting and the UFS
+drivers. Keep this kernel separate from the RAM and read-only probe
+targets. No phone boot image is generated.
+
+On Apple Silicon with QEMU HVF and Python 3.11+, provide private absolute
+paths outside the checkout. Use the kernel's uncompressed arm64 `Image`,
+a trusted Debian 13 genericcloud arm64 initrd for maintenance, the
+verified base directory and a new output directory. Allow space for
+a sparse 12 GiB raw disk, private initrds and serial logs.
+
+```sh
+python3 -I -B tests/persistent_qemu.py "$IMAGE" "$INITRD" \
+    "$BASE/tinux-trixie-arm64.ext4" "$OUT" \
+    --sha256 "$(cut -d ' ' -f1 "$BASE/SHA256SUMS")"
+```
+
+[The harness](../tests/persistent_qemu.py) creates its own disk and never
+accepts a destination device. Maintenance guests receive the base image
+read-only, check both virtual disks and use the Debian tools from the
+base. Normal boots use only the new disk and the kernel, without an
+initrd, USB transfer or network. On failure inspect the last phase log
+and retry in a fresh directory. This is a destructive test of synthetic
+data only.
+
+## Results with the Titan 2 kernel
+
+The Linux 7.2.0 `persistent` build ran on QEMU virt with 3 GiB RAM.
+Debian 13 arm64 provided systemd 257.13, coreutils 9.7 and btrfs-progs
+6.14. Six system boots and seven maintenance runs completed. The root
+mount was `/@`, with `noatime` applied by systemd from fstab. Passing
+`noatime` directly in the kernel's `rootflags` caused a mount failure.
+Pass only `subvol=@` there.
+
+| Stage | Observed result |
 | --- | --- |
-| Initial | systemd activated the file. Linux reported 8,388,604 KiB usable after the header page. |
-| Restart | Swap activated again and a marker in `/home` survived. We deactivated and moved the file aside. |
-| File absent | The swap unit failed, `swap.target` became active and the check ran without swap. We moved the subvolume aside. |
-| Subvolume absent | The same failure stayed nonfatal. We restored the original paths. |
-| Paths restored | Automatic activation and the home marker check passed. |
-| After the paging check | Automatic activation and the home marker check passed again. |
+| First boot | Debian started from `@` (ID 256). The swapfile was the only swap device. The guest installed a local test package at version 1 and wrote markers in `/etc` and `/home`. |
+| Missing file | After an offline read-only checkpoint, the test changed both markers and moved the swapfile aside. The swap unit failed. Debian still started and upgraded the test package to version 2. |
+| Missing mount | With `@swap` moved aside, the swap mount failed. The guest ran without swap even with a valid 16 MiB decoy at the same path inside `@`. |
+| Replacement staged | The guest restored `@swap` and created a writable clone at `@other`. A reboot before the exchange still ran version 2 on ID 256. |
+| Exchange and retry | A mismatched candidate ID was rejected. The correct request switched the root. Repeating it in a fresh guest kept the replacement active. |
+| Restored boot | The executable and dpkg both reported version 1. The two markers reverted. The original swap subvolume and 8 GiB file remained available. |
+| Final boot | After verifying the restored boot the test discarded only the synthetic old root. Another boot verified the same replacement (ID 259), version 1 and swap. |
 
-A separate offline guest session activated the same file manually.
-A 16 MiB anonymous mapping was filled with a per-page pattern. The
-first readback matched the digest but recorded zero swap-ins, so it
-could not establish a disk read. We repeated the test in a 64 MiB
-memory cgroup, requested page-out and reclaimed memory in that cgroup
-before reading. Kernel counters rose by 4,096 pages each for
-`pswpout` and `pswpin`. The SHA-256 digest matched and swap was
-deactivated successfully. This checked data integrity for the sample.
-It did not exercise all 8 GiB or measure UFS performance.
+[The offline helper](../tools/exchange_root.sh) checks the filesystem UUID,
+subvolume IDs, mount layout and inactive swap. [GNU mv](https://manpages.debian.org/trixie/coreutils/mv.1.en.html)
+exchanges the two sibling names in one operation with copying disabled.
+If the IDs are already reversed, the helper checks them without swapping
+again. Only the test harness deletes the previous version. It requires
+a successful restored boot and a matching guest verification marker.
+The rehearsals used orderly shutdowns. Abrupt power loss remains untested.
 
-## Two boot paths
+The earlier Debian cloud kernel trial used ID 5 as the root and a
+nested swap subvolume. That trial verified a 16 MiB page-out and
+readback. The new run verifies automatic activation, identity and
+capacity across the switch. It does not measure phone storage speed
+or test the entire 8 GiB. Snapshot scheduling is deferred.
 
-- **Normal boot** should mount the local Btrfs top level at `/`.
-  No Mac or streamed root should be needed.
-- **Rescue** should receive a maintenance system from the Mac over USB
-  independently of `userdata`. Keep swap off and start with read-only
-  inspection. Require an explicit repair action before enabling writes.
+## Before installing on a phone
 
-Keep matching boot artifacts and the known-good rescue bundle
-on the Mac. Keep boot updates separate from routine APT transactions.
-If the boot image itself breaks, the fallback depends on physical
-Fastboot entry and restoring a verified boot image. This firmware
+The [handset test](ufs-trial.md) used a RAM root and checked all 77
+partitions read-only. The new kernel has no handset write results.
+Verify that only `userdata` is writable during normal operation and
+prevent automounts of vendor partitions. Keep the separate RAM rescue
+path swap-free. It still needs to demonstrate USB startup from a Mac
+when the installed filesystem is unavailable. Prove unplugged cold
+boot separately. Measure app latency, swap traffic, memory pressure
+and OOM events with real GUI workloads before changing swap size.
+
+Keep known-good boot artifacts on the Mac. If the boot image fails,
+recovery depends on physical Fastboot access. This firmware
 [rejected temporary Fastboot boot](recovery.md#single-partition-restore).
-There is no demonstrated general recovery path if Fastboot is lost.
-
-## What still needs testing
-
-The [interactive RAM session](usb.md#handset-terminal-results) ran
-unprivileged with UFS disabled. The [UFS probe](ufs-trial.md) used a
-fixed read-only check. Neither can currently repair Btrfs. Both tested
-kernels set `CONFIG_BTRFS_FS=m` and the initramfs disables module loading.
-Build Btrfs into the next normal and rescue kernels with
-`CONFIG_BTRFS_FS=y`. Include Debian's
-[btrfs-progs](https://packages.debian.org/trixie/btrfs-progs) in the
-installed system and RAM rescue environment.
-
-Use a separate persistent kernel target with `CONFIG_SWAP=y`. Keep the
-existing RAM and UFS probe targets swap-free. Repeat the virtual tests
-with the device kernel and verify a package change across reboot.
-
-After GUI bring-up, measure swap usage, `vmstat` swap-in and swap-out
-rates, memory pressure and app switching latency under typical workloads.
-Record OOM events. Choose any later size adjustment or zram trial from
-these results. Disk swap adds capacity with higher latency than RAM.
-
-Verify that USB rescue starts without mounting the installed root or
-activating disk swap, even with an absent, full or unbootable disk.
-Never format or repair storage automatically.
-
-## Handset boundary
+There is no verified general recovery path if Fastboot is lost.
 
 Two vendor partitions follow `userdata` and the paired GPT has no gap
 of 1 MiB or more between partitions. Leave the Android slot layout and

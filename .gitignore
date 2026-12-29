@@ -16,6 +16,7 @@
 !/.github/workflows/checks.yml
 
 !/configs/
+!/configs/titan2_persistent.config
 !/configs/titan2_ram.config
 !/configs/titan2_ram.dts
 !/configs/titan2_ufs.config
@@ -34,6 +35,11 @@
 !/docs/usb.md
 
 !/tests/
+!/tests/layout_check.sh
+!/tests/layout_init.sh
+!/tests/layout_maintenance.sh
+!/tests/persistent_qemu.py
+!/tests/test_persistent.py
 !/tests/test_ram.py
 !/tests/test_recovery.py
 !/tests/test_scsi.py
@@ -53,9 +59,11 @@
 !/tools/build_rootfs.sh
 !/tools/check.sh
 !/tools/check_index.py
+!/tools/exchange_root.sh
 !/tools/factory_audit.py
 !/tools/inspect_ota.py
 !/tools/menu_lab.py
+!/tools/provision_root.sh
 !/tools/qemu_smoke.py
 !/tools/ram_init.sh
 !/tools/ram_proof.sh

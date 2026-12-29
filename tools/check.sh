@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 
 python3 -I -B tools/check_index.py
 git diff --cached --check
-for file in tools/*.sh; do
+for file in tools/*.sh tests/*.sh; do
     case "$file" in
         tools/tty_guest.sh) bash -n "$file" ;;
         *) sh -n "$file" ;;
