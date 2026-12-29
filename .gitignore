@@ -18,6 +18,7 @@
 !/configs/
 !/configs/titan2_ram.config
 !/configs/titan2_ram.dts
+!/configs/ufs_qemu.config
 
 !/docs/
 !/docs/boot.md
@@ -26,15 +27,18 @@
 !/docs/ram.md
 !/docs/recovery.md
 !/docs/storage.md
+!/docs/ufs.md
 !/docs/usb.md
 
 !/tests/
 !/tests/test_ram.py
 !/tests/test_recovery.py
+!/tests/test_scsi.py
 !/tests/test_tools.py
 !/tests/test_ufs.py
 !/tests/test_usb.py
 !/tests/test_wire.py
+!/tests/ufs_qemu.py
 
 !/tools/
 !/tools/acm_loop.sh
@@ -51,6 +55,8 @@
 !/tools/ram_init.sh
 !/tools/ram_proof.sh
 !/tools/recovery_audit.py
+!/tools/scsi_snapshot.sh
+!/tools/scsi_topology.py
 !/tools/slot_map.py
 !/tools/stock_board.py
 !/tools/stock_boot.py
