@@ -80,7 +80,7 @@ sh tools/check.sh
 
 [顯示與輸入實測](docs/graphics.md)已確認主螢幕雙指觸控、鍵盤觸控板事件與背光調節。現有終端使用 simpledrm。Mesa 26.3.3 在取得繪圖裝置權限後，已用 Mali-G615 完成繪圖和像素讀回。預設 Mesa 25.0.7 使用軟體繪圖。GNOME 桌面的加速效果需要另外確認。
 
-[常駐開機選單](docs/graphics.md#installed-boot-menu)正常開機時倒數 3 秒後進入 Debian。倒數期間短按音量鍵會停止倒數並移動選項。第一次按確認鍵也會停止倒數，再按才啟動。仍須在手機上解鎖磁碟，可手動選 USB Rescue。
+[常駐開機選單](docs/graphics.md#installed-boot-menu)正常開機時倒數 3 秒後進入 Debian。倒數期間短按音量鍵會停止倒數並移動選項。第一次按確認鍵也會停止倒數，再按才啟動。仍須在手機上解鎖磁碟，可手動選 USB Rescue。最新核心已[修正 USB PHY 的 7 條重複註冊錯誤](docs/power.md#single-registration-on-the-installed-kernel)，保留全部除錯檔。
 
 系統以 Debian Stable 和安全更新為基礎。裝置核心、模組、裝置樹與 initramfs 分開管理。
 當 Stable 的套件確實缺少必要功能，且能測試升級和回退時，才考慮個別重建。

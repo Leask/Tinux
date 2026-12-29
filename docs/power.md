@@ -378,8 +378,33 @@ for the PHY lifetime. A second lookup can thus repeat all seven names.
 The debugfs helpers return no error to this driver. The same boot still
 reported a device role, net battery current and no charger faults.
 
-Keep kernel errors visible. On a future kernel update, recheck the
-upstream driver before adding a local fix. If needed, guard only debugfs
-creation per PHY instance under the existing provider mutex. Keep property
-parsing, role switching and calibration intact. Verify both consumers
-still bind and test device and host roles again.
+### Single registration on the installed kernel
+
+The [T-PHY change](../tools/titan2_tphy.py) adds a flag to each
+zero-initialized PHY instance and checks it only inside debugfs setup.
+The [PHY provider mutex](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/phy/phy-core.c)
+serializes translation calls. Every consumer still gets normal property
+parsing, calibration and role handling. Keep errors visible. The helper
+rejects modified or unknown source. Check upstream before carrying it
+to a different kernel revision.
+
+For the [installed GPU profile](graphics.md#offline-kernel-preparation),
+supply `TINUX_TPHY_DEBUGFS=1` to `tools/build_kernel.sh` in the isolated
+build guest. Include `tools/titan2_tphy.py` beside the build script or
+in the staged config directory. Omitting the flag retains the previous
+kernel source. Use the new kernel digest and the same timed loader.
+The signed candidate changed only the Debian kernel in the unpacked menu.
+The device trees, loader, menu configuration, initramfs and rescue kernel
+matched the previous build. The kernel configuration also matched.
+
+A host test exercised repeated lookups on two synthetic instances.
+The encrypted QEMU suite passed all nine scenarios. After updating
+`boot_a` on the phone, the build ID matched, both PHY consumers were
+present, all seven debugfs files remained and the duplicate count went
+from seven to zero. The console log level stayed at 4. We inspected file
+presence only, without reading or writing tuning registers.
+
+In the same boot, the phone reported device role on the computer port,
+the configured charger limits and no charger faults. Wi-Fi SSH, clock
+sync, swap and the Mali pixel readback worked. The earlier 9 V and
+keyboard-host tests have not been repeated on this build.

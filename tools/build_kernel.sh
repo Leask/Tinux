@@ -16,7 +16,8 @@ fi
 src=$(realpath "$1")
 mainline=$(realpath "$2")
 cfg=$(realpath "$3")
-helper=$(dirname "$(realpath "$0")")/titan2_wifi_probe.py
+tools=$(dirname "$(realpath "$0")")
+helper=$tools/titan2_wifi_probe.py
 mkdir -m 700 -- "$4"
 out=$(realpath "$4")
 cd "$src"
@@ -59,6 +60,13 @@ if [ "${TINUX_GPU:-0}" = 1 ]; then
     printf '%s  %s\n' "$csf" "tinux-firmware/$fw" | sha256sum -c -
     printf '%s  %s\n' "$gpu" "$dts/$include" | sha256sum -c -
     printf '#include "%s"\n' "$include" >> "$dts/$board.dts"
+fi
+
+if [ "${TINUX_TPHY_DEBUGFS:-0}" = 1 ]; then
+    test "$target" = encrypted
+    tphy=$tools/titan2_tphy.py
+    test -f "$tphy" || tphy=$cfg/titan2_tphy.py
+    python3 -IB "$tphy" "$src"
 fi
 
 kbuild() {

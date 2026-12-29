@@ -149,6 +149,9 @@ The [installed menu](docs/graphics.md#installed-boot-menu) starts Debian
 after three seconds. Press a volume key during the countdown to stop it
 and select another entry. The first confirm press during the countdown
 also stops it. Disk unlock stays local. USB Rescue remains selectable.
+The [USB PHY update](docs/power.md#single-registration-on-the-installed-kernel)
+removed all seven duplicate registration errors while retaining both
+consumers and their debugfs files.
 
 Tinux follows Debian Stable, including security updates. We aim to keep
 board support small and rebuild individual packages only when we can

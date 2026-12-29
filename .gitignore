@@ -55,6 +55,7 @@
 !/tests/
 !/tests/test_wifi.py
 !/tests/test_gpu.py
+!/tests/test_tphy.py
 !/tests/countdown.py
 !/tests/countdown.c.in
 !/tests/mesa_pixel.c
@@ -99,6 +100,7 @@
 !/tools/titan2_wifi_probe.py
 !/tools/titan2_wifi.py
 !/tools/titan2_gpu.py
+!/tools/titan2_tphy.py
 !/tools/titan2_port.py
 !/tools/enroll_ssh.sh
 !/tools/enroll_wifi.sh

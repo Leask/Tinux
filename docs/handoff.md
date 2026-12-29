@@ -60,8 +60,9 @@ next trial. New logins use C.UTF-8. The working Debian entry includes
 [SH366100, LVTS and CPU scaling](power.md#cpu-scaling-trial),
 [revised Wi-Fi](network.md) and [Type-C support](power.md#handset-power-and-usb-results).
 The phone now uses the [three-second menu](graphics.md#installed-boot-menu).
-Keep both verified copies and both copies of the preceding manual GPU
-build. The Type-C build is the fallback without Panthor. The first Wi-Fi revision
+The [USB PHY fix](power.md#single-registration-on-the-installed-kernel)
+is active. Preserve both copies of this image and the previous timed
+GPU build for rollback. The Type-C build is the fallback without Panthor. The first Wi-Fi revision
 reset the radio once during startup. The scaling build is the fallback
 without Wi-Fi.
 
