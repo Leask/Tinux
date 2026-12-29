@@ -1,0 +1,17 @@
+#!/bin/sh
+# Offline checks for a Git checkout, independent of the phone and QEMU.
+set -eu
+cd "$(dirname "$0")/.."
+
+python3 -I -B tools/check_index.py
+git diff --cached --check
+for file in tools/*.sh; do
+    case "$file" in
+        tools/tty_guest.sh) bash -n "$file" ;;
+        *) sh -n "$file" ;;
+    esac
+done
+if [ "$(uname -s)" = Linux ]; then
+    cc -std=c11 -Wall -Wextra -Werror -fsyntax-only tools/tty_setup.c
+fi
+python3 -I -B -m unittest discover -s tests -v

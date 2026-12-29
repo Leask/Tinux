@@ -1,0 +1,49 @@
+#!/bin/sh
+# Run in a disposable Debian arm64 builder, never on the Android phone.
+set -eu
+umask 077
+
+if [ "$#" -ne 1 ] || [ "$(id -u)" != 0 ]; then
+    echo 'Usage as root in an arm64 Debian VM: build_rootfs.sh OUTDIR' >&2
+    exit 2
+fi
+if [ "$(dpkg --print-architecture)" != arm64 ]; then
+    echo 'Native arm64 builder required.' >&2
+    exit 2
+fi
+for tool in mmdebstrap mkfs.ext4 e2fsck sha256sum; do
+    command -v "$tool" >/dev/null
+done
+out=$1
+case "$out" in
+    /*) ;;
+    *) echo 'OUTDIR must be an absolute, new directory.' >&2; exit 2 ;;
+esac
+mkdir -m 700 -- "$out"
+root="$out/tree"
+image="$out/tinux-trixie-arm64.ext4"
+mmdebstrap --architectures=arm64 --variant=minbase --format=directory \
+    --include=systemd-sysv,udev,dbus,iproute2,kmod,ca-certificates \
+    trixie "$root" \
+    'deb https://deb.debian.org/debian trixie main' \
+    'deb https://deb.debian.org/debian trixie-updates main' \
+    'deb https://security.debian.org/debian-security trixie-security main'
+
+test -x "$root/usr/lib/systemd/systemd"
+chroot "$root" test -x /sbin/init
+for d in dev proc sys run; do
+    test -d "$root/$d"
+done
+test ! -e "$root/etc/machine-id" || test ! -L "$root/etc/machine-id"
+: > "$root/etc/machine-id"
+if [ -f "$root/var/lib/dbus/machine-id" ] &&
+    [ ! -L "$root/var/lib/dbus/machine-id" ]; then
+    : > "$root/var/lib/dbus/machine-id"
+fi
+printf 'tinux\n' > "$root/etc/hostname"
+printf '# No internal storage mounts.\n' > "$root/etc/fstab"
+chroot "$root" dpkg-query -W > "$out/packages.tsv"
+truncate -s 1G "$image"
+mkfs.ext4 -q -L TINUX_ROOT -d "$root" "$image"
+e2fsck -fn "$image"
+(cd "$out" && sha256sum tinux-trixie-arm64.ext4 > SHA256SUMS)

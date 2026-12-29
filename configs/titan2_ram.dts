@@ -1,0 +1,10 @@
+// Compile on top of the unmodified upstream Titan 2 base board.
+#include "mt6878-unihertz-titan2.dts"
+
+&ufshci {
+    status = "disabled";
+};
+
+&ufsphy {
+    status = "disabled";
+};

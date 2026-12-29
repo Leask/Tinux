@@ -1,0 +1,60 @@
+# Tinux
+
+[English](README.md) · [主機測試](docs/getting-started.md) · [實機紀錄](docs/usb.md#handset-terminal-results) · [復原紀錄](docs/recovery.md)
+
+**在 Unihertz Titan 2 上原生執行 Debian，從實體鍵盤和終端開始。**
+我們已經在標準版 Titan 2 上啟動 Debian 13（trixie，arm64），直接用手機鍵盤輸入
+`id` 和 `uname`，在方形主螢幕上讀到結果。啟動 Debian 時不需要 Android 使用者空間。
+
+**目前仍在實驗階段。** Debian 在記憶體中運行，但這版 Fastboot 拒絕了
+`boot` 指令，三次實驗都需要暫時覆寫 `boot_a`。若無法再進 Fastboot，手機可能無法使用。
+本倉庫只提供原始碼、測試方法與紀錄，沒有安裝器或可刷寫的映像。
+
+## 實機驗證
+
+測試機為標準版 Titan 2（MT6878），全球 TEE 韌體 V01.00.14、Android 16、A 槽。
+三次啟動 Linux 時都接著 USB 線。這些結果僅適用於這次測試的組合。
+
+| 階段 | 實測結果 |
+| --- | --- |
+| [啟動](docs/ram.md#first-handset-run) | 測試選單載入 Titan 2 的 Linux 7.2.0 核心，主螢幕顯示兩個 initramfs 標記。測試核心排除了 UFS 驅動，裝置樹也停用了儲存控制器和 PHY。 |
+| [Debian](docs/ram.md#debian-13-on-the-handset) | 主機經 USB 傳送壓縮的根檔案系統，手機驗證解壓後的 1 GiB 映像，切到記憶體中的根檔案系統，由 systemd 擔任 PID 1。 |
+| [互動終端](docs/usb.md#handset-terminal-results) | Bash 在手機的 `tty1` 以 UID 65534 執行，16 × 32 字型清晰可讀。T、Shift+T、Alt+Q、Sym+F、Alt+H 都通過。USB 回傳固定狀態訊息，終端僅限本機操作。 |
+| [回到 Android](docs/recovery.md#restore-after-the-interactive-terminal-trial) | 每次都以實體按鍵進入 Fastboot，寫回原機的 `boot_a`。Android 從 A 槽正常啟動，兩槽共 16 個開機相關分區的雜湊均與備份相符。 |
+
+我們只實際還原過一個分區。整機復原、從實驗選單啟動 Android 和拔線冷啟動 Linux 仍待驗證。
+另一次 [QEMU 模擬](docs/bringup.md) 在 Android 第一階段 init 載入供應商模組時發生核心錯誤。
+
+## 不接手機也可以開始
+
+在 Git 工作目錄中，準備 Python 3.11 以上、Git、Bash 和 POSIX shell。Linux 還需要 C 編譯器和 Linux 使用者空間標頭檔。
+
+```sh
+sh tools/check.sh
+```
+
+測試使用合成資料和 Git 暫存區，不需要手機、韌體、Root 權限或網路。
+[主機指南](docs/getting-started.md) 說明如何在 Apple Silicon 上跑 QEMU。
+[啟動設計](docs/boot.md)、[記憶體啟動實驗](docs/ram.md) 和
+[USB 與鍵盤測試](docs/usb.md) 包含建置方法、固定的上游版本及失敗案例。
+
+## 後續方向
+
+1. 先離線比對內部儲存配置，現有 RAM 版本繼續停用 UFS。
+2. 分別驗證拔線冷啟動和持久化根檔案系統的復原設計，保留獨立的回退路徑。
+3. 在同樣的縮放比例下，用主螢幕和實體鍵盤比較 Phosh 與 GNOME。圖形加速、休眠、無線連線和通話仍需逐項實測。
+
+系統以 Debian Stable 和安全更新為基礎。裝置核心、模組、裝置樹與 initramfs 分開管理。
+當 Stable 的套件確實缺少必要功能，且能測試升級和回退時，才考慮個別重建。
+
+## 致謝與授權
+
+感謝 [Debian](https://www.debian.org/) 和 Serlk 的
+[Titan 2 核心](https://github.com/Serlk/titan2-linux)、
+[啟動選單](https://github.com/Serlk/titan2-boot) 與
+[工具](https://github.com/Serlk/titan2-tools)。
+其他移植經驗見[復原方案比較](docs/recovery.md#recovery-and-linux-projects-compared-on-v010014)。
+
+Tinux 原創程式和文件採用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)。
+這份自訂授權包含額外限制。第三方元件各自沿用原有授權。
+分享結果前請閱讀[貢獻指南](CONTRIBUTING.md)和[隱私規則](SECURITY.md)。

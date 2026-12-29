@@ -1,0 +1,79 @@
+# Tinux
+
+[繁體中文](README.zh-Hant.md) · [Run the checks](docs/getting-started.md) · [Hardware results](docs/usb.md#handset-terminal-results) · [Recovery](docs/recovery.md)
+
+**Native Debian on the Unihertz Titan 2, starting with the physical keyboard.**
+On a standard Titan 2 we booted Debian 13 (trixie, arm64) into a local
+Bash session. We typed `id` and `uname` on the phone and read the results
+on its square display. Android userspace stayed out of the boot path.
+
+**Experimental.** Debian ran in RAM, but starting it required temporarily
+overwriting `boot_a`. The tested Fastboot rejected `boot`. Losing access
+to Fastboot could leave the phone unusable. This repository contains
+source and test procedures only. There is no installer or flashable image.
+
+## What ran on the phone
+
+The test device was a standard Titan 2 (MT6878), worldwide TEE firmware
+V01.00.14, Android 16, slot A. All three Linux trials started with a
+USB cable connected. We have no equivalent results for the Elite, the
+original Titan or the Pocket.
+
+| Stage | Evidence |
+| --- | --- |
+| [Boot](docs/ram.md#first-handset-run) | The test menu loaded the Titan 2 Linux 7.2.0 build. Both initramfs markers appeared on the main display. The test kernel excluded UFS and the device tree disabled the storage controller and PHY. |
+| [Debian](docs/ram.md#debian-13-on-the-handset) | The host sent a compressed root filesystem over USB. The receiver verified the 1 GiB image, switched to a RAM root and started systemd as PID 1. |
+| [Console](docs/usb.md#handset-terminal-results) | Bash ran on `tty1` as UID 65534. The 16 × 32 font was readable. T, Shift+T, Alt+Q, Sym+F and Alt+H produced the expected input. USB carried fixed status messages. The shell stayed local. |
+| [Return to Android](docs/recovery.md#restore-after-the-interactive-terminal-trial) | After each trial we used the physical Fastboot entry and restored the original `boot_a`. Android booted on A and all 16 checked boot-chain partitions matched their saved hashes. |
+
+The restore covered one partition. Whole-device recovery, booting Android
+through the experimental menu and an unplugged Linux cold boot remain
+unverified. A separate [QEMU replay](docs/bringup.md) of the stock Android
+path reached first-stage init and then panicked in a vendor module.
+
+## Start without a phone
+
+From a Git checkout with Python 3.11+, Git, Bash and a POSIX shell, run
+
+```sh
+sh tools/check.sh
+```
+
+The checks use synthetic inputs and the Git index. No firmware, device,
+root access or network connection is needed. On Linux, install a C
+compiler and Linux userspace headers for the console helper check.
+
+- [Host guide](docs/getting-started.md) covers the checks, QEMU on Apple Silicon and local OTA inspection.
+- [Boot design](docs/boot.md) separates Debian updates from the board kernel, modules, device tree and initramfs.
+- [RAM boot](docs/ram.md) records pinned inputs, the build recipe and failure tests.
+- [USB and keyboard](docs/usb.md) documents the transfer protocol, keyboard map and terminal session.
+- [Recovery evidence](docs/recovery.md) explains the backup limits and why slot B cannot be treated as spare space.
+
+## Next experiments
+
+1. Check an offline model of the internal storage layout against a trusted
+   inventory. Keep UFS disabled in the working RAM build.
+2. Test cold boot without a host and design a persistent root with a
+   separately recoverable boot path.
+3. Compare Phosh and GNOME on the main display at the same scale, with
+   the physical keyboard. Graphics, suspend, radios and calling still
+   need their own hardware tests.
+
+Tinux follows Debian Stable, including security updates. We aim to keep
+board support small and rebuild individual packages only when we can
+demonstrate a gap in Stable and test the upgrade and rollback.
+
+## Credits and license
+
+The port builds on [Debian](https://www.debian.org/) and Serlk's
+[Titan 2 kernel](https://github.com/Serlk/titan2-linux),
+[boot menu](https://github.com/Serlk/titan2-boot) and
+[tools](https://github.com/Serlk/titan2-tools). See the
+[port comparison](docs/recovery.md#recovery-and-linux-projects-compared-on-v010014)
+for other projects that informed the recovery plan.
+
+Original Tinux code and documentation use the
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE), a custom source-available
+license with additional restrictions. Third-party components retain their
+own licenses. Read [Contributing](CONTRIBUTING.md) and
+[Privacy and publication](SECURITY.md) before sharing results.

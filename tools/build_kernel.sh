@@ -1,0 +1,89 @@
+#!/bin/sh
+# Run as an unprivileged user in an offline, disposable Debian arm64 VM.
+# Input directories are private, fully extracted copies. Never run on a phone.
+set -eu
+umask 077
+export LC_ALL=C
+export KBUILD_BUILD_USER=tinux KBUILD_BUILD_HOST=builder
+export KBUILD_BUILD_TIMESTAMP='1970-01-01 00:00:00 UTC'
+export KBUILD_BUILD_VERSION=1
+unset ARCH CROSS_COMPILE KBUILD_OUTPUT KCONFIG_CONFIG
+if [ "$#" != 4 ] || [ "$(id -u)" = 0 ] || [ "$(uname -m)" != aarch64 ]; then
+    echo 'Usage: build_kernel.sh LINUX MAINLINE_CONFIG TINUX_CONFIGS OUTPUT' >&2
+    exit 2
+fi
+
+src=$(realpath "$1")
+mainline=$(realpath "$2")
+cfg=$(realpath "$3")
+mkdir -m 700 -- "$4"
+out=$(realpath "$4")
+cd "$src"
+test -f arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2.dts
+expected=bc57d7b2bb77b185d4aca643a6270eb43e64dc9580c328b14584a92f800d4c34
+printf '%s  %s\n' "$expected" "$mainline" | sha256sum -c -
+test -r "$cfg/titan2_ram.config"
+test -r "$cfg/titan2_ram.dts"
+board=mt6878-unihertz-titan2-ram
+dts=arch/arm64/boot/dts/mediatek
+test ! -e "$dts/$board.dts"
+cp "$cfg/titan2_ram.dts" "$dts/$board.dts"
+
+kbuild() {
+    make ARCH=arm64 LLVM=-21 O="$out" -j"${JOBS:-4}" "$@"
+}
+
+fragment="$out/tinux.config"
+case "${TINUX_TARGET:-virt}" in
+    virt)
+        cp "$cfg/titan2_ram.config" "$fragment"
+        ;;
+    mtu3)
+        sed '/^CONFIG_USB_DUMMY_HCD=/d; /^CONFIG_USB_ACM=/d' \
+            "$cfg/titan2_ram.config" > "$fragment"
+        cat >> "$fragment" <<'MTU3'
+# CONFIG_USB_DUMMY_HCD is not set
+# CONFIG_USB_ACM is not set
+CONFIG_USB_MTU3=y
+CONFIG_CONFIGFS_FS=y
+CONFIG_USB_CONFIGFS=y
+CONFIG_USB_F_ACM=y
+MTU3
+        ;;
+    *) echo 'Unknown TINUX_TARGET' >&2; exit 2 ;;
+esac
+kbuild defconfig
+scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" \
+    "$mainline" "$fragment"
+kbuild olddefconfig
+# Check resolved Kconfig dependencies, including silent re-enablement.
+while IFS= read -r line; do
+    case "$line" in
+        CONFIG_*=y)
+            grep -Fxq "$line" "$out/.config" || {
+                echo "Missing required option $line" >&2
+                exit 1
+            }
+            ;;
+    esac
+done < "$fragment"
+if [ "${TINUX_TARGET:-virt}" = mtu3 ]; then
+    grep -Fxq '# CONFIG_USB_DUMMY_HCD is not set' "$out/.config"
+    grep -Fxq '# CONFIG_USB_ACM is not set' "$out/.config"
+fi
+if grep -E '^CONFIG_(SCSI_UFS.*|PHY_MTK_UFS|MTD|BLK_DEV_NBD|BLK_DEV_RAM|SWAP)=[ym]$' \
+        "$out/.config"; then
+    echo 'Unexpected storage or swap support' >&2
+    exit 1
+fi
+grep -Fxq '# CONFIG_SCSI_UFSHCD is not set' "$out/.config"
+echo TINUX_CONFIG_CHECKED
+kbuild "mediatek/$board.dtb"
+blob="$out/$dts/$board.dtb"
+for node in ufshci@112b0000 ufsphy@112a0000; do
+    test "$(fdtget -t s "$blob" "/soc@0/$node" status)" = disabled
+done
+echo TINUX_DTB_CHECKED
+kbuild Image.gz
+gzip -t "$out/arch/arm64/boot/Image.gz"
+echo TINUX_KERNEL_BUILT
