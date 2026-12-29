@@ -50,7 +50,17 @@ if [ -f "$root/var/lib/dbus/machine-id" ] &&
     [ ! -L "$root/var/lib/dbus/machine-id" ]; then
     : > "$root/var/lib/dbus/machine-id"
 fi
-printf 'tinux\n' > "$root/etc/hostname"
+# Keep the image independent of the builder's host and DNS configuration.
+printf 'Tinux\n' > "$root/etc/hostname"
+cat > "$root/etc/hosts" <<'HOSTS'
+127.0.0.1 localhost
+127.0.1.1 Tinux
+::1 localhost ip6-localhost ip6-loopback
+ff02::1 ip6-allnodes
+ff02::2 ip6-allrouters
+HOSTS
+chmod 0644 "$root/etc/hostname" "$root/etc/hosts"
+chroot "$root" getent -s files hosts Tinux | grep -Eq '^127\.0\.1\.1[[:space:]]'
 printf '# No internal storage mounts.\n' > "$root/etc/fstab"
 chroot "$root" dpkg-query -W > "$out/packages.tsv"
 if [ "${TINUX_ROOT_PROFILE:-ram}" = encrypted ]; then

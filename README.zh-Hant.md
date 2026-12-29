@@ -1,6 +1,6 @@
 # Tinux
 
-[English](README.md) · [主機測試](docs/getting-started.md) · [實機紀錄](docs/usb.md#handset-terminal-results) · [復原紀錄](docs/recovery.md)
+[English](README.md) · [專案交接](docs/handoff.zh-Hant.md) · [主機測試](docs/getting-started.md) · [實機紀錄](docs/usb.md#handset-terminal-results) · [復原紀錄](docs/recovery.md)
 
 **在 Unihertz Titan 2 上原生執行 Debian，從實體鍵盤和終端開始。**
 我們已經在標準版 Titan 2 上啟動 Debian 13（trixie，arm64），直接用手機鍵盤輸入
@@ -27,6 +27,11 @@
 
 我們只實際還原過一個分區。整機復原、從實驗選單啟動 Android 和拔線冷啟動 Linux 仍待驗證。
 另一次 [QEMU 模擬](docs/bringup.md) 在 Android 第一階段 init 載入供應商模組時發生核心錯誤。
+
+## 接手專案
+
+先閱讀[最後一次實機狀態與下一步](docs/handoff.zh-Hant.md)。上次實機工作已經結束，手機回到 Android。
+新的根映像使用主機名稱 `Tinux`。持有私有映像時，可先[離線核對兩份映像](docs/encryption.md#check-an-existing-board-pair)，找出過期的內嵌腳本。
 
 ## 不接手機也可以開始
 

@@ -32,11 +32,9 @@ test -f /mnt/@swap/swapfile
 test -x /mnt/@/usr/bin/sudo
 test -x /mnt/@/usr/bin/passwd
 test ! -s /mnt/@/etc/machine-id
-test "$(cat /mnt/@/etc/hostname)" = tinux
-if ! grep -Eq '^[^#]+[[:space:]]tinux([[:space:]]|$)' /mnt/@/etc/hosts; then
-    printf '\n127.0.1.1 tinux\n' >> /mnt/@/etc/hosts
-fi
-chmod 0644 /mnt/@/etc/hosts
+test "$(cat /mnt/@/etc/hostname)" = Tinux
+grep -Fxq '127.0.1.1 Tinux' /mnt/@/etc/hosts
+test "$(stat -c %a /mnt/@/etc/hosts)" = 644
 grep -q '^root:[!*]' /mnt/@/etc/shadow
 # Feed the new account via a private pipe. No credentials in argv or on
 # the installation media. PAM selects the normal Debian password hash.

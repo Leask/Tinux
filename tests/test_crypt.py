@@ -11,10 +11,66 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'tools'), str(ROOT / 'tests')]
-from crypt_menu import format_files, menu, new_plan  # noqa: E402
+from boot_ram import newc  # noqa: E402
+from check_crypt_pair import check_prefix  # noqa: E402
+from crypt_menu import (  # noqa: E402
+    COMMON, INSTALL, INSTALL_ONLY, format_files, menu, new_plan, scripts,
+    verify_pair,
+)
 from install_wire import consume_permit, transfer  # noqa: E402
 from rescue_qemu import sample, save  # noqa: E402
 from usb_wire import sha  # noqa: E402
+
+
+class PairAudit(unittest.TestCase):
+    def setUp(self):
+        self.base = b'fixture'
+        self.disk = scripts(COMMON) | {
+            'tinux-target': b'plan', 'tinux-gpt': b'gpt',
+            'tinux-luks': b'volume',
+        }
+        self.install = (self.disk | dict.fromkeys(INSTALL_ONLY, b'test')
+                        | scripts(INSTALL))
+
+    def check(self, virtual=False):
+        prefix = self.base + b'\0'
+        verify_pair(self.base, prefix + newc(self.disk),
+                    prefix + newc(self.install), virtual)
+
+    def test_reject_old_formatter(self):
+        self.check()
+        formatter = self.install['tinux-format']
+        self.assertIn(b'127.0.1.1 Tinux', formatter)
+        self.install['tinux-format'] = formatter.replace(
+            b'127.0.1.1 Tinux', b'127.0.1.1 tinux')
+        with self.assertRaisesRegex(ValueError, 'stale or missing tinux-format'):
+            self.check()
+
+    def test_mixed_pair(self):
+        self.install['tinux-luks'] = b'another volume'
+        with self.assertRaisesRegex(ValueError, 'mixed'):
+            self.check()
+
+    def test_no_installer_in_disk(self):
+        for name in INSTALL_ONLY:
+            with self.subTest(name=name):
+                self.disk[name] = self.install[name]
+                with self.assertRaisesRegex(ValueError, 'installer in disk'):
+                    self.check()
+                del self.disk[name]
+
+    def test_wrong_profile_or_receiver(self):
+        with self.assertRaisesRegex(ValueError, 'profile'):
+            self.check(virtual=True)
+        with self.assertRaisesRegex(ValueError, 'rescue prefix'):
+            verify_pair(self.base, b'unrelated', b'unrelated', False)
+
+    def test_signed_payload_mismatch(self):
+        with patch('check_crypt_pair.PARTITION', 8):
+            check_prefix(b'menu', b'menufoot')
+            for boot in (b'menu', b'old!foot'):
+                with self.assertRaises(ValueError):
+                    check_prefix(b'menu', boot)
 
 
 class Encrypted(unittest.TestCase):

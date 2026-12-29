@@ -1,6 +1,6 @@
 # Tinux
 
-[繁體中文](README.zh-Hant.md) · [Run the checks](docs/getting-started.md) · [Hardware results](docs/usb.md#handset-terminal-results) · [Recovery](docs/recovery.md)
+[繁體中文](README.zh-Hant.md) · [Handoff](docs/handoff.md) · [Run the checks](docs/getting-started.md) · [Hardware results](docs/usb.md#handset-terminal-results) · [Recovery](docs/recovery.md)
 
 **Native Debian on the Unihertz Titan 2, starting with the physical keyboard.**
 On a standard Titan 2 we booted Debian 13 (trixie, arm64) into a local
@@ -11,6 +11,11 @@ on its square display. Android userspace stayed out of the boot path.
 overwriting `boot_a`. The tested Fastboot rejected `boot`. Losing access
 to Fastboot could leave the phone unusable. This repository contains
 source and test procedures only. Installation has only been tested in QEMU. No flashable image is distributed.
+
+**Resuming the project?** Start with the [last known state and next tests](docs/handoff.md).
+The last phone session ended in Android. New roots use the hostname
+`Tinux`. Existing private builds need an [offline pair check](docs/encryption.md#check-an-existing-board-pair)
+to catch stale embedded scripts.
 
 ## What ran on the phone
 

@@ -1,0 +1,109 @@
+# Tinux handoff
+
+[繁體中文](handoff.zh-Hant.md) · [Host setup](getting-started.md) · [Recovery](recovery.md)
+
+## Where to resume
+
+The last physical session ended in Android on slot A. There is no pending
+installer prompt. The next engineering question is whether the encrypted
+Debian path works on a standard Titan 2. The last lab image pair is an
+offline reference with a retired permit. It cannot resume that session.
+
+The target is Debian 13 Stable (arm64) and a small device-specific layer.
+One LUKS2 volume on `userdata` holds Btrfs `@` for the system and home,
+and a sibling `@swap` with an 8 GiB swapfile. Keep the stock bootloader,
+Fastboot, GPT and other partitions. Debian leaves Android partitions
+unmounted. The default hostname is `Tinux`. The second menu entry is
+USB RAM rescue. There is no Android
+entry or second Debian slot. Defer graphical shells, scheduled snapshots
+and zram until cold boot, power and recovery are understood.
+
+The initial passphrase sets up two independent credentials for LUKS and
+the first sudo user. Changing one later does not update the other. Root
+login stays locked. The [hostname check](encryption.md#default-hostname)
+applies to the source image during installation. Installed users can rename
+their machine.
+
+## Evidence and limits
+
+| Environment | Last demonstrated result | Open question |
+| --- | --- | --- |
+| [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Unplugged cold boot, charging and encrypted login on the handset. |
+| [Recovery](recovery.md) | Two reads of 23 targeted partitions and five GPT regions. Original `boot_a` restored after trials. | No whole-device restore. A working physical Fastboot entry is essential. Slot B is unproven. |
+| [Encrypted guest](encryption.md#observed-results) | Synthetic UFS install, two boots, login, sudo, swap and interrupted installation. | Real UFS writes, phone keyboard at the secret prompt, physical USB installer transport and power failure. |
+| [Rescue](rescue.md#handset-inventory) | The handset returned `INVENTORY_OK` from independent Debian in RAM. | Unlock and repair of a real encrypted root. Inventory alone cannot establish either. |
+
+The subsequent installation attempt wrote a temporary menu to `boot_a`.
+The host authorization step was denied before the menu booted. No payload
+or permit was sent. The original `boot_a` was restored. Android booted
+on A. Sixteen boot-chain hashes, the vbmeta digest, five GPT regions
+and the first 4096 bytes of raw `userdata` matched the pre-attempt
+measurements. The device had already been unlocked and its `init_boot_a`
+patched for the backup. This comparison used that baseline. It covers
+neither the rest of `userdata` nor a clean factory state.
+
+## A first session without a phone
+
+1. Check the revision, working tree and [publication rules](../CONTRIBUTING.md).
+   A plain clone is enough for these checks.
+
+   ```sh
+   git status -sb
+   git log -1 --oneline
+   sh tools/check.sh
+   ```
+2. For encrypted changes, read [the build and test instructions](encryption.md).
+   Use fresh synthetic disks. Record each scenario separately. If private
+   inputs are missing, report which checks are outstanding.
+3. For a private board pair, [compare the packed scripts](encryption.md#check-an-existing-board-pair)
+   against the checkout. Confirm both menu roles, the source revision,
+   input digests, output hashes and separate signature results. A successful
+   signature check alone can accept an old formatter.
+4. Start the next change with a failing test. A useful open task is read-only
+   encrypted rescue on synthetic storage. Exercise a wrong key, absent root,
+   unavailable swap and interrupted setup. Prove that failed attempts leave
+   the backing bytes untouched. Never use a real backup as a writable fixture.
+
+## Before any further hardware work
+
+Re-establish the variant, release, active slot, power, working physical
+Fastboot path and same-device recovery material. The tested loader rejected
+RAM-only Fastboot boot. Even a RAM trial previously required temporarily
+changing `boot_a`. Stop on a mismatched identity, missing recovery input,
+unknown media state or denied operation. Review the proposed scope with the
+owner. There is no standing authorization in this document.
+
+The first write to the enrollment block is destructive even if subsequent
+LUKS creation fails. With an unknown or changed block, preserve evidence
+and use read-only diagnosis. Do not repeat installation, assume Android can
+safely start or rely on restoring `boot_a` alone. Recovery also depends on
+the boot kernel. The original restore record applies only before a change
+to the filesystem.
+
+## What would close the milestone
+
+Only record a physical installation after an observed completion, a local
+unlock and normal non-root login, a working `sudo` prompt, and evidence
+that the expected mounts and swap survived a second boot. Check charging
+and unplugged startup separately. Keep passphrases, account names, raw
+logs, paths, identifiers, private images and hashes of personal data out
+of the public report.
+
+After a permitted boot, these checks read the local state. Compare results
+on the phone and publish only a sanitized summary.
+
+```sh
+cat /etc/debian_version
+hostname
+id -u
+getent -s files hosts Tinux
+findmnt -n -M / -o FSTYPE,FSROOT
+findmnt -n -M /swap -o FSTYPE,FSROOT
+swapon --show=NAME,SIZE --bytes
+systemctl --failed --no-pager
+```
+
+Expect Debian 13, hostname `Tinux`, the first account (UID 1000 in the guest), local
+`127.0.1.1` resolution, Btrfs `/@` and `/@swap`, and one active
+`/swap/swapfile`. The swap header occupies one 4096-byte page of the
+8 GiB file. Investigate failed units before expanding hardware scope.

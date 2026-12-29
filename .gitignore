@@ -1,6 +1,7 @@
 # Public tree is opt-in. Add each new source file deliberately.
 *
 !/.gitignore
+!/AGENTS.md
 !/CONTRIBUTING.md
 !/LICENSE
 !/README.md
@@ -29,6 +30,8 @@
 !/docs/bringup.md
 !/docs/encryption.md
 !/docs/getting-started.md
+!/docs/handoff.md
+!/docs/handoff.zh-Hant.md
 !/docs/installer.md
 !/docs/persistence.md
 !/docs/preflight.md
@@ -76,6 +79,7 @@
 !/tools/build_kernel.sh
 !/tools/build_rootfs.sh
 !/tools/check.sh
+!/tools/check_crypt_pair.py
 !/tools/check_index.py
 !/tools/crypt_device.sh
 !/tools/crypt_format.sh

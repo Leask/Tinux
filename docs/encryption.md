@@ -36,27 +36,140 @@ the vbmeta digest, five GPT regions and the first 4096 bytes of
 This is a partial comparison. Neither a physical encrypted installation
 nor an encrypted disk boot has been demonstrated on the handset.
 
-## Reproduction
+## Default hostname
 
-Use the [preflight inputs](preflight.md#reproduce-on-apple-silicon) for the rescue kernel, RAM receiver, disk DTB, tools and pinned loader. Build the disk kernel with `TINUX_TARGET=encrypted`. Build the separate installation payload with `TINUX_ROOT_PROFILE=encrypted` in a clean Debian ARM64 guest. Retain its `crypto.tar`, compressed ext4 image and signed-package build records outside Git. The cryptsetup tools come from the same Debian build. The normal rescue payload stays separate.
+The builder writes `Tinux` (capital T) to `/etc/hostname` and
+`127.0.1.1 Tinux` to `/etc/hosts` in each new root. Both files are
+readable by the login account. The local mapping lets sudo resolve
+the host with no network. The installer checks the mounted source
+before asking for credentials or enabling writes, then checks the
+copied root. `TINUX_REJECT hostname` indicates a source check failure.
+Check the root build and its manifest offline. Repacking the menu alone
+cannot update an old root filesystem. These checks apply to a new
+installation. They do not impose a hostname on later disk boots.
 
-Compile `tools/ufs_guard.c` with `-DTINUX_TARGET=2` for QEMU, or `-DTINUX_TARGET=1` for the board. Compile `tools/tty_setup.c` separately. Use the [static ARM64 build flags](preflight.md#reproduce-on-apple-silicon). Preserve the original inventory-only helper for rescue. Record individual digests and see `python3.11 -I -B tests/crypt_qemu.py --help` for the input arguments. Use a fresh private output directory. The test generates its own GPT, enrollment block and disposable account. The emulated transport routes installer frames through virtio and tests rescue through the USB gadget simulation.
+Debian's [hostname(5)](https://manpages.debian.org/trixie/systemd/hostname.5.en.html)
+recommends lower-case names. Tinux deliberately preserves the capital T.
+Check the actual login prompt and kernel hostname when updating systemd.
+The lower-case mapper name, file paths and protocol tags are independent
+of the system hostname.
+
+## Reproduce the guest checks
+
+Use the [preflight toolchain](preflight.md#reproduce-on-apple-silicon)
+with the virtual loader and the **encrypted** disk kernel and config.
+The inventory receiver needs its own rescue kernel, config and compressed
+root. Keep these separate from the encrypted installation root. Build
+that root in an ARM64 Debian guest using `TINUX_ROOT_PROFILE=encrypted`
+with `tools/build_rootfs.sh`. Keep its package list and `crypto.tar`.
+Hash the raw ext4 and its gzip stream separately. The installer expects
+the complete 1 GiB root. Retain the hashes of each pinned input from
+the build, outside Git. Do not calculate fresh expected values from
+untrusted files.
+
+Use the [static ARM64 build flags](usb.md#offline-build) for
+`tools/tty_setup.c` and `tools/ufs_guard.c`. Use `-DTINUX_TARGET=2`
+for the virtual disk guard. The physical guard uses a different profile.
+The rescue lock helper is the separate inventory-only build. Check the
+available arguments with `python3.11 -I -B tests/crypt_qemu.py --help`.
+
+The example uses Bash. Supply the private paths and their recorded
+SHA-256 values. Each invocation creates its own output directory, GPT,
+blank test disks, enrollment block and disposable account. No phone,
+production permit or real partition data is needed.
+
+```bash
+set -eu
+umask 077
+run_tinux_guest() {
+    python3.11 -I -B tests/crypt_qemu.py "$@" \
+        --loader "$VIRTUAL_LOADER" --packer "$PACKER" \
+        --kernel "$KERNEL_GZ" --kernel-sha256 "$KERNEL_GZ_SHA256" \
+        --config "$CONFIG" --config-sha256 "$CONFIG_SHA256" \
+        --initrd "$INITRD" --initrd-sha256 "$INITRD_SHA256" \
+        --helpers "$HELPERS" --helpers-sha256 "$HELPERS_SHA256" \
+        --lock "$LOCK" --lock-sha256 "$LOCK_SHA256" \
+        --wire "$WIRE" --wire-sha256 "$WIRE_SHA256" \
+        --root-sha256 "$ROOT_SHA256" \
+        --disk-kernel "$DISK_GZ" --disk-kernel-sha256 "$DISK_GZ_SHA256" \
+        --disk-config "$DISK_CONFIG" --disk-config-sha256 "$DISK_CONFIG_SHA256" \
+        --setup "$SETUP" --setup-sha256 "$SETUP_SHA256" \
+        --window "$WINDOW" --window-sha256 "$WINDOW_SHA256" \
+        --crypto "$CRYPTO" --crypto-sha256 "$CRYPTO_SHA256" \
+        --install-wire "$INSTALL_WIRE" --install-wire-sha256 "$INSTALL_WIRE_SHA256" \
+        --install-root-sha256 "$INSTALL_ROOT_SHA256"
+}
+run_tinux_guest "$WORK/full"
+run_tinux_guest "$WORK/console" --console
+run_tinux_guest "$WORK/interrupt" --interrupt
+```
+
+The normal run expects nine boots. Console mode exercises ordinary getty
+and sudo in two boots. Interruption mode exercises four boots. The USB
+installation protocol uses a virtual serial channel. Rescue uses a
+simulated gadget. Inspect failures in the private output folder before
+trying again with a new directory.
+
+For an optional negative control, use a **known old** encrypted root
+with lower-case `tinux` and its own recorded wire and raw hashes in the
+three `INSTALL_*` variables. Run
+`run_tinux_guest "$WORK/old-root" --old-root` in a subshell so the
+old input variables stay isolated. Expect one rejection before the username prompt
+and zero media writes. Keep all other inputs current.
+
+## Check an existing board pair
+
+For an authorized local code review, use a complete private **board**
+output tree. Its root contains `rescue/receiver.img`, `disk/` and
+`install/`. Each role needs `initrd` and `menu.img`. The following
+check also requires both wrapped `boot.img` files. Use independently
+verified board inputs. No keys, permits, connected devices or network
+access are needed.
+
+```sh
+python3.11 -I -B tools/check_crypt_pair.py \
+    --pair "$PAIR" --loader "$BOARD_LOADER" --stock "$STOCK_BOOT" \
+    --kernel "$BOARD_RESCUE_GZ" --disk-kernel "$DISK_GZ" \
+    --dtb "$BOARD_DTB" --signed
+```
+
+The checker compares the common rescue prefix, both encrypted archives,
+the five shell scripts, shared disk identity and installer-only entries.
+It unpacks each menu and compares its kernel, DTB, menu configuration
+and initramfs bytes. It also checks that each wrapper starts with the
+expected menu payload. Omit `--signed` only for an unsigned build.
+The checker does not authenticate AVB signatures, validate the trust
+of supplied inputs, verify a root payload or determine if an installation
+is authorized. Validate signatures and root digests separately.
+
+If the checker detects a stale script, keep the old pair out of service.
+Do not copy individual files across sets. Keep the prior receipt for
+comparison. The archived board pair from the stopped attempt had a
+valid test signature but lacked the local hostname correction. Its
+replacement was checked offline with the prior permit retired. Neither
+set is a release image.
 
 ## Observed results
 
-Three new synthetic UFS sets exercised fifteen boots. The terminal used
+Four synthetic UFS sets exercised sixteen boots. The terminal used
 a short-lived random test credential. The test harness checked that it
 did not occur in the captured guest output.
 
 | Test | Observation |
 | --- | --- |
+| Previous installation root | Rejected at `hostname` before the username prompt, zero media writes |
 | Incorrect permit or mismatched passphrases | No media writes |
 | Install | LUKS signature, two Btrfs subvolumes, locked root, sudo account, disks sealed again |
 | Retry or incorrect disk passphrase | No media writes and no root handoff |
-| Interactive login | Debian serial getty accepted the same passphrase for the first account. The shell reported UID 1000 and sudo authenticated a normal poweroff offline. |
-| Two disk boots | Same test passphrase unlocked the volume and authenticated sudo, the machine ID persisted, and the 8 GiB swapfile activated on both boots |
+| Interactive login | Debian serial getty displayed `Tinux login:` and accepted the first account. The shell reported UID 1000 and sudo authenticated a normal poweroff offline. |
+| Two disk boots | Both reported hostname `Tinux`, resolved it from local files, authenticated sudo and activated the 8 GiB swapfile. The machine ID persisted. |
 | Rescue from each menu | Debian in RAM returned `INVENTORY_OK` with no media writes |
 | Abrupt stop immediately after LUKS opened | The original enrollment block changed. Repeating installation failed closed. Both rescue menus reached inventory with no further writes |
+
+The two roots for this replay came from verified copies of earlier Debian
+builds. An offline ARM64 guest applied the hostname section of the builder
+to each copy, checked ext4 before and after, and read back the files on
+a read-only mount. This replay did not repeat package acquisition.
 
 The harness checks the write locations in complete traces and hashes
 the protected bytes before and after each run. The interrupted trace

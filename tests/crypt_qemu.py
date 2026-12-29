@@ -84,7 +84,7 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
                         respond(vm, log, b'Enter passphrase',
                                 b'incorrect' if bad else guest_credential, i + 1)
                     if phase == 'login':
-                        prompts = ((b'login', b'tester'),
+                        prompts = ((b'Tinux login', b'tester'),
                                    (b'Password', guest_credential))
                         for label, answer in prompts:
                             respond(vm, log, label + b': ', answer)
@@ -100,7 +100,7 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
                         token = secrets.token_hex(32).encode()
                     transfer(tx.fileno(), args.install_wire.read_bytes(),
                              args.install_root_sha256, lambda: token)
-                    if phase != 'bad-permit':
+                    if phase not in ('bad-permit', 'old-root'):
                         respond(vm, log, b'New username:', b'tester')
                         respond(vm, log, b'New disk passphrase:', guest_credential)
                         respond(vm, log, b'Confirm disk passphrase:',
@@ -143,10 +143,15 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
                 b'Login incorrect' not in report and
                 b'TINUX_DISK_HANDOFF' in report, 'interactive login')
     elif phase in ('first', 'second'):
-        require(b'TINUX_SUDO_OK' in report and
+        require(b'TINUX_HOSTS_OK' in report and
+                b'unable to resolve host' not in report and
+                b'TINUX_SUDO_OK' in report and
                 b'TINUX_DISK_OK ' + phase.encode() in report, 'disk boot')
     else:
+        if phase == 'old-root':
+            require(b'New username:' not in report, 'late root rejection')
         expected = {'bad-permit': 'permit', 'mismatch': 'passphrase',
+                    'old-root': 'hostname',
                     'repeat': 'ticket', 'wrong-key': 'unlock'}[phase]
         require(b'TINUX_REJECT ' + expected.encode() in report and
                 b'TINUX_INSTALL_OK' not in report and
@@ -174,6 +179,8 @@ def run(args: argparse.Namespace) -> None:
         phases = ('install', 'login')
     if args.interrupt:
         phases = ('cut', 'repeat', 'rescue', 'final-rescue')
+    if args.old_root:
+        phases = ('old-root',)
     for phase in phases:
         for path, before in zip(disks, identity, strict=True):
             require(not path.is_symlink() and
@@ -192,4 +199,6 @@ if __name__ == '__main__':
                        help='exercise real serial login and sudo poweroff')
     group.add_argument('--interrupt', action='store_true',
                        help='stop the disposable QEMU process after LUKS opens')
+    group.add_argument('--old-root', action='store_true',
+                       help='expect rejection of a pre-Tinux hostname image')
     run(cli.parse_args())

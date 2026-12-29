@@ -1,5 +1,8 @@
 # Contributing to Tinux
 
+Read the [handoff](docs/handoff.md) before resuming a hardware experiment.
+Coding agents should also read [AGENTS.md](AGENTS.md).
+
 The easiest way to help is to reproduce a host test, add a synthetic
 failure case or review a claim against its [hardware evidence](docs/usb.md#handset-terminal-results).
 Please read the [license](LICENSE) and [privacy rules](SECURITY.md) first.

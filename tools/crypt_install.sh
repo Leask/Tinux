@@ -40,7 +40,15 @@ else
     usb_finish
 fi
 
-# Check the name against the verified Debian image before enabling writes.
+# Reject an old root image before asking for credentials or enabling writes.
+step=hostname
+losetup /dev/loop0 /run/tinux/root.ext4
+mkdir -p /source
+mount -t ext4 -o ro,noload /dev/loop0 /source
+test "$(cat /source/etc/hostname)" = Tinux
+grep -Fxq '127.0.1.1 Tinux' /source/etc/hosts
+test "$(stat -c %a /source/etc/hosts)" = 644
+
 step=passphrase
 echo 'ERASE Android userdata and install encrypted Tinux'
 echo 'First account has sudo privileges. Root stays locked.'
@@ -48,9 +56,6 @@ printf 'New username: '
 IFS= read -r account
 printf '%s\n' "$account" | grep -Eq '^[a-z][a-z0-9_-]{0,30}$'
 case "$account" in root|sudo|admin|users|staff|nobody) shutdown ;; esac
-losetup /dev/loop0 /run/tinux/root.ext4
-mkdir -p /source
-mount -t ext4 -o ro,noload /dev/loop0 /source
 for file in passwd group; do
     if grep -q "^${account}:" "/source/etc/$file"; then shutdown; fi
     test -s "/source/etc/$file"

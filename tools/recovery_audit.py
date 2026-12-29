@@ -26,8 +26,8 @@ NEEDED = {
 }
 
 
-def scan(data: bytes) -> dict[bytes, bytes]:
-    """Select regular files from a newc archive without extracting paths."""
+def scan(data: bytes, needed: set[bytes] | None = NEEDED) -> dict[bytes, bytes]:
+    """Select regular newc files in memory. None checks every member."""
     pos = 0
     files = {}
     while True:
@@ -51,10 +51,10 @@ def scan(data: bytes) -> dict[bytes, bytes]:
             if size or any(data[pos:]):
                 raise ValueError('Unexpected data after trailer')
             return files
-        if label not in NEEDED:
+        if needed is not None and label not in needed:
             continue
         if label in files or not stat.S_ISREG(mode) or not size:
-            raise ValueError('Invalid recovery file')
+            raise ValueError('Invalid or duplicate newc file')
         files[label] = data[start:end]
 
 

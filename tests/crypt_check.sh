@@ -3,6 +3,12 @@
 set -eu
 exec </dev/ttyAMA0 >/dev/ttyAMA0 2>&1
 grep -Fzxq linux,dummy-virt /sys/firmware/devicetree/base/compatible
+test "$(hostname)" = Tinux
+test "$(cat /etc/hostname)" = Tinux
+test "$(stat -c %a /etc/hosts)" = 644
+grep -Fxq '127.0.1.1 Tinux' /etc/hosts
+getent -s files hosts Tinux | grep -Eq '^127\.0\.1\.1[[:space:]]'
+echo TINUX_HOSTS_OK
 test "$(passwd -S root | awk '{print $2}')" = L
 test "$(passwd -S tester | awk '{print $2}')" = P
 id -nG tester | grep -qw sudo

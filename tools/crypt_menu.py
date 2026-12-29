@@ -10,12 +10,52 @@ import uuid
 
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
-from boot_ram import check_file, extend  # noqa: E402
+from boot_ram import check_file, extend, newc  # noqa: E402
 from menu_lab import PACKER, UFS_FLAGS  # noqa: E402
 from preflight_menu import BOARD, VIRT, pack, profile  # noqa: E402
+from recovery_audit import scan  # noqa: E402
 from ufs_inventory import Inputs, baseline, require  # noqa: E402
 from ufs_receiver import build, options  # noqa: E402
 from usb_wire import sha, validate_hash  # noqa: E402
+
+COMMON = {'tinux-crypt': 'crypt_init.sh', 'tinux-device': 'crypt_device.sh'}
+INSTALL = {'tinux-stage': 'crypt_install.sh',
+           'tinux-format': 'crypt_format.sh',
+           'tinux-provision': 'provision_root.sh'}
+INSTALL_ONLY = set(INSTALL) | {
+    'tinux-erase-manifest', 'tinux-ticket', 'tinux-permit', 'tinux-zero',
+}
+
+
+def scripts(names: dict[str, str]) -> dict[str, bytes]:
+    return {name: (TOOLS / path).read_bytes() for name, path in names.items()}
+
+
+def extension(base: bytes, image: bytes) -> dict[str, bytes]:
+    """Read just the canonical, regular-file archive appended by extend."""
+    prefix = base + bytes(-len(base) % 4)
+    require(bool(base) and image.startswith(prefix), 'wrong rescue prefix')
+    archive = image[len(prefix):]
+    files = {name.decode('ascii'): data
+             for name, data in scan(archive, None).items()}
+    require(newc(files) == archive, 'noncanonical encrypted extension')
+    return files
+
+
+def verify_pair(base: bytes, disk: bytes, install: bytes, virtual: bool) -> None:
+    """Catch stale installer scripts and accidental mixing of two builds."""
+    run = extension(base, disk)
+    setup = extension(base, install)
+    require(not INSTALL_ONLY.intersection(run), 'installer in disk boot')
+    require(set(setup) == set(run) | INSTALL_ONLY, 'wrong installer files')
+    require({'tinux-target', 'tinux-gpt', 'tinux-luks'} <= set(run),
+            'missing disk identity')
+    require(all((name in run) == virtual
+                for name in ('tinux-virtual', 'tinux-check')), 'wrong profile')
+    require(all(setup[name] == data for name, data in run.items()),
+            'mixed encrypted pair')
+    for name, expected in scripts(COMMON | INSTALL).items():
+        require(setup.get(name) == expected, f'stale or missing {name}')
 
 
 def early_tools(path: Path) -> dict[str, bytes]:
@@ -82,9 +122,8 @@ def device_files(args: argparse.Namespace, virtual: bool) -> dict[str, bytes]:
     require(b'target-open' not in args.lock.read_bytes(), 'rescue guard')
     files = early_tools(args.crypto)
     files.update({'tinux-window': guard, 'tinux-setup': args.setup.read_bytes(),
-                  'tinux-config': args.disk_config_sha256.encode(),
-                  'tinux-crypt': (TOOLS / 'crypt_init.sh').read_bytes(),
-                  'tinux-device': (TOOLS / 'crypt_device.sh').read_bytes()})
+                  'tinux-config': args.disk_config_sha256.encode()})
+    files.update(scripts(COMMON))
     if virtual:
         files['tinux-virtual'] = b'pci\n'
         tests = TOOLS.parent / 'tests'
@@ -114,9 +153,7 @@ def format_files(args: argparse.Namespace, token: bytes) -> dict[str, bytes]:
     require(4096 < size <= 256 << 20, 'install wire size')
     msg = f'{size} {args.install_root_sha256} {args.install_wire_sha256}\n'
     return {
-        'tinux-stage': (TOOLS / 'crypt_install.sh').read_bytes(),
-        'tinux-format': (TOOLS / 'crypt_format.sh').read_bytes(),
-        'tinux-provision': (TOOLS / 'provision_root.sh').read_bytes(),
+        **scripts(INSTALL),
         'tinux-erase-manifest': msg.encode(),
         'tinux-ticket': args.ticket.encode(),
         'tinux-permit': sha(token).encode(),
@@ -146,6 +183,8 @@ def assemble(args: argparse.Namespace, virtual: bool) -> list[str]:
             items.update(format_files(args, token))
         extend(base, image, items)
         cmd = pack(args, folder, image, menu(virtual, install), virtual)
+    verify_pair(base.read_bytes(), (out / 'disk/initrd').read_bytes(),
+                (out / 'install/initrd').read_bytes(), virtual)
     with (out / 'permit').open('xb') as stream:
         stream.write(token)
     return cmd
