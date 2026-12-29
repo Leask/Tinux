@@ -23,7 +23,6 @@ from usb_wire import transfer  # noqa: E402
 
 OFFSET = 512
 SIZE = 256 << 20
-LAST = SIZE // SECTOR + 1023
 RESULTS = {
     'absent': 'ABSENT', 'geometry': 'LAYOUT_MISMATCH',
     'label': 'LAYOUT_MISMATCH', 'bad-super': 'NO_BTRFS_ID',
@@ -36,21 +35,22 @@ FORMATTED = {'healthy', 'damaged', 'root-missing', 'swap-missing',
              'bad-super'}
 
 
-def sample() -> dict:
+def sample(offset: int = OFFSET, size: int = SIZE) -> dict:
     """Grow synthetic GPT entry 75 and move the two entries after it."""
+    last = offset + size // SECTOR + 511
     parts = fragments()
-    struct.pack_into('<I', parts['protective-mbr'][1], 458, LAST)
+    struct.pack_into('<I', parts['protective-mbr'][1], 458, last)
     for side, here, other, entries in (
-            ('primary', 1, LAST, 2), ('secondary', LAST, 1, LAST - 7)):
+            ('primary', 1, last, 2), ('secondary', last, 1, last - 7)):
         header = parts[side + '-header'][1]
         table = parts[side + '-table'][1]
         struct.pack_into('<QQ', header, 24, here, other)
-        struct.pack_into('<Q', header, 48, LAST - 8)
+        struct.pack_into('<Q', header, 48, last - 8)
         struct.pack_into('<Q', header, 72, entries)
-        struct.pack_into('<QQQ72s', table, 74 * 128 + 32, OFFSET,
-                         OFFSET + SIZE // SECTOR - 1, 0,
+        struct.pack_into('<QQQ72s', table, 74 * 128 + 32, offset,
+                         offset + size // SECTOR - 1, 0,
                          'userdata'.encode('utf-16le'))
-        for i, start in enumerate((LAST - 20, LAST - 16), 75):
+        for i, start in enumerate((last - 20, last - 16), 75):
             struct.pack_into('<QQ', table, i * 128 + 32, start, start + 1)
         parts[side + '-header'] = (here, header)
         parts[side + '-table'] = (entries, table)

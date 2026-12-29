@@ -10,7 +10,7 @@ on its square display. Android userspace stayed out of the boot path.
 **Experimental.** Debian ran in RAM, but starting it required temporarily
 overwriting `boot_a`. The tested Fastboot rejected `boot`. Losing access
 to Fastboot could leave the phone unusable. This repository contains
-source and test procedures only. There is no installer or flashable image.
+source and test procedures only. The installer runs only in QEMU. No flashable image is distributed.
 
 ## What ran on the phone
 
@@ -61,10 +61,15 @@ with missing storage or damaged Btrfs metadata. Inventory mode
 checks disk geometry. A separate inspection mode checks the two
 subvolumes read-only.
 
+The [installer lab](docs/installer.md) writes a new Debian system to a
+synthetic UFS partition. Two starts through the virtual Titan 2 loader
+needed no USB connection. A separate rescue entry detected a missing
+root. The menu contains no Android kernel or installation entry.
+
 ## Next experiments
 
-1. Prepare a text-only Debian installation with an independent Mac rescue
-   entry. Remove the Android timeout fallback before reusing `userdata`.
+1. Adapt the text-only installation to the phone. Test how the boot menu
+   handles charging, recovery and a failed installation without Android.
 2. Verify a persistent root, unplugged cold boot, the keyboard and swap.
 3. Once boot and updates are reliable, compare Phosh and GNOME at the
    same scale. Graphics, suspend, radios and calling need hardware tests.

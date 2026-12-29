@@ -148,7 +148,8 @@ Android or recovery could overwrite Linux if booted afterward. Restoring
 
 Before formatting, replace the lab menu's Android timeout fallback
 with a Linux boot path that can still reach USB rescue if `@` fails.
-The inventory receiver cannot reinstall Debian. Prepare and test a
-separate installation path that limits filesystem writes to `userdata`.
+The inventory receiver cannot reinstall Debian. The [QEMU installer](installer.md)
+verified writes confined to synthetic `userdata`. The PCI-only guard and
+one-use fixture marker do not authorize writes on the phone.
 Decide how to protect data at rest and get explicit approval for the
 wipe. Keep external backups of the boot images and important files.

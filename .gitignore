@@ -27,6 +27,7 @@
 !/docs/boot.md
 !/docs/bringup.md
 !/docs/getting-started.md
+!/docs/installer.md
 !/docs/persistence.md
 !/docs/ram.md
 !/docs/recovery.md
@@ -37,12 +38,16 @@
 !/docs/usb.md
 
 !/tests/
+!/tests/install_check.sh
+!/tests/install_menu.py
+!/tests/install_qemu.py
 !/tests/layout_check.sh
 !/tests/layout_init.sh
 !/tests/layout_maintenance.sh
 !/tests/persistent_qemu.py
 !/tests/rescue_fixture.sh
 !/tests/rescue_qemu.py
+!/tests/test_install.py
 !/tests/test_persistent.py
 !/tests/test_ram.py
 !/tests/test_recovery.py
@@ -64,9 +69,12 @@
 !/tools/build_rootfs.sh
 !/tools/check.sh
 !/tools/check_index.py
+!/tools/disk_init.sh
 !/tools/exchange_root.sh
 !/tools/factory_audit.py
 !/tools/inspect_ota.py
+!/tools/install_init.sh
+!/tools/install_root.sh
 !/tools/menu_lab.py
 !/tools/provision_root.sh
 !/tools/qemu_smoke.py
@@ -94,5 +102,6 @@
 !/tools/usb_roundtrip.py
 !/tools/usb_target.sh
 !/tools/usb_wire.py
+!/tools/userdata.sh
 !/tools/verify_backup.py
 !/tools/vt_proof.sh

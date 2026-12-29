@@ -69,7 +69,14 @@ if [ -f /tinux-ufs ]; then
     test ! -e /tinux-acm
     grep -Eq '(^| )systemd.unit=tinux-ufs.service( |$)' /proc/cmdline
     action=lock
-    if [ -f /tinux-rescue ]; then
+    if [ -f /tinux-install ]; then
+        test -f /tinux-relay
+        test -f /tinux-usb
+        test ! -e /tinux-rescue
+        grep -Fxq CONFIG_USB_DUMMY_HCD=y /run/tinux/config
+        grep -Fxq CONFIG_BTRFS_FS=y /run/tinux/config
+        grep -Eq '(^| )tinux\.lab=install( |$)' /proc/cmdline
+    elif [ -f /tinux-rescue ]; then
         grep -qw 'tinux.rescue=1' /proc/cmdline
         grep -Fxq CONFIG_BTRFS_FS=y /run/tinux/config
         test -f /tinux-usb
@@ -180,6 +187,11 @@ if [ -f /tinux-acm ]; then acm_close VERIFIED; fi
 if [ -f /tinux-usb ]; then usb_finish; fi
 cd /
 check_disks
+if [ -f /tinux-install ]; then
+    step=install
+    . /tinux-install
+    stop
+fi
 step=mount
 losetup /dev/loop0 /run/tinux/root.ext4
 mkdir /source

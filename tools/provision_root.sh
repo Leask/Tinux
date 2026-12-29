@@ -10,7 +10,12 @@ findmnt -n -M /media -O ro >/dev/null
 test "$(findmnt -n -M /mnt -o FSTYPE)" = btrfs
 test "$(btrfs inspect-internal rootid /mnt)" = 5
 test "$(getconf PAGESIZE)" = 4096
-test "$(wc -l < /proc/swaps)" -eq 1
+if [ -e /proc/swaps ]; then
+    test "$(wc -l < /proc/swaps)" -eq 1
+else
+    test -r /proc/self/mountinfo
+    grep -Eq '(^| )tinux\.lab=install( |$)' /proc/cmdline
+fi
 test -x /media/usr/bin/btrfs
 test -x /media/usr/sbin/swapon
 test -x /media/sbin/init

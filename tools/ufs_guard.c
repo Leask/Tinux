@@ -31,6 +31,12 @@ static char host[PATH_MAX];
 static unsigned index_no;
 static bool pci, lock, rescue;
 
+#ifdef TINUX_UFS_LAB
+/* Compiled only into the disposable PCI test. Never a board feature. */
+static char parent_node[PATH_MAX], target_node[PATH_MAX];
+static bool parent_rw, target_rw;
+#endif
+
 static void verify(bool ok, const char *step)
 {
     if (!ok)
@@ -185,12 +191,17 @@ static void protect(const char *name, const char *dir)
     struct stat st;
     verify(fd >= 0 && !fstat(fd, &st) && S_ISBLK(st.st_mode) &&
            st.st_rdev == makedev(maj, min), "node");
-    int ro = 1;
+    int ro = 1, expected = 1;
     if (lock)
         verify(ioctl(fd, BLKROSET, &ro) == 0, "setro");
+#ifdef TINUX_UFS_LAB
+    if ((parent_rw && !strcmp(parent_node, name)) ||
+        (target_rw && !strcmp(target_node, name)))
+        expected = 0;
+#endif
     ro = 0;
-    verify(ioctl(fd, BLKROGET, &ro) == 0 && ro == 1 &&
-           value(dir, "ro") == 1, "getro");
+    verify(ioctl(fd, BLKROGET, &ro) == 0 && ro == expected &&
+           value(dir, "ro") == (unsigned)expected, "getro");
     close(fd);
     fmt(path, "%s/holders", dir);
     DIR *d = directory(path);
@@ -272,6 +283,13 @@ static void inventory(void)
         parents++;
     }
     verify(parents == 3, "missing-disk");
+#ifdef TINUX_UFS_LAB
+    if (!*parent_node) {
+        fmt(parent_node, "%s", disks[2]);
+        fmt(target_node, "%s75", disks[2]);
+    }
+    verify(!strcmp(parent_node, disks[2]), "changed-parent");
+#endif
     rewinddir(d);
     while ((name = next(d))) {
         fmt(dir, BLOCK "%s", name);
@@ -299,9 +317,72 @@ static void inventory(void)
     verify(count == PARTS, "partition-count");
 }
 
+#ifdef TINUX_UFS_LAB
+static void writable(const char *name)
+{
+    char path[PATH_MAX];
+    fmt(path, "/dev/%s", name);
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    int ro = 0;
+    verify(fd >= 0 && ioctl(fd, BLKROSET, &ro) == 0, "lab-enable");
+    close(fd);
+}
+
+static void lab(const char *action)
+{
+    /* Only the QEMU PCI controller and the 12 GiB test partition. */
+    verify(pci && getppid() == 1 && layout[74].start == 16384 &&
+           layout[74].size == 25165824, "fixture");
+    if (!access("/proc/swaps", F_OK)) {
+        FILE *f = input("/proc/swaps");
+        char line[512];
+        verify(fgets(line, sizeof(line), f) && !strncmp(line, "Filename", 8)
+               && fgetc(f) == EOF && feof(f), "swap-active");
+        fclose(f);
+    } else {
+        verify(errno == ENOENT, "swap-state");
+    }
+    controller();
+    scsi();
+    lock = !strcmp(action, "lab-lock");
+    inventory();
+    if (lock) {
+        puts("TINUX_LAB_LOCKED");
+        return;
+    }
+    verify(!strcmp(action, "lab-open"), "lab-action");
+    char path[PATH_MAX], line[256];
+    fmt(path, BLOCK "%s/uevent", target_node);
+    FILE *f = input(path);
+    bool found = false;
+    while (fgets(line, sizeof(line), f))
+        if (!strcmp(line, "PARTNAME=userdata\n"))
+            found = true;
+    verify(feof(f) && found, "userdata");
+    fclose(f);
+    /* Read-only on the whole disk overrides the child. Keep each
+     * sibling independently locked and verify both transitions. */
+    writable(parent_node);
+    parent_rw = true;
+    inventory();
+    writable(target_node);
+    target_rw = true;
+    inventory();
+    scsi();
+    printf("%s\n", target_node);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     verify(argc == 3, "arguments");
+#ifdef TINUX_UFS_LAB
+    if (!strncmp(argv[1], "lab-", 4)) {
+        profile(argv[2]);
+        lab(argv[1]);
+        return 0;
+    }
+#endif
     lock = !strcmp(argv[1], "lock") || !strcmp(argv[1], "seal");
     rescue = !strcmp(argv[1], "seal") || !strcmp(argv[1], "sealed");
     verify(rescue || lock || !strcmp(argv[1], "check"), "phase");
