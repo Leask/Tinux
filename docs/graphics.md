@@ -386,3 +386,63 @@ is still active with `sudo systemctl stop tinux-gnome-awake.service`.
 Remove only the two trial scripts you staged above, their empty
 directory and the trial user's matching temporary diagnostic directory.
 Verify the SSH session, getty and storage policy again.
+
+### Physical panel results
+
+The owner saw the desktop on the built-in screen and could type on the
+physical keyboard. Both two-minute tests returned to the text console.
+In the first test, moving the pointer left black specks along its path.
+The owner saw no specks during a second run with clipped redraws disabled.
+During that run the local Shell process held the simpledrm card and the
+Panthor render node open, and mapped the private Mesa 26.3.3 EGL, Gallium
+and GBM libraries. Both runs produced the same VSYNC sequence warning.
+The panel trigger reported zero timeouts and zero DCS errors. This
+comparison narrows the investigation to partial updates. It cannot tell
+us which layer introduced stale pixels.
+
+On this build [simpledrm](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/gpu/drm/sysfb/simpledrm.c#L717-L735)
+has one primary plane and no separate hardware cursor. To compare
+redraw behavior, repeat the trial on the same local seat, first with
+`/run/gui` and then with `/run/gui full` under the same sleep inhibitor.
+The second invocation sets Mutter's
+[disable-clipped-redraws](https://github.com/GNOME/mutter/blob/48.7/src/backends/meta-stage-impl.c#L413-L441)
+flag for that trial. Check whether old cursor images remain after motion
+stops and whether moving windows have the same symptom. Full redraw
+can increase memory traffic. Scope this workaround to the Wayland Shell
+unit while comparing the display paths. Do not export it system-wide.
+Recheck without the workaround after changing the display driver.
+
+Before switching to a graphical boot, test GDM on demand with the
+normal user password. Preserve the console boot path and test independent
+SSH access. GDM takes over tty1. End local work first. Verify the active
+Wayland session, renderer, screen lock, unlock, logout, return to a getty
+and UFS rules. Keep automatic suspend off during the trial. Neither the
+standalone Shell nor a successful desktop login verifies suspend and wake.
+
+### Driver inventory after the first trial
+
+| Subsystem | Installed kernel observation | Next check |
+| --- | --- | --- |
+| Keyboard light | The single deferred probe was `keyboard-backlight`. LCD brightness control works separately. | Test the general PWM controller below. |
+| Audio | No ALSA card. The machine driver is built in. The board's separate audio include is absent. | Review the codec, amplifier firmware and routing before powering outputs. |
+| Sensors | Only the MT6375 ADC registered on IIO. The sensor hub and IIO bridge are modules. | Review the SCP boot requirements before enabling motion and light sensors. |
+| Bluetooth | No HCI controller. The MediaTek BGF driver is modular. | Check firmware and coexistence with the working Wi-Fi connection. |
+| Other peripherals | No V4L2, WWAN, NFC or GNSS class device was observed. | Check each subsystem independently. Class counts alone cannot establish hardware support. |
+
+The [board DTS](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2.dts#L217-L230)
+routes the keyboard to channel 2 of the general controller with a
+50,000 ns period. The phone exposed that controller at `11008000.pwm`
+with status `okay` and no driver. The kernel has `CONFIG_LEDS_PWM=y`
+but `CONFIG_PWM_MEDIATEK=m` and runtime module loading is locked.
+The panel uses a separate driver at `1100e000.pwm`.
+
+For an offline comparison, add `TINUX_KEYBOARD_PWM=1` to the existing
+encrypted disk kernel build. Keep Wi-Fi, GPU and T-PHY options unchanged.
+Confirm the raw DTB is identical and the sole config change is
+`CONFIG_PWM_MEDIATEK=m` to `y`. Keep the module lock and leave the
+rescue entry unchanged.
+
+The offline build met both comparisons and the nine synthetic encrypted
+guest scenarios passed. The candidate has not been flashed. Verify a
+bound controller, the LED class device, visible brightness changes and
+a return to the original brightness before claiming hardware support.

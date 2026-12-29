@@ -2,6 +2,11 @@
 # One local Wayland Shell trial. No persistent session or policy settings.
 set -eu
 umask 077
+case "$#:${1:-}" in
+    0:) unset CLUTTER_PAINT ;;
+    1:full) export CLUTTER_PAINT=disable-clipped-redraws ;;
+    *) echo 'Usage: /run/gui [full]' >&2; exit 2 ;;
+esac
 test -t 0 && test -t 1 || exit 1
 test "$(id -u)" -ne 0
 test "$(loginctl show-session "$XDG_SESSION_ID" -p Active --value)" = yes
@@ -32,7 +37,8 @@ printf 'Wayland test. This console returns in 120 seconds.\n'
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME
 export MESA_SHADER_CACHE_DISABLE=true
 rc=0
-dbus-run-session -- timeout --kill-after=8s 120s \
+# Let Shell shut down its own Xwayland before the private bus goes away.
+dbus-run-session -- timeout --foreground --kill-after=8s 120s \
     /run/tinux-wayland/with-mesa gnome-shell --wayland \
     >"$log/desktop.log" 2>&1 || rc=$?
 printf 'Wayland test ended (%s).\n' "$rc"

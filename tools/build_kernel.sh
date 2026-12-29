@@ -122,6 +122,15 @@ fi
 if [ "${TINUX_GPU:-0}" = 1 ]; then
     cat "$cfg/titan2_gpu.config" >> "$fragment"
 fi
+# The keypad LED uses the general PWM controller, separate from the LCD.
+case "${TINUX_KEYBOARD_PWM:-0}" in
+    0) ;;
+    1)
+        test "$target" = encrypted
+        printf '%s\n' CONFIG_PWM_MEDIATEK=y CONFIG_LEDS_PWM=y >> "$fragment"
+        ;;
+    *) echo 'Invalid TINUX_KEYBOARD_PWM' >&2; exit 2 ;;
+esac
 kbuild defconfig
 scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" \
     "$mainline" "$fragment"
@@ -174,6 +183,13 @@ blob="$out/$dts/$board.dtb"
 for node in ufshci@112b0000 ufsphy@112a0000; do
     test "$(fdtget -t s "$blob" "/soc@0/$node" status)" = "$status"
 done
+if [ "${TINUX_KEYBOARD_PWM:-0}" = 1 ]; then
+    pwm=/soc@0/pwm@11008000
+    led=/keyboard-backlight/led-keyboard
+    test "$(fdtget -t s "$blob" "$pwm" status)" = okay
+    controller=$(fdtget -t u "$blob" "$pwm" phandle)
+    test "$(fdtget -t u "$blob" "$led" pwms)" = "$controller 2 50000"
+fi
 echo TINUX_DTB_CHECKED
 kbuild Image.gz
 gzip -t "$out/arch/arm64/boot/Image.gz"

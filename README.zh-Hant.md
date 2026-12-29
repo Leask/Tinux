@@ -78,11 +78,11 @@ sh tools/check.sh
 
 [供電與 USB 角色測試](docs/power.md#handset-power-and-usb-results)在 Debian 入口啟用了 Linux 充電控制。手機可從電腦接收 5 V，也能與 PD 充電器協商到 9 V。手機可為外接 USB 鍵盤供電，並已確認能打字，換回電腦後再次出現 USB 登入提示。後續接回電腦，在 5 V 供電下量到 20 秒內淨增加 2 mAh。持續充電仍待驗證。
 
-[顯示與輸入實測](docs/graphics.md)已確認主螢幕雙指觸控、鍵盤觸控板事件與背光調節。現有終端使用 simpledrm。Mesa 26.3.3 在取得繪圖裝置權限後，已用 Mali-G615 完成繪圖和像素讀回。預設 Mesa 25.0.7 使用軟體繪圖。GNOME 桌面的加速效果需要另外確認。
+[顯示與輸入實測](docs/graphics.md)已確認主螢幕雙指觸控、鍵盤觸控板事件與背光調節。現有終端使用 simpledrm。Mesa 26.3.3 在取得繪圖裝置權限後，已用 Mali-G615 完成繪圖和像素讀回。預設 Mesa 25.0.7 使用軟體繪圖。
 
-實機已安裝 [Debian Stable GNOME 48](docs/graphics.md#debian-stable-desktop-preparation)，保留文字登入，未安裝 GDM。UDisks 已確認略過所有內部 UFS 磁碟、分區及解密後的根裝置。
+實機已安裝 [Debian Stable GNOME 48](docs/graphics.md#debian-stable-desktop-preparation)，已加裝 GDM 供測試，暫時保留文字開機，未開啟自動登入。UDisks 已確認略過所有內部 UFS 磁碟、分區及解密後的根裝置。
 
-在手機上以 [1440 × 1440 虛擬螢幕](docs/graphics.md#wayland-compositor-and-gtk-on-the-handset)啟動 GNOME Shell，Mutter 已開啟 Panthor，GTK 4 視窗完成 32 次畫面回呼並確認使用 Mali-G615。仍需在實體面板驗證畫面和桌面輸入。
+在手機上以 [1440 × 1440 虛擬螢幕](docs/graphics.md#wayland-compositor-and-gtk-on-the-handset)啟動 GNOME Shell，Mutter 已開啟 Panthor，GTK 4 視窗完成 32 次畫面回呼並確認使用 Mali-G615。之後在[實體面板試跑](docs/graphics.md#physical-panel-results)時已看到桌面，實體鍵盤可以輸入。改成完整重繪後，游標經過留下的黑點消失。該次 GNOME Shell 開啟了 Panthor 並載入 Mesa 26.3.3。
 
 [常駐開機選單](docs/graphics.md#installed-boot-menu)正常開機時倒數 3 秒後進入 Debian。倒數期間短按音量鍵會停止倒數並移動選項。第一次按確認鍵也會停止倒數，再按才啟動。仍須在手機上解鎖磁碟，可手動選 USB Rescue。最新核心已[修正 USB PHY 的 7 條重複註冊錯誤](docs/power.md#single-registration-on-the-installed-kernel)，保留全部除錯檔。
 

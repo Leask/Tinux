@@ -143,7 +143,7 @@ The [graphics trial](docs/graphics.md) confirmed two simultaneous
 touches on the main panel, keyboard touchpad events and visible backlight
 control. The console uses simpledrm. With access to the render node, the
 opt-in Mesa 26.3.3 build drew and read back a pixel on Mali-G615. Stock
-Mesa 25.0.7 used llvmpipe. Desktop acceleration needs its own test.
+Mesa 25.0.7 used llvmpipe.
 
 The [installed menu](docs/graphics.md#installed-boot-menu) starts Debian
 after three seconds. Press a volume key during the countdown to stop it
@@ -154,14 +154,16 @@ removed all seven duplicate registration errors while retaining both
 consumers and their debugfs files.
 
 [Debian GNOME 48](docs/graphics.md#debian-stable-desktop-preparation)
-is installed on the test handset. Text login remains enabled. No GDM
-or automatic graphical login was added. The desktop volume manager
+is installed on the test handset. GDM was installed for an attended trial
+with text boot retained and automatic login disabled. The volume manager
 ignores all internal UFS disks and partitions and the root mapping.
 
 In an [isolated Wayland test](docs/graphics.md#wayland-compositor-and-gtk-on-the-handset)
 on the handset, Mutter opened Panthor and a GTK 4 window reported
-Mali-G615 on a virtual 1440 × 1440 monitor. Physical panel rendering
-and desktop input need separate verification.
+Mali-G615 on a virtual 1440 × 1440 monitor. A [local Shell trial](docs/graphics.md#physical-panel-results)
+then showed the desktop on the built-in screen. The owner confirmed
+typing. With full redraws the pointer stopped leaving black specks. The
+compositor opened Panthor and loaded Mesa 26.3.3 on the physical seat.
 
 Tinux follows Debian Stable, including security updates. We aim to keep
 board support small and rebuild individual packages only when we can

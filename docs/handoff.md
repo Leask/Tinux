@@ -95,14 +95,19 @@ remain available. Keep UFS rules in place. Verify the active local
 seat before launching a graphical session.
 
 The [isolated Shell and GTK test](graphics.md#wayland-compositor-and-gtk-on-the-handset)
-passed with a virtual Wayland output on the physical handset. Check
-the native local session independently before enabling a display manager.
+passed with a virtual Wayland output on the physical handset. In a
+[local test](graphics.md#physical-panel-results), the owner saw Shell
+and typed on the keyboard. Full redraws cleared the reported black
+specks. GDM was installed with console boot retained. Use an attended
+login, lock, unlock and logout cycle before defaulting to a desktop.
+Review [driver gaps](graphics.md#driver-inventory-after-the-first-trial)
+separately. Keep unsigned builds and device evidence private.
 
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |
 | --- | --- | --- |
-| [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Repeated cold starts, sustained charging and desktop input. |
+| [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Repeated cold starts, sustained charging and graphical login. |
 | [Recovery](recovery.md) | Two reads of 23 targeted partitions and five GPT regions. Original `boot_a` restored after trials. | No whole-device restore. A working physical Fastboot entry is essential. Slot B is unproven. |
 | [Encrypted guest](encryption.md#observed-results) | Synthetic UFS install, two boots, login, sudo, swap and interrupted installation. | Retry behavior on the physical keypad and abrupt power loss on real UFS. |
 | [Rescue](rescue.md#handset-inventory) | The handset returned `INVENTORY_OK` from independent Debian in RAM. [Read-only encrypted inspection](inspection.md) runs in a separate QEMU experiment. | Unlock and repair of a real encrypted root. Inventory alone cannot establish either. |
