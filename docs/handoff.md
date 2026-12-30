@@ -166,8 +166,13 @@ touchpad tapping before reverting to the IR kernel with the original keycodes.
 The [battery wake trials](power.md#battery-suspend-and-wake) confirmed
 both key IRQ pairs after a cold start, then one RTC wake and one power-key
 wake. The 26 MHz clock and Vcore stayed on throughout both sleeps.
-Keep automatic sleep disabled and the power key interactive. Review
-[sleep depth](power.md#sleep-depth) before extending the tests.
+Leave idle suspend disabled. The operator enabled [manual suspend](graphics.md#idle-and-lock-defaults)
+on short power presses for the logged-in user. Rapid presses can be
+ignored during sleep preparation or just after resume. See the
+[SSPM trial](power.md#sspm-and-scmi) and the offline
+[MCUPM candidate](power.md#mcupm-time-base) before extending the tests.
+Compare the entry-time hardware clock gates separately from software
+requests. Keep UFS power control unchanged for this comparison.
 
 ## Evidence and limits
 

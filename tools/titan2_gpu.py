@@ -21,6 +21,7 @@ from titan2_port import (  # noqa: E402
     change, check_delta, check_drivers, check_wiring, inspect_menu,
     properties,
 )
+from titan2_sspm import MCUPM_DRIVERS, enable as enable_sspm  # noqa: E402
 from titan2_wifi import CONN, WIFI, validate_kernel, wifi_tree  # noqa: E402
 from ufs_inventory import require  # noqa: E402
 from usb_wire import sha  # noqa: E402
@@ -55,11 +56,13 @@ BOOT_PROBES = '184aca66f91ab52635943f9be6f66db1e9fbd1df8f2063e518256af7b5bc41de'
 OTG_HANDOVER = '4022ede749506060dc59b4cbe59d2cb40c6dec58e990cd079c8642e9f345e514'
 INFRARED = '52002e5915774f6f0b263cf0b2cc3a9e2176e8d909d62283cb314b308a31f143'
 PMIC_KEYS = '45708373b4515a9d98cb408ede852263bc20b45c9973f71799843c4c09df7766'
+MCUPM_KERNEL = 'f3c1bc1c87d9fc4b765b1d980c230100d940000787a0b95d3324237880ad06e1'
 
 
 def check_config(old: bytes, new: bytes, *, desktop: bool = False,
                  native: bool = False, audio: bool = False,
-                 bluetooth: bool = False, infrared: bool = False) -> None:
+                 bluetooth: bool = False, infrared: bool = False,
+                 mcupm: bool = False) -> None:
     """Keep the tested kernel profile, including its module lock prerequisites."""
     before = set(old.splitlines())
     after = set(new.splitlines())
@@ -86,6 +89,9 @@ def check_config(old: bytes, new: bytes, *, desktop: bool = False,
         drivers += ('RC_CORE', 'IR_PWM_TX')
         for name in ('PWM', 'LIRC', 'RC_DEVICES'):
             require(f'CONFIG_{name}=y'.encode() in after, 'missing ' + name)
+    if mcupm:
+        require(infrared, 'MCUPM requires the IR profile')
+        drivers += MCUPM_DRIVERS
     removed = {f'CONFIG_{name}=m'.encode() for name in drivers}
     added = {f'CONFIG_{name}=y'.encode() for name in drivers}
     if bluetooth:
@@ -302,14 +308,16 @@ def menu_profile(args: argparse.Namespace) -> tuple[bool, bool, str, bytes]:
 def check_bluetooth_kernel(path: Path, bluetooth: bool, probes: bool,
                            handover: bool = False,
                            infrared: bool = False,
-                           pmic_keys: bool = False) -> None:
+                           pmic_keys: bool = False, *,
+                           mcupm: bool = False) -> None:
     """Require the exact selected kernel. Exclude sensor images."""
     require(not probes or bluetooth, 'boot probes require Bluetooth build')
     require(not handover or probes, 'OTG builds require boot probes')
     require(not infrared or handover, 'IR builds require OTG handover')
     require(not pmic_keys or infrared, 'PMIC keys require IR profile')
+    require(not mcupm or pmic_keys, 'MCUPM requires PMIC interrupts')
     if pmic_keys:
-        check_file(path, PMIC_KEYS)
+        check_file(path, MCUPM_KERNEL if mcupm else PMIC_KEYS)
     elif infrared:
         check_file(path, INFRARED)
     elif handover:
@@ -337,18 +345,23 @@ def build(args: argparse.Namespace) -> None:
     bluetooth = getattr(args, 'bluetooth', False)
     infrared = getattr(args, 'infrared', False)
     pmic_keys = getattr(args, 'pmic_keys', False)
+    sspm = getattr(args, 'sspm', False)
+    mcupm = getattr(args, 'mcupm', False)
+    require(not mcupm or sspm, 'MCUPM requires the SSPM profile')
+    require(not sspm or pmic_keys, 'SSPM requires the IRQ-only profile')
     require(not pmic_keys or getattr(args, 'pointer_buttons', False),
             'PMIC key interrupts require the button layout')
     check_bluetooth_kernel(args.gpu_kernel, bluetooth,
                            getattr(args, 'boot_probes', False),
                            getattr(args, 'otg_handover', False), infrared,
-                           pmic_keys)
+                           pmic_keys, mcupm=mcupm)
     check_file(args.firmware, FIRMWARE)
     config = args.gpu_config.read_bytes()
     image = args.gpu_kernel.read_bytes()
     check_config(args.disk_config.read_bytes(), config,
                  desktop=getattr(args, 'desktop', False), native=native,
-                 audio=audio, bluetooth=bluetooth, infrared=infrared)
+                 audio=audio, bluetooth=bluetooth, infrared=infrared,
+                 mcupm=mcupm)
     validate_kernel(config, image)
     check_drivers(config)
     kernel = gzip.decompress(image)
@@ -371,6 +384,8 @@ def build(args: argparse.Namespace) -> None:
         require(native and not fallback and infrared,
                 'pointer buttons require the two-entry native IR build')
         pointer_buttons(target)
+        if sspm:
+            enable_sspm(target, BUTTON_TREE, config, mcupm=mcupm)
         expected[GAUGE_NAMES[-1]] = target.read_bytes()
     if infrared:
         check_ir(target)
@@ -407,6 +422,10 @@ if __name__ == '__main__':
                      help='require the pinned single-port USB handover build')
     cli.add_argument('--pmic-keys', action='store_true',
                      help='require the MT6363 key interrupt fix')
+    cli.add_argument('--sspm', action='store_true',
+                     help='enable the SSPM client and its SCMI transport')
+    cli.add_argument('--mcupm', action='store_true',
+                     help='enable the MCUPM time base on the SSPM profile')
     cli.add_argument('--pointer-buttons', action='store_true',
                      help='map Func1/2 to left/right mouse buttons in Debian')
     cli.add_argument('--infrared', action='store_true',

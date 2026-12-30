@@ -358,8 +358,9 @@ After a full shutdown with USB disconnected, the operator started the
 [IRQ-only kernel](graphics.md#mt6363-key-interrupts) with the power key.
 The boot ID changed. Wi-Fi and SSH returned after disk unlock. With GNOME
 running, the upper side button delivered four press/release pairs and the
-power key delivered one. Short power presses still open the power menu
-while awake. Keep automatic suspend and charging during sleep disabled.
+power key delivered one. At that point short presses still opened the
+power menu while awake. The operator later opted into [direct suspend](graphics.md#idle-and-lock-defaults).
+Keep automatic suspend and charging during sleep disabled.
 
 The MT6685 RTC delivered one alarm event per seven-second test while
 awake, twice on the previous boot and once after the cold start. Its
@@ -405,20 +406,110 @@ This establishes short wake paths only. Standby drain is unmeasured.
 
 - The low-power manager reported modem resource requests even with
   the CCCI node disabled. Its [decoder](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L628-L635)
-  assumes a bit order. This does not establish an active radio or a cause.
+  assumes a bit order. The [CCCI state machine](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L3-L18)
+  notes that LK can start the modem before Linux. The requests alone
+  cannot establish a network registration or the cause of shallow sleep.
 - The [APU driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-apu-pwr.c)
   reported deep-idle completion at boot, but the [sleep handshake](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L462-L466)
-  still showed `ARE_ACK=1` at both entries. Resolve that discrepancy
-  before longer trials. Keep the PLL abort protection enabled.
+  still showed `ARE_ACK=1` at both entries. The [APU completion test](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-apu-pwr.c#L1352-L1383)
+  checks RPC power-ready and sleep status, while LPM samples a different
+  acknowledgement bit. Keep the PLL abort protection enabled.
 - Compare the [same-board sleep configuration](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-all.dts#L98-L129)
   one dependency at a time. The live tree already uses display IOMMU
-  translation. The tinysys mailbox, SCMI and SSPM nodes are disabled
-  with their drivers built in. Review this group offline first.
-  MCUPM is also disabled. Its client, tinysys IPI, RPMsg mailbox and
+  translation. The first trial below enables the built-in SSPM path.
+  MCUPM remains disabled. Its client, tinysys IPI, RPMsg mailbox and
   MTK mailbox are modules on a system with module loading locked.
   Check the dependencies separately from the failed SCP sensor trial.
   Keep UFS power gating separate. The live UFS node disables MCQ and
   omits `mediatek,ufs-rtff-mtcmos`.
+
+### SSPM and SCMI
+
+The [SSPM client](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-sspm.c)
+uses a reservation the bootloader supplies at runtime. It writes a
+header and end marker before sending the platform initialization
+command. Before the first trial we ran the [read-only preflight](../tools/titan2_sspm.py)
+on the existing IRQ-only handset. The single SSPM region matched the
+pinned 1,114,112-byte layout. It was marked `no-map`, non-reusable and
+disjoint from the other fixed reserved ranges in the live tree. The
+mailbox and platform feature ID also matched. Do not infer a new
+handset's live reservations from an offline DTB.
+
+On the host, add `--sspm` to the [two-entry IRQ-only build](graphics.md#mt6363-key-interrupts).
+The [menu builder](../tools/titan2_gpu.py) changes only the status of the
+tinysys mailbox, SCMI and SSPM nodes in the Debian tree. Two unsigned
+builds matched. The kernel, paired initramfs, menu and USB Rescue stayed
+identical. The 209 host tests and nine synthetic encrypted QEMU scenarios
+do not exercise the physical firmware.
+
+After a single `boot_a` update, the handset reported a live SSPM,
+accepted platform initialization and set the time base. Check all three
+results. Binding alone does not guarantee firmware acceptance. The
+module lock stayed on. MCUPM, the CCCI device and the SCP sensor stack
+remained inactive in Linux. Neither the UFS nor charger policy changed.
+
+In a 20 s RTC trial on battery, GNOME released its last delay inhibitor
+(the lock screen) about 1.2 s after the request. The SSPM time base froze
+and resumed. The RTC woke the same boot after 17.619 s in the SoC.
+The desktop was locked, SSH responded and both Btrfs mounts and swap
+were present. Kernel errors, failed system units and the RTC alarm slot
+were all clear. Neither the 26 MHz clock nor Vcore turned off. The
+firmware still reported modem requests and `ARE_ACK=1`. This run did
+not establish a standby power improvement.
+
+### MCUPM time base
+
+The [MCUPM client](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-mcupm.c)
+talks to firmware that is already running. It uses a different transport
+from SSPM. To test it separately, run `tools/titan2_sspm.py --mcupm`
+with Python 3 on the running SSPM build. It checks the reservation again,
+requires the SSPM path active and the MCUPM node disabled, and matches
+all eight mailbox ranges, register names and interrupt assignments.
+Also verify that the firmware accepted SSPM initialization and resumed
+its time base before continuing.
+
+For the IRQ-only kernel build add `TINUX_MCUPM=1`. This changes just
+`MTK_MBOX`, `RPMSG_MTK_MBOX`, `MTK_TINYSYS_IPI` and `MTK_MCUPM` from
+modules to built-ins. Keep the module lock and sensor exclusion. Use
+`--sspm --mcupm` with the corresponding menu build. Only MCUPM changes
+status relative to the SSPM tree. The initramfs carries the updated
+kernel configuration digest. Preserve the previous signed image off
+the handset. The [UFS option](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/ufs/host/ufs-mediatek.c#L1300-L1306)
+can cycle storage power at probe and requires independent review.
+
+The candidate passed 214 host tests and nine encrypted guest scenarios.
+Two independent menu builds produced identical unsigned images from
+the same kernel and inputs. The live preflight matched the SSPM
+handset. None of these checks exercise the new firmware client.
+On the first boot check for eight mailboxes, the alive response and
+the initial time base. During an attended RTC cycle check that both
+clients freeze and restore their time bases and that the encrypted
+filesystem, swap and lock screen survive. Measure the counters below
+before drawing any conclusions about depth.
+
+### Interpreting the sleep counters
+
+Read the last completed pair from the same boot. In the platform
+driver's `*low-power-manager/lpm/` directory, compare `seq` in
+`last_entry` and `last_wake`. Use the entry for resource requests and
+the wake record for elapsed time, `26m_off_ticks`, `vcore_off_ticks`
+and `deepest`. Check the change in `suspend_stat` as well. Wake-side
+request bits can reflect devices already resuming.
+
+On the SSPM-only run the firmware's software requests were empty.
+The separate [hardware clock gate report](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L1647-L1700)
+at suspend entry identified `vcore[0] 0x00000010 (ufs0)`. It computes
+the intersection of gate status and settings. This is an entry sample.
+It does not identify the only blocker or how long it persisted.
+
+The running host already used runtime PM with both runtime and system
+targets at level 3 (SLEEP and HIBERN8). The host and three SCSI devices
+were observed runtime suspended. UFS link sleep and turning off the
+controller's power domain are separate steps. The [same-board UFS option](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-all.dts#L119-L129)
+also changes [runtime suspend and resume](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/ufs/host/ufs-mediatek.c#L2498-L2535).
+Any later test must account for the live encrypted root and swap even
+before the first screen-off test. Keep the PLL abort guard, storage
+checks and normal firmware masks intact.
 
 ### Remaining checks
 

@@ -148,7 +148,10 @@ removed. The lower button uses GPIO.
 With [tapping disabled](configs/20-pointer), the keyboard touchpad
 retained motion and scrolling. [Two short battery sleeps](docs/power.md#battery-suspend-and-wake)
 ended on an RTC alarm and a power press respectively. Neither reached
-the deepest power state. Automatic suspend stays off.
+the deepest power state. [Short presses](docs/graphics.md#idle-and-lock-defaults)
+now request suspend in the tested GNOME session. Automatic suspend
+stays off. The [SSPM trial](docs/power.md#sspm-and-scmi) also woke on
+schedule, with no measured time in the deepest state.
 
 The [infrared driver](docs/drivers.md#infrared-transmitter) reported
 pulse, carrier and duty cycle support on the phone. Emission and timing

@@ -518,8 +518,31 @@ On this release `Debian-gdm` points to the `gdm` profile.
 Preserve any existing site settings. Use `dconf update` and check all
 three profiles. Verify the actual logged-in user's settings too. The
 screen should blank after five minutes with password locking enabled
-and no extra lock delay. Short power presses request an interactive
-dialog. These settings do not disable manual system sleep.
+and no extra lock delay. The initial profile asks before sleeping.
+Keep that behavior in GDM. After confirming RTC and PMIC wake on the
+[unplugged handset](power.md#battery-suspend-and-wake), opt in from
+the logged-in GNOME session without sudo.
+
+```sh
+gsettings set org.gnome.settings-daemon.plugins.power power-button-action suspend
+gsettings get org.gnome.settings-daemon.plugins.power power-button-action
+```
+
+Short presses now request suspend while awake. The PMIC wakes the
+sleeping phone. This user preference persists across reboot. It leaves
+automatic suspend disabled and adds no long-press binding. To return to
+the site default, use `gsettings reset` with the same schema and key.
+
+[GNOME 48.1](https://github.com/GNOME/gnome-settings-daemon/blob/48.1/plugins/media-keys/gsd-media-keys-manager.c#L3084-L3098)
+ignores power presses for [three seconds after resume](https://github.com/GNOME/gnome-settings-daemon/blob/48.1/plugins/media-keys/gsd-media-keys-manager.c#L86-L88).
+On the IRQ-only build, eight short presses inside this window produced
+no new suspend request. In two other cycles GNOME Shell held a delay
+inhibitor until logind timed out after five seconds. A second press
+during preparation can precede kernel sleep even with a dark screen.
+The user observed inconsistent rapid toggles. Check the timing and
+lock state separately. Keep the screen lock and inhibitor checks intact.
+Use one desktop key handler. [Serlk's power manager](https://github.com/Serlk/titan2-tools/blob/main/tools/powerd/README.md#L58-L61)
+also allows the desktop to own the key.
 
 #### Physical pointer buttons
 

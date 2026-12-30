@@ -398,6 +398,12 @@ automatic probing by ModemManager before exposing a live port.
 - [x] [Short battery s2idle](power.md#battery-suspend-and-wake) after a
   cold start. RTC and power-key wake each passed once. The lock screen,
   input, storage mounts and SSH were checked after resume.
+- [x] [SSPM and SCMI](power.md#sspm-and-scmi) initialized. Verified firmware
+  acceptance and time synchronization through a timed suspend on battery.
+  The 26 MHz and Vcore off counters stayed at zero.
+- [ ] Verify the [MCUPM time base](power.md#mcupm-time-base) on hardware.
+  Compare the [entry and wake records](power.md#interpreting-the-sleep-counters)
+  to the SSPM-only run before considering UFS power changes.
 - [ ] Keep automatic suspend off. Investigate [sleep depth](power.md#sleep-depth)
   and repeat wake checks before longer tests. Check charger and audio
   after resume. Repeat with Bluetooth and modem separately. Check calls

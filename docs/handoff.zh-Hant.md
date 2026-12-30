@@ -44,7 +44,7 @@
 
 [側鍵版](graphics.md#physical-pointer-buttons)將上方 Func1 對應為左鍵，下方 Func2 對應為右鍵。保留原來的紅外線版。只改裝置樹的版本只能用右鍵。[MT6363 按鍵中斷修正](graphics.md#mt6363-key-interrupts)在兩組按下和放開中斷就緒後完成一次 RCS 通知。實機從 Fastboot 重啟後，無輪詢版已收到 Func1 和電源鍵成對的按下及放開中斷。保留已核驗、鍵位相同的診斷版以便回退。若要還原成原始鍵碼，請先恢復觸控板點按。
 
-無輪詢版拔線冷啟動後，兩鍵中斷均正常。[兩次短暫休眠](power.md#battery-suspend-and-wake)分別由 RTC 鬧鐘和電源鍵喚醒，實際休眠 29.036 和 16.579 秒。兩次的 26 MHz 時鐘與核心供電都未關閉。先核對[休眠深度](power.md#sleep-depth)再延長測試。維持關閉自動休眠，清醒時短按電源鍵仍顯示選單。
+無輪詢版拔線冷啟動後，兩鍵中斷均正常。[兩次短暫休眠](power.md#battery-suspend-and-wake)分別由 RTC 鬧鐘和電源鍵喚醒，實際休眠 29.036 和 16.579 秒。兩次的 26 MHz 時鐘與核心供電都未關閉。先核對[休眠深度](power.md#sleep-depth)再延長測試。維持關閉閒置休眠。登入 GNOME 後已選用[短按電源鍵直接休眠](graphics.md#idle-and-lock-defaults)，GDM 保留選單。準備休眠時和喚醒後三秒內的短按可能沒有反應。[SSPM 版](power.md#sspm-and-scmi)已通過一次 20 秒鬧鐘測試，實際休眠 17.619 秒，仍未進入最低功耗狀態。下一步是驗證[已離線建置的 MCUPM 版](power.md#mcupm-time-base)。比較入睡時的硬體時鐘與軟體請求，先保留現有 UFS 電源設定。
 
 用[完整驗收清單](drivers.md)追蹤標準版 Titan 2，這一輪排除 DisplayLink。保留已實測的三項藍牙版作為回退映像。每次只改一組可回退的功能，記下測試條件、實際結果與缺口。編譯通過、實機辨認、應用程式可用分開記錄。
 

@@ -266,6 +266,17 @@ case "${TINUX_IR:-0}" in
         ;;
     *) echo 'Invalid TINUX_IR' >&2; exit 2 ;;
 esac
+# MCUPM uses the tinysys IPI transport independently of the SCP hub.
+case "${TINUX_MCUPM:-0}" in
+    0) ;;
+    1)
+        test "${TINUX_PMIC_KEYS:-0}" = 1
+        test "${TINUX_SENSORS:-0}" = 0
+        printf '%s\n' CONFIG_MTK_MBOX=y CONFIG_RPMSG_MTK_MBOX=y \
+            CONFIG_MTK_TINYSYS_IPI=y CONFIG_MTK_MCUPM=y >> "$fragment"
+        ;;
+    *) echo 'Invalid TINUX_MCUPM' >&2; exit 2 ;;
+esac
 case "${TINUX_SENSORS:-0}" in
     0) ;;
     1|provider)
@@ -335,6 +346,12 @@ if grep -E "^CONFIG_($deny)=[ym]$" "$out/.config"; then
     exit 1
 else
     test "$?" = 1
+fi
+if [ "${TINUX_MCUPM:-0}" = 1 ]; then
+    for symbol in MTK_SCP MTK_TINYSYS_SCP_SUPPORT MTK_SENSOR_SUPPORT \
+            MTK_SENSORHUB MTK_SENSORHUB_IIO; do
+        grep -Fxq "CONFIG_${symbol}=m" "$out/.config"
+    done
 fi
 echo TINUX_CONFIG_CHECKED
 kbuild "mediatek/$board.dtb"
