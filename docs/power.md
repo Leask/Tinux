@@ -762,5 +762,7 @@ computer and the two typing results separately.
 
 The [RAM-only UFS and modem protocol](ram-window.md) adds a matched
 battery-only control and a separate MD shutdown trial. Use the passive
-probe as the fallback. The control must pass on hardware before attempting
-the shutdown comparison. Neither is part of the installed power policy.
+probe as the fallback. The [handset control](ram-window.md#handset-control-result)
+slept for 19.061 seconds with zero 26 MHz and Vcore off ticks. The MD
+shutdown comparison still awaits hardware validation. Neither is part
+of the installed power policy.

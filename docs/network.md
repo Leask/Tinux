@@ -562,7 +562,7 @@ for a Bluetooth keyboard or cellular data.
 
 ## Modem power experiment
 
-Two [offline RAM test profiles](ram-window.md) now exercise the storage
+Two [RAM test profiles](ram-window.md) now exercise the storage
 boundary ahead of a possible LK modem shutdown. The normal CCCI profile
 remains passive. Neither test enables RPC, CCIF transport, SIM access,
 a data channel or network registration. The RAM window is synchronous

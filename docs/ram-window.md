@@ -104,3 +104,34 @@ eight-boot RAM suite the disposable install created the test fixture.
 Both comparison paths and all four injected failures recorded zero UFS
 writes and identical before/after SHA-256 for the entire virtual user LUN.
 The last boot exercised USB Rescue. These counts describe emulation only.
+
+## Handset control result
+
+One battery-only run used the manual guard entry. The operator's screen
+record showed `TINUX_WINDOW_OK guard`, both `TINUX_UFS_READBACK_OK`
+markers and `TINUX_RAM_OK guard`. The inventory covered three disks and
+77 partitions with all 80 nodes read-only at each check. The encrypted
+root stayed closed. The control made no MD takeover request.
+
+| Observation | Result |
+| --- | --- |
+| RTC target | 20 s |
+| Reported sleep | 19,061 ms |
+| Wake source reported by SPM | `EINT_EVENT_B` |
+| 26 MHz off ticks | 0 |
+| Vcore off ticks | 0 |
+| Deepest state | 0 |
+| Outstanding requests | `md(apsrc,ddren,emi,infra,26m,26m1,vcore,vrf18)` |
+
+The RTC timing is consistent with a timer wake. The interrupt label alone
+does not identify the source uniquely. The earlier [installed-system
+trial](power.md#passive-ccci-sleep-result) also showed zero off-time.
+This reproduces the symptom without the desktop, mounted root or swap.
+It does not establish that MD alone holds those resources.
+
+The recovery Mac restored the signed two-entry probe through Fastboot.
+A fresh SSH login confirmed the original kernel build ID, no RAM test
+attribute, passive CCCI, no pending RTC alarm, normal UFS readback, zero
+Btrfs device error counts and no failed units. The shutdown profile has
+only been exercised with synthetic PM responses. Keep it separate until
+the operator approves the physical power transition.

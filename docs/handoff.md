@@ -274,10 +274,11 @@ Expect Debian 13, hostname `Tinux`, the first account (UID 1000 in the guest), l
 `/swap/swapfile`. The swap header occupies one 4096-byte page of the
 8 GiB file. Investigate failed units before expanding hardware scope.
 
-## RAM power tests awaiting hardware validation
+## RAM power tests
 
-The installed two-entry CCCI probe remains the recovery baseline. The
-[RAM guard and separate MD shutdown comparison](ram-window.md) are
-experimental. Never infer an actual MD transition from a VM result.
-Current work covers only offline tests. Confirm the control independently
-before any shutdown attempt. Do not enable modem startup.
+The [RAM control](ram-window.md#handset-control-result) passed on the
+handset. It slept for 19.061 seconds and passed both GPT readbacks.
+The 26 MHz and Vcore counters remained at zero. The two-entry CCCI probe
+was restored and verified over SSH. The separate MD shutdown trial has no
+hardware result. Obtain approval for that trial before changing power.
+Keep modem startup and data transport disabled.
