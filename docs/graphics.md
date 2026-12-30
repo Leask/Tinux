@@ -499,8 +499,9 @@ their rendering separately.
 
 During attended tests we used the temporary sleep inhibitor above.
 For the installed desktop, put the following defaults into the previously
-absent `/etc/dconf/db/tinux.d/10-power`. They apply to GNOME while
-suspend and wake remain unverified. This costs some battery life.
+absent `/etc/dconf/db/tinux.d/10-power`. Keep these defaults during
+[standby testing](power.md#battery-suspend-and-wake). Keeping the
+system awake costs some battery life.
 Users can override defaults.
 
 ```ini
@@ -618,8 +619,9 @@ During subsequent desktop use, IRQs 49 and 52 each increased by 29,
 counts stayed stable for 32 seconds. The operator confirmed primary
 click, drag and release, right click and a short power press. Func2
 also showed independent GPIO activity on a follow-up check. There
-were no kernel errors or failed units at the check. A cold start,
-idle power and wake from suspend still need separate verification.
+were no kernel errors or failed units at the check. A later
+[unplugged cold start](power.md#battery-suspend-and-wake) confirmed both
+IRQ pairs and a short power-key wake. Idle power remains unmeasured.
 
 The installed drop-in matched the repository file. The active desktop,
 `gdm` and `Debian-gdm` all returned false for the three tapping options.
@@ -801,7 +803,8 @@ system nor user manager reported failed units. The keyboard PWM driver
 bound, the LED appeared at brightness 0 of 100 and the deferred probe
 list was empty. Verify visible keyboard lighting and file chooser behavior
 separately. The earlier lock and wake observations were on simpledrm.
-The third menu entry and system suspend still need physical tests.
+That trial did not exercise the third menu entry or system suspend.
+The later two-entry build passed [two short wake checks](power.md#battery-suspend-and-wake).
 
 ### Audio on the native display build
 

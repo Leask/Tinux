@@ -44,7 +44,8 @@ Restoring the original Android boot image cannot undo the change to
 
 The restore covered one partition. Whole-device recovery and booting Android
 through the experimental menu remain unverified. The installed system
-passed [one cold boot on battery](docs/power.md#cold-boot-on-battery).
+passed a [cold boot on battery](docs/power.md#cold-boot-on-battery)
+and a later one with the IRQ-only kernel.
 A separate [QEMU replay](docs/bringup.md) of the stock Android
 path reached first-stage init and then panicked in a vendor module.
 
@@ -145,7 +146,9 @@ left click, dragging and right click on the native desktop. The
 button and power key worked on the handset with the 20 ms poller
 removed. The lower button uses GPIO.
 With [tapping disabled](configs/20-pointer), the keyboard touchpad
-retained motion and scrolling. Idle cost and wake from sleep remain open.
+retained motion and scrolling. [Two short battery sleeps](docs/power.md#battery-suspend-and-wake)
+ended on an RTC alarm and a power press respectively. Neither reached
+the deepest power state. Automatic suspend stays off.
 
 The [infrared driver](docs/drivers.md#infrared-transmitter) reported
 pulse, carrier and duty cycle support on the phone. Emission and timing

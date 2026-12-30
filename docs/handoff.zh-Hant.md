@@ -26,13 +26,13 @@
 
 這台完成設定的手機在磁碟解鎖後會自動連線並啟動單一金鑰 SSH。登入前核對主機金鑰，登入後檢查 MT7921 逾時有沒有再出現。校準檔、網路設定與金鑰不可公開。USB 終端維持手動啟用。接線時可[直接重啟至原廠 Fastboot](usb-login.md#restart-directly-into-stock-fastboot)，仍須保留實體按鍵救援路徑。寫入新映像須另外取得授權。
 
-本輪在同一次開機中測過電腦供電、固定 9 V PD、外接鍵盤打字與接回電腦後的 USB 登入提示。保留休眠充電關閉的設定。接回電腦後已量到電池短時間淨充電，9 V PD 下的淨充電仍需另外量測。已完成一次[全程拔線冷啟動](power.md#cold-boot-on-battery)，休眠、持續充電和 IPv6 端對端連線仍待驗證。請先核對[圖形與輸入](graphics.md)。GNOME 採用 Debian 13 穩定庫。
+本輪在同一次開機中測過電腦供電、固定 9 V PD、外接鍵盤打字與接回電腦後的 USB 登入提示。保留休眠充電關閉的設定。接回電腦後已量到電池短時間淨充電，9 V PD 下的淨充電仍需另外量測。已完成[全程拔線冷啟動](power.md#cold-boot-on-battery)，待機耗電、持續充電和 IPv6 端對端連線仍待驗證。請先核對[圖形與輸入](graphics.md)。GNOME 採用 Debian 13 穩定庫。
 
 已在手機另裝可單獨選用的 Mesa 26.3.3，系統預設維持 25.0.7。實機已確認 Panthor 可用，只有測試程序暫時以 render 群組完成 Mali-G615 繪圖。後續已在 GNOME Shell 確認 Panthor 和 Mesa 26.3.3。已測過倒數自動進 Debian 和音量鍵停止倒數。保留磁碟解鎖及手動 USB 救援。[USB PHY 重複註冊](power.md#single-registration-on-the-installed-kernel)已修正，實機的 7 個除錯檔均保留，重複訊息為零。
 
 實機已完成 [GNOME 套件和儲存規則設定](graphics.md#debian-stable-desktop-preparation)，保留文字登入和 SSH。啟動桌面前核對本機登入狀態和 UDisks 的 81 個內部裝置提示。
 
-實機已完成 [GNOME Shell 與 GTK 4 的虛擬螢幕測試](graphics.md#wayland-compositor-and-gtk-on-the-handset)，[實體面板](graphics.md#physical-panel-results)能顯示桌面，實體鍵盤可用。早期的 simpledrm 版本改用完整重繪後，游標經過的黑點消失。GDM 已通過登入、鎖定、解鎖、登出和文字回退測試，並設為預設密碼登入。SSH 可用。自動休眠暫停，未驗證整機喚醒。[舊版三項選單](graphics.md#native-display-with-a-simpledrm-fallback)保存在主機，實機選單已移除第三項 simpledrm。[原生顯示版](graphics.md#verified-native-display-boot)保留四項 Mesa 設定，已移除 `CLUTTER_PAINT`。重新登入後確認游標正常，沿用 GNOME 預設重繪方式。請保留兩版回退映像。另見[待補驅動](graphics.md#driver-inventory-after-the-first-trial)。
+實機已完成 [GNOME Shell 與 GTK 4 的虛擬螢幕測試](graphics.md#wayland-compositor-and-gtk-on-the-handset)，[實體面板](graphics.md#physical-panel-results)能顯示桌面，實體鍵盤可用。早期的 simpledrm 版本改用完整重繪後，游標經過的黑點消失。GDM 已通過登入、鎖定、解鎖、登出和文字回退測試，並設為預設密碼登入。SSH 可用。已驗證短時間喚醒，維持關閉自動休眠。[舊版三項選單](graphics.md#native-display-with-a-simpledrm-fallback)保存在主機，實機選單已移除第三項 simpledrm。[原生顯示版](graphics.md#verified-native-display-boot)保留四項 Mesa 設定，已移除 `CLUTTER_PAINT`。重新登入後確認游標正常，沿用 GNOME 預設重繪方式。請保留兩版回退映像。另見[待補驅動](graphics.md#driver-inventory-after-the-first-trial)。
 
 [音訊版首次開機](graphics.md#first-audio-boot)後，實機已確認 Chrome 可以透過[內建喇叭](graphics.md#built-in-speaker-on-debian-13)播放。暫時的 WirePlumber video-only 設定已移除。調整增益前核對 Titan2 UCM、軟體混音器、應用程式和系統各自的靜音狀態。切換設定前先暫停播放。保留原生顯示版及音訊版兩套映像。ALSA 和 [PipeWire](graphics.md#optional-desktop-input) 都已測得雙聲道收音，桌面輸入目前靜音。重新啟動並登入後，麥克風保持靜音，喇叭音量如前。尚未驗證語音清晰度與通話。
 
@@ -42,7 +42,9 @@
 
 [紅外線版](drivers.md#infrared-transmitter)已在實機開機，保留前一版兩項選單的 USB 修正版以便回退。已讀取發射能力，沒有發射。[感測器模組](drivers.md#testing-module-loading-without-a-device)、[數據機模擬測試](drivers.md#offline-modem-replay)與[相機及定位編譯](drivers.md#camera-and-gnss-compile-check)僅有離線結果。NFC 和背面螢幕可能共用 GPIO35，須先[辨識實際元件和電路](drivers.md#board-identification-before-powering-peripherals)。
 
-[側鍵版](graphics.md#physical-pointer-buttons)將上方 Func1 對應為左鍵，下方 Func2 對應為右鍵。保留原來的紅外線版。只改裝置樹的版本只能用右鍵。[MT6363 按鍵中斷修正](graphics.md#mt6363-key-interrupts)在兩組按下和放開中斷就緒後完成一次 RCS 通知。實機從 Fastboot 重啟後，無輪詢版已收到 Func1 和電源鍵成對的按下及放開中斷。保留已核驗、鍵位相同的診斷版以便回退，下次冷啟動再核對兩鍵。若要還原成原始鍵碼，請先恢復觸控板點按。維持關閉自動休眠。
+[側鍵版](graphics.md#physical-pointer-buttons)將上方 Func1 對應為左鍵，下方 Func2 對應為右鍵。保留原來的紅外線版。只改裝置樹的版本只能用右鍵。[MT6363 按鍵中斷修正](graphics.md#mt6363-key-interrupts)在兩組按下和放開中斷就緒後完成一次 RCS 通知。實機從 Fastboot 重啟後，無輪詢版已收到 Func1 和電源鍵成對的按下及放開中斷。保留已核驗、鍵位相同的診斷版以便回退。若要還原成原始鍵碼，請先恢復觸控板點按。
+
+無輪詢版拔線冷啟動後，兩鍵中斷均正常。[兩次短暫休眠](power.md#battery-suspend-and-wake)分別由 RTC 鬧鐘和電源鍵喚醒，實際休眠 29.036 和 16.579 秒。兩次的 26 MHz 時鐘與核心供電都未關閉。先核對[休眠深度](power.md#sleep-depth)再延長測試。維持關閉自動休眠，清醒時短按電源鍵仍顯示選單。
 
 用[完整驗收清單](drivers.md)追蹤標準版 Titan 2，這一輪排除 DisplayLink。保留已實測的三項藍牙版作為回退映像。每次只改一組可回退的功能，記下測試條件、實際結果與缺口。編譯通過、實機辨認、應用程式可用分開記錄。
 

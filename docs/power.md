@@ -352,6 +352,74 @@ The gauge temperature held at 29.1 °C. No charging fault appeared.
 This confirms a short net gain on 5 V. Charging on a PD adapter, sustained
 current and charge termination still need separate measurements.
 
+### Battery suspend and wake
+
+After a full shutdown with USB disconnected, the operator started the
+[IRQ-only kernel](graphics.md#mt6363-key-interrupts) with the power key.
+The boot ID changed. Wi-Fi and SSH returned after disk unlock. With GNOME
+running, the upper side button delivered four press/release pairs and the
+power key delivered one. Short power presses still open the power menu
+while awake. Keep automatic suspend and charging during sleep disabled.
+
+The MT6685 RTC delivered one alarm event per seven-second test while
+awake, twice on the previous boot and once after the cold start. Its
+SPMI interrupt count sometimes advanced by two for one event. Check
+the RTC event flags and wake source before drawing conclusions from
+interrupt counts.
+
+Two attended trials used the same unplugged boot, locked GNOME session
+and kernel `s2idle` mode. The phone armed the RTC locally. To avoid a
+network wake, the host waited for the deadline or the operator's
+confirmation before reconnecting over Wi-Fi.
+
+| Trial | Time asleep reported by the SoC | Evidence at resume |
+| --- | ---: | --- |
+| 30 s RTC alarm | 29.036 s | The kernel named the MT6685 RTC on SPMI SID 9 as the wake IRQ. The alarm deadline had arrived. |
+| Short power press with a 25 s RTC fallback | 16.579 s | The wake IRQ mapped to SID 4. Power press and release each advanced once. The RTC count stayed unchanged. Seven seconds remained on the fallback, which the test cancelled. |
+
+The kernel recorded two successes and zero failures. The difference
+between `CLOCK_BOOTTIME` and `CLOCK_MONOTONIC` grew by 45.619 s across the
+two trials. Both returned to the same boot with the desktop locked.
+After the first wake, the operator verified unlock, touchscreen, dragging
+and right click. In the second trial, the power key woke the lock
+screen promptly. After each wake, SSH responded, both Btrfs mounts
+were read-write and 8 GiB of swap stayed active. No kernel errors,
+failed system units or leftover RTC alarms were observed. Playback
+and recording remain untested after resume.
+
+For future attended checks, verify battery power, known recovery,
+an enabled RTC wake source and an empty alarm slot. Before the first
+wake, reading `pm_wakeup_irq` returned `ENODATA`. Handle this as an
+unknown wake source so the preflight can complete. Request sleep
+through the active desktop user with inhibitor checks enabled. A root
+request with those checks was rejected because another user was logged
+in on the graphical console. To verify a suspend, compare the boot ID,
+suspend counters, clock delta, wake IRQ and alarm deadline after resume.
+Never clear an unrelated alarm.
+
+#### Sleep depth
+
+The firmware counted two CPU subsystem sleeps totalling 45.615 s.
+Both had zero time with the 26 MHz clock or Vcore off and `deepest=0`.
+This establishes short wake paths only. Standby drain is unmeasured.
+
+- The low-power manager reported modem resource requests even with
+  the CCCI node disabled. Its [decoder](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L628-L635)
+  assumes a bit order. This does not establish an active radio or a cause.
+- The [APU driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-apu-pwr.c)
+  reported deep-idle completion at boot, but the [sleep handshake](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L462-L466)
+  still showed `ARE_ACK=1` at both entries. Resolve that discrepancy
+  before longer trials. Keep the PLL abort protection enabled.
+- Compare the [same-board sleep configuration](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-all.dts#L98-L129)
+  one dependency at a time. The live tree already uses display IOMMU
+  translation. The tinysys mailbox, SCMI and SSPM nodes are disabled
+  with their drivers built in. Review this group offline first.
+  MCUPM is also disabled. Its client, tinysys IPI, RPMsg mailbox and
+  MTK mailbox are modules on a system with module loading locked.
+  Check the dependencies separately from the failed SCP sensor trial.
+  Keep UFS power gating separate. The live UFS node disables MCQ and
+  omits `mediatek,ufs-rtff-mtcmos`.
+
 ### Remaining checks
 
 - Let the charge level drop again before testing PD. With the phone awake
@@ -362,8 +430,8 @@ current and charge termination still need separate measurements.
 - Keep physical Fastboot available and repeat cold boot after kernel changes.
   Leave USB storage disconnected at boot. The UFS guard intentionally
   refuses ambiguous SCSI hosts.
-- Suspend, overnight charging, heavy load and long-term safety remain
-  untested. Keep sleep charging disabled.
+- Deep sleep, overnight charging, heavy load and long-term safety remain
+  unverified. Keep sleep charging disabled.
 
 ### USB PHY debugfs diagnostics
 

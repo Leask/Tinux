@@ -24,7 +24,7 @@
 
 新版[加密安裝器](docs/encryption.md#hardware-boundary)在這台手機上顯示 `TINUX_INSTALL_OK`。接著從實體按鍵進入 Fastboot，寫入同一輪的 Debian 和 USB Rescue 常駐選單。只還原原廠 `boot_a` 無法復原已改為 LUKS2 的 `userdata`。
 
-我們只實際還原過一個分區。整機復原和從實驗選單啟動 Android 仍待驗證。已安裝的 Debian 完成一次[全程拔線冷啟動](docs/power.md#cold-boot-on-battery)。
+我們只實際還原過一個分區。整機復原和從實驗選單啟動 Android 仍待驗證。已安裝的 Debian 完成[全程拔線冷啟動](docs/power.md#cold-boot-on-battery)，移除按鍵輪詢後也再次通過。
 另一次 [QEMU 模擬](docs/bringup.md) 在 Android 第一階段 init 載入供應商模組時發生核心錯誤。
 
 ## USB 終端
@@ -78,7 +78,7 @@ sh tools/check.sh
 
 [藍牙實機測試](docs/network.md#bluetooth-on-the-native-display-build)已通過手動啟用、低功耗與傳統藍牙掃描，Wi-Fi 和 SSH 可同時使用。配對、耳機音訊和自動啟動尚待驗證。手機的數據機仍停用。[感測器實驗版](docs/drivers.md#sensor-preflight)會導致實機反覆重啟，請勿刷入。
 
-[側鍵滑鼠模式](docs/graphics.md#physical-pointer-buttons)已在實機確認左鍵、按住拖曳、右鍵與短按電源鍵。鍵盤觸控板[停用點按](configs/20-pointer)後仍能移動和捲動。移除 20 ms 輪詢後，實機已確認上方側鍵和電源鍵透過 [MT6363 原生中斷](docs/graphics.md#mt6363-key-interrupts)運作。下方側鍵沿用 GPIO。待機耗電和休眠喚醒待測。
+[側鍵滑鼠模式](docs/graphics.md#physical-pointer-buttons)已在實機確認左鍵、按住拖曳、右鍵與短按電源鍵。鍵盤觸控板[停用點按](configs/20-pointer)後仍能移動和捲動。移除 20 ms 輪詢後，實機已確認上方側鍵和電源鍵透過 [MT6363 原生中斷](docs/graphics.md#mt6363-key-interrupts)運作。下方側鍵沿用 GPIO。[兩次拔線短暫休眠](docs/power.md#battery-suspend-and-wake)分別由 RTC 鬧鐘和電源鍵喚醒。均未進入最低功耗狀態，待機耗電待測，維持關閉自動休眠。
 
 [紅外線驅動](docs/drivers.md#infrared-transmitter)已在實機註冊，支援脈衝、載波和占空比控制，尚未實測發射和時序。[相機和 GNSS](docs/drivers.md#camera-and-gnss-compile-check)已通過離線補丁與部分編譯檢查。
 

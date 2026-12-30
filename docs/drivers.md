@@ -395,10 +395,13 @@ automatic probing by ModemManager before exposing a live port.
   Distinguish PD negotiation from measured net charge at lower battery
   levels. Check temperature, USB peripheral and host roles, cable changes
   and charging after a reboot. Retain existing charge limits.
-- [ ] Keep automatic suspend off. Test short attended s2idle on battery
-  with a timed wake first. Check keys, display, RTC, storage, charger,
-  touch, audio and reconnect via SSH. Repeat with Bluetooth and modem
-  separately. Check calls and alarms before enabling any sleep policy.
+- [x] [Short battery s2idle](power.md#battery-suspend-and-wake) after a
+  cold start. RTC and power-key wake each passed once. The lock screen,
+  input, storage mounts and SSH were checked after resume.
+- [ ] Keep automatic suspend off. Investigate [sleep depth](power.md#sleep-depth)
+  and repeat wake checks before longer tests. Check charger and audio
+  after resume. Repeat with Bluetooth and modem separately. Check calls
+  and application alarms before enabling any sleep policy.
 - [ ] Test 2.4/5 GHz association, reconnection, IPv6, rfkill, hotspot,
   Wi-Fi Direct, Wi-Fi Display and USB tethering as separate features.
   Record negotiated Wi-Fi 6 mode and spatial streams. Keep LAN access

@@ -79,8 +79,9 @@ contract, a working USB keyboard and the original computer port. The
 serial login prompt returned. Keep charging in suspend off. A short
 measurement confirmed net gain on 5 V. Repeat with the PD adapter at a
 lower charge level. Review the [USB PHY diagnostics](power.md#usb-phy-debugfs-diagnostics).
-The phone passed [one battery-only cold boot](power.md#cold-boot-on-battery).
-Sleep, sustained charging and end-to-end IPv6 still need testing.
+The phone passed a [battery-only cold boot](power.md#cold-boot-on-battery)
+and another on the IRQ-only build. Standby drain, sustained charging and
+end-to-end IPv6 still need testing.
 Review the [graphics checks](graphics.md) before the GNOME trial. Keep
 Debian Stable as the package source for GNOME and its dependencies.
 The handset has the opt-in Mesa 26.3.3 runtime alongside 25.0.7.
@@ -101,7 +102,7 @@ passed with a virtual Wayland output on the physical handset. In a
 and typed on the keyboard. Full redraws cleared the reported black
 specks. The [GDM login cycle](graphics.md#installed-login-and-desktop-policy)
 and return to tty1 passed. GDM is now the default. Keep automatic system
-sleep off until wake has been tested. Do not infer suspend from DPMS.
+sleep off during standby testing. Do not infer suspend from DPMS.
 The [former three-entry menu](graphics.md#native-display-with-a-simpledrm-fallback)
 is available in the host backup. The current menu omits simpledrm.
 The [native entry](graphics.md#verified-native-display-boot) reached the
@@ -159,10 +160,14 @@ The [MT6363 interrupt fix](graphics.md#mt6363-key-interrupts) completes
 the RCS handoff once both press and release IRQ pairs are enabled.
 The handset booted the IRQ-only build via Fastboot. Func1 and power
 delivered paired interrupts without polling. Keep the signed diagnostic
-image with polling and the same button mapping for recovery. Check
-both keys again after the next cold start. Restore touchpad tapping
-before reverting to the IR kernel with the original keycodes. Keep
-automatic sleep disabled.
+image with polling and the same button mapping for recovery. Restore
+touchpad tapping before reverting to the IR kernel with the original keycodes.
+
+The [battery wake trials](power.md#battery-suspend-and-wake) confirmed
+both key IRQ pairs after a cold start, then one RTC wake and one power-key
+wake. The 26 MHz clock and Vcore stayed on throughout both sleeps.
+Keep automatic sleep disabled and the power key interactive. Review
+[sleep depth](power.md#sleep-depth) before extending the tests.
 
 ## Evidence and limits
 
