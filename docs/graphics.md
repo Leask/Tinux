@@ -443,7 +443,7 @@ Confirm the raw DTB is identical and the sole config change is
 rescue entry unchanged.
 
 The offline build met both comparisons and the nine synthetic encrypted
-guest scenarios passed. The candidate has not been flashed. Verify a
+guest scenarios passed. We skipped this standalone build on the phone. Verify a
 bound controller, the LED class device, visible brightness changes and
 a return to the original brightness before claiming hardware support.
 
@@ -533,7 +533,7 @@ Use `TINUX_DESKTOP_FUSE=1` for an optional encrypted disk kernel build.
 We combined this with `TINUX_KEYBOARD_PWM=1`. The resulting config
 changed only the two drivers from modules to built-ins. The DTB was
 identical. All nine synthetic encrypted guest scenarios passed again.
-The combination is unflashed. After a future update, check `/dev/fuse`,
+The phone skipped this intermediate build. On newer kernels check `/dev/fuse`,
 the portal's user service, the mount under `$XDG_RUNTIME_DIR/doc`
 and a real file chooser before marking this fixed. A graphical login
 alone does not exercise that path.
@@ -610,3 +610,33 @@ matched the previous installed display tree byte for byte. The rescue
 kernel and DTB matched, and the only change within the shared initramfs
 was the disk kernel config digest. All nine synthetic encrypted guest
 cases passed. The guest tests do not exercise the physical display.
+
+### Verified native display boot
+
+The handset booted the combined kernel and reached a password-authenticated
+GNOME 48.7 Wayland session. The build ID and embedded configuration matched
+the candidate. Both display choices share that kernel, so the build ID
+alone cannot identify the selected entry. The following live checks did.
+
+- The simple framebuffer and its trigger were disabled in the active
+  device tree. The MediaTek display controller owned the connected,
+  enabled DSI output. Its framebuffer reported `mediatekdrmfb`. The
+  display IOMMU was bound and the overlay was in an IOMMU group.
+- Mutter reported 1440 × 1440 at 59.75 Hz and scale 2.25. This is its
+  configured mode. No frame-rate benchmark was run. Shell held the
+  MediaTek card and the Panthor render node and mapped Mesa 26.3.3.
+  In this boot Panthor registered as card0 and the display as card1.
+- The owner reported a normal pointer. The live Shell process still had
+  `CLUTTER_PAINT=disable-clipped-redraws`. Compare a fresh session without
+  that setting before attributing the result to the new display driver.
+- The missing `mboxes` property caused a mailbox request error.
+  [The pinned CRTC driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/gpu/drm/mediatek/mtk_crtc.c#L1215-L1228)
+  handles this by writing display registers from the CPU. This concerns
+  display programming. Check the renderer separately.
+
+The document portal was active with a `fuse.portal` mount. Neither the
+system nor user manager reported failed units. The keyboard PWM driver
+bound, the LED appeared at brightness 0 of 100 and the deferred probe
+list was empty. Verify visible keyboard lighting and file chooser behavior
+separately. The earlier lock and wake observations were on simpledrm.
+The third menu entry and system suspend still need physical tests.

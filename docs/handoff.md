@@ -103,6 +103,9 @@ and return to tty1 passed. GDM is now the default. Keep automatic system
 sleep off until wake has been tested. Do not infer suspend from DPMS.
 The [native display menu](graphics.md#native-display-with-a-simpledrm-fallback)
 retains USB Rescue second and adds a third simpledrm entry.
+The [native entry](graphics.md#verified-native-display-boot) reached the
+desktop. Preserve both signed builds. Check partial redraws in a fresh
+session before deciding whether to drop the Shell workaround.
 Review [driver gaps](graphics.md#driver-inventory-after-the-first-trial)
 separately. Keep unsigned builds and device evidence private.
 
@@ -110,7 +113,7 @@ separately. Keep unsigned builds and device evidence private.
 
 | Environment | Last demonstrated result | Open question |
 | --- | --- | --- |
-| [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Repeated cold starts, sustained charging and graphical login. |
+| [Phone](../README.md#what-ran-on-the-phone) | Standard Titan 2, worldwide TEE V01.00.14. Six USB-connected Linux trials covered RAM boot, Debian, local keyboard, read-only UFS, RAM inventory and the two-entry preflight. | Repeated cold starts, sustained charging and native display wake. |
 | [Recovery](recovery.md) | Two reads of 23 targeted partitions and five GPT regions. Original `boot_a` restored after trials. | No whole-device restore. A working physical Fastboot entry is essential. Slot B is unproven. |
 | [Encrypted guest](encryption.md#observed-results) | Synthetic UFS install, two boots, login, sudo, swap and interrupted installation. | Retry behavior on the physical keypad and abrupt power loss on real UFS. |
 | [Rescue](rescue.md#handset-inventory) | The handset returned `INVENTORY_OK` from independent Debian in RAM. [Read-only encrypted inspection](inspection.md) runs in a separate QEMU experiment. | Unlock and repair of a real encrypted root. Inventory alone cannot establish either. |

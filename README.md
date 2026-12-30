@@ -141,9 +141,14 @@ The [5 V charge counter](docs/power.md#short-net-charge-check) rose by
 
 The [graphics trial](docs/graphics.md) confirmed two simultaneous
 touches on the main panel, keyboard touchpad events and visible backlight
-control. The console uses simpledrm. With access to the render node, the
+control. That trial used simpledrm. With access to the render node, the
 opt-in Mesa 26.3.3 build drew and read back a pixel on Mali-G615. Stock
 Mesa 25.0.7 used llvmpipe.
+
+The [native display boot](docs/graphics.md#verified-native-display-boot)
+reached the GNOME Wayland desktop with MediaTek DRM driving the panel
+and Panthor open in Shell. The owner reported a normal pointer with full
+redraws still enabled. The third menu entry retains simpledrm.
 
 The [installed menu](docs/graphics.md#installed-boot-menu) starts Debian
 after three seconds. Press a volume key during the countdown to stop it
