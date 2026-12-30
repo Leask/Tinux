@@ -49,7 +49,7 @@ MODEM = '/soc@0/mddriver@d180000'
 BLUETOOTH = ('BT', 'BT_MTK', 'BT_MTKBGF', 'CRYPTO_ECC', 'CRYPTO_ECDH',
              'CRYPTO_KPP', 'CRYPTO_KPP2')
 # IKCONFIG alone cannot distinguish an early probe from the guarded build.
-GUARDED_BGF = 'b2350519d8af04d86554be0dea86924d40e1906a78688bd51f0cabae9247b78c'
+GUARDED_BGF = 'e2ef4afbcac2150e52d1acc839c5c45e5b264e7e9ccc8d62db169c0a3aa7173a'
 
 
 def check_config(old: bytes, new: bytes, *, desktop: bool = False,
@@ -252,20 +252,30 @@ def display_menu() -> bytes:
             + rescue.rstrip(b'\n') + b'\nLABEL simple\n' + fallback + b'\n')
 
 
+def menu_profile(args: argparse.Namespace) -> tuple[bool, bool, str, bytes]:
+    """Use the two-entry loader unless a fallback DTB is explicitly supplied."""
+    fallback = getattr(args, 'simple_dtb', None) is not None
+    single = getattr(args, 'native', False)
+    require(not (single and fallback), 'choose one display layout')
+    if fallback:
+        return True, True, DISPLAY_LOADER, display_menu()
+    return single, False, INSTALLED, installed_menu()
+
+
 def build(args: argparse.Namespace) -> None:
     out = args.out.resolve()
     for parent in (ROOT, args.source_disk.resolve(), args.pair.resolve()):
         require(parent not in (out, *out.parents), 'use a private directory')
     expected = inspect_menu(args, powered=True)
     board = argparse.Namespace(**vars(args))
-    native = getattr(args, 'simple_dtb', None) is not None
+    native, fallback, loader, content = menu_profile(args)
     audio = getattr(args, 'speaker_firmware', None) is not None
     if native:
         require(args.installed_loader is not None, 'need display loader')
     if args.installed_loader is not None:
-        check_file(args.installed_loader, DISPLAY_LOADER if native else INSTALLED)
+        check_file(args.installed_loader, loader)
         board.loader = args.installed_loader
-        expected[GAUGE_NAMES[0]] = display_menu() if native else installed_menu()
+        expected[GAUGE_NAMES[0]] = content
     for key in ('gpu_kernel', 'gpu_config'):
         check_file(getattr(args, key), getattr(args, key + '_sha256'))
     bluetooth = getattr(args, 'bluetooth', False)
@@ -296,7 +306,7 @@ def build(args: argparse.Namespace) -> None:
     expected[GAUGE_NAMES[-1]] = gpu_tree(
         args.gpu_dtb, target, native=native, audio=audio, bluetooth=bluetooth)
     simple = None
-    if native:
+    if fallback:
         simple = out / 'simple.dtb'
         expected[DISPLAY_NAMES[-1]] = gpu_tree(args.simple_dtb, simple)
     expected['debian/Image.gz'] = image
@@ -324,8 +334,11 @@ if __name__ == '__main__':
                      help='allow manual Bluetooth binding on native Debian')
     cli.add_argument('--speaker-firmware', type=Path,
                      help='private frsm-spk1.bin for the native audio build')
-    cli.add_argument('--simple-dtb', type=Path,
-                     help='use native --gpu-dtb plus this simpledrm fallback')
+    layout = cli.add_mutually_exclusive_group()
+    layout.add_argument('--native', action='store_true',
+                        help='native DRM with only Debian 13 and USB Rescue')
+    layout.add_argument('--simple-dtb', type=Path,
+                        help='also offer this fallback in a three-entry menu')
     cli.add_argument('--installed-loader', type=Path,
                      help='use the three-second loader for the installed system')
     for key in ('loader', 'packer', 'pair', 'source-disk', 'stock', 'dtb',

@@ -54,3 +54,55 @@ class SpeakerTests(unittest.TestCase):
                 for route in links(0):
                     self.assertIn(route, files['Titan2.conf'])
                     self.assertIn(route, profile)
+
+    @staticmethod
+    def microphones(mode, port=2):
+        master = ['# License', '# Credit']
+        media = []
+        for channel in (1, 2):
+            route = f"I2SOUT4_CH{channel} DL1_CH{channel}"
+            master.append(f'''cset "name='{route}' 0"''')
+            media.append(f'''cset "name='{route}' 1"''')
+        media.extend([
+            'SectionDevice."Speaker" {', 'PlaybackPCM "hw:test,1"', '}',
+            'SectionDevice."Mic" {', 'EnableSequence [',
+            '''cset "name='Main Mic Switch' on"''',
+            ']', 'DisableSequence [',
+            '''cset "name='Main Mic Switch' off"''',
+            ']', 'Value {', f'CapturePCM "hw:${{CardId}},{port}"',
+            'CaptureVolume "PGA1 Volume"', '}', '}',
+            'SectionDevice."Headset" {', 'CapturePCM "hw:test,3"', '}',
+        ])
+        with patch.object(speaker, 'pinned', side_effect=[master, media]):
+            return speaker.render(Path('.'), 768, input_mode=mode)['HiFi.conf']
+
+    def test_probe_and_internal(self):
+        plain = self.microphones('off')
+        probe = self.microphones('probe')
+        internal = self.microphones('internal')
+        self.assertNotIn('UL0_', plain)
+        self.assertNotIn("Mic Switch' on", probe)
+        self.assertEqual(probe.count("Mic Switch' off"), 2)
+        self.assertEqual(internal.count("Mic Switch' on"), 1)
+        self.assertEqual(internal.count("Mic Switch' off"), 1)
+        for profile in (probe, internal):
+            self.assertEqual(profile.count('SectionDevice.'), 2)
+            self.assertNotIn('Headset', profile)
+            self.assertNotIn('CaptureVolume', profile)
+            self.assertIn('CaptureChannels 2', profile)
+            self.assertIn('CapturePCM "hw:${CardId},2"', profile)
+            verb, output, _ = profile.split('SectionDevice.')
+            self.assertNotIn("Mic Switch' on", verb)
+            for channel in (1, 2):
+                key = f"UL0_CH{channel} ADDA_UL_CH{channel}'"
+                self.assertLess(profile.index(key + ' 1'),
+                                profile.index('SectionDevice.'))
+                self.assertIn(key + ' 0', profile)
+            expected = plain.split('SectionDevice.')[1].rstrip()
+            self.assertEqual(output.rstrip(), expected)
+
+    def test_bad_capture_request(self):
+        with self.assertRaisesRegex(ValueError, 'input mode'):
+            self.microphones('invalid')
+        with self.assertRaisesRegex(ValueError, 'capture PCM'):
+            self.microphones('internal', 4)

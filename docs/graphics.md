@@ -858,7 +858,7 @@ amplifier returned to standby. This verified programming only.
 1023 is the full hardware volume code. The GNOME slider still controls
 software volume. Direct ALSA clients can change the hardware control
 independently.
-Keep the 896 profile for rollback. Pause all streams and mute the output
+The builder can regenerate the 896 profile. Pause all streams and mute the output
 before replacing the HiFi file and restarting WirePlumber.
 
 #### Rebuild the speaker profiles offline
@@ -882,3 +882,108 @@ with the speaker off. Keep the generated GPL-2.0-or-later files outside
 the project. Start new boards with discovery and test outputs separately.
 Full gain with loud material could damage the speaker or hearing.
 No acoustic calibration or sustained full-volume test was performed.
+
+## Native display with one Debian entry
+
+The installed two-entry layout uses `--native`
+with the existing `--installed` two-entry loader. Supply the matching
+`--installed-loader`, `--desktop`, `--speaker-firmware` and `--bluetooth`
+arguments for the Bluetooth build. Use the native source DTB for
+`--gpu-dtb`. Omit `--simple-dtb`. The loader, config parser and
+[menu tests](../tests/countdown.py) retain the three-second countdown
+and cancel-on-input behavior. The menu contains one `Debian 13` entry
+using the MediaTek panel and one `USB Rescue` entry.
+
+The earlier `--simple-dtb` option requires the separate display loader
+and is retained for rebuilding the historical three-entry fallback on
+the host. Keep the paired fallback image privately. Restoring it requires
+working Fastboot and another write to `boot_a`. The reduced menu cannot
+switch display drivers on-device.
+
+The two-entry Bluetooth candidate passed 20 countdown simulations
+and nine synthetic encrypted guest scenarios. The old three-entry path
+also passed 27 simulations. The native DTB, embedded kernel config and
+initramfs matched the first guarded Bluetooth image. The disk kernel
+has the [optional codec fix](network.md#optional-codec-query). The
+rescue stanza and payload are unchanged.
+
+On the handset the owner confirmed just the two entries, an unattended
+countdown to disk unlock and a successful desktop login. SSH returned.
+A further kernel update retained the same menu and rescue content.
+
+### Keyboard lighting and haptics
+
+The owner saw the keyboard LED at 30% for six seconds. The control
+returned to zero without changing the display brightness. The first
+100 ms rumble was inconclusive. The owner felt the second 300 ms
+`FF_RUMBLE` pulse using `regulator-haptic` at the existing voltage.
+No input events were collected by these tests.
+
+## Internal microphone probe
+
+On the two-entry build, the six PCM directions were closed. With consent,
+a one-shot test opened `hw:Titan2,2` for five seconds at 48 kHz, stereo,
+signed 16-bit little endian. The [MT6369 profile](https://github.com/Serlk/titan2-tools/blob/d3f83853/tools/ucm/Titan2/HiFi.conf#L131-L174)
+maps AIN0 and AIN2 to the left and right preamps. Both PGA controls
+stayed at 0 dB. The ADC paths fed UL0 through the two ADDA links.
+
+The phone processed 240,000 frames in memory. One-second AC RMS
+levels peaked at −44.5 and −41.6 dBFS and fell below −80 dBFS on
+both channels. Neither channel clipped. Only aggregate measurements
+left the handset. The program restored all 13 controls, verified that
+every PCM closed and retained no audio. This establishes signal on
+both channels. The individual microphone positions, desktop input
+quality, echo cancellation and call routing still need separate tests.
+
+### Optional desktop input
+
+The [profile builder](../tools/titan2_speaker.py) keeps its original
+speaker-only output by default. Choose an independently verified
+speaker level and use the same value for all three profiles. With the
+pinned input and work directories described [above](#rebuild-the-speaker-profiles-offline),
+build the additional profiles in new directories.
+
+```sh
+python3 -IB tools/titan2_speaker.py "$UCM_SOURCE" "$WORK/probe" --level "$LEVEL" --input probe
+python3 -IB tools/titan2_speaker.py "$UCM_SOURCE" "$WORK/internal" --level "$LEVEL" --input internal
+```
+
+Both profiles put digital UL0 links in the verb so the front end can
+open. Only the internal Mic enable sequence selects the preamps and
+turns on the microphone switches. Probe uses the disable sequence for
+both actions. Both keep the software mixer and avoid exposing the
+analog headset, receiver or speech devices.
+
+An isolated ARM64 guest with Debian's libasound2t64 1.2.14-1+deb13u1
+and alsa-ucm-conf 1.2.14-1 parsed all three profiles. The guest had no
+sound card, so the test substituted Titan2 for the card ID. It checked
+the speaker on PCM 1 and, for both optional profiles, stereo Mic on PCM 2.
+The real controls, mute state and mixer policy require a physical test.
+
+On the handset, pause all streams and mute the output before touching
+the card profile. Retain the previous speaker settings and check the
+[software mixer rule](../configs/80-tinux-speaker.conf). Test the probe
+files on the same card first. Restart the user's WirePlumber, verify
+`@DEFAULT_AUDIO_SOURCE@` is the internal device, mute it with
+`wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 1` and verify the mute survives
+another service restart. Both hardware mic switches should be off with
+the probe profile. Only then install the internal profile with consent.
+Recheck the source, sink, mute and gain before resuming playback.
+
+The physical test followed that sequence. The master and HiFi files
+were checked against the previous generated pair. The stereo PipeWire
+source reported `hw:Titan2,2` and FL, FR channels. The user's raw speaker
+gain was unchanged. The speaker's previous volume was restored.
+
+With consent, a separate PipeWire test received digital silence for
+the first half second, then unmuted the source for four seconds.
+Both channels had signal (−65.1 and −68.5 dBFS AC RMS) and zero clipped
+samples. The test retained no audio. It muted the source again on exit.
+After idle suspension all six PCM directions were closed. ASoC showed
+the two microphones and speaker powered off. This mute applies to the
+desktop source. It does not prevent direct ALSA access. Check persistence
+again at the next login before relying on the setting.
+
+The boot log contained an earlier DL0 missing-backend warning before the
+profile update. This profile routes DL1 and UL0. No new backend warning
+appeared during the capture test. Check DL0 separately for the receiver.

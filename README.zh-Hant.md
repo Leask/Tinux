@@ -76,7 +76,9 @@ sh tools/check.sh
 
 磁碟解鎖後，[Wi-Fi 與單一金鑰 SSH](docs/network.md) 會自動啟動。USB 登入保持關閉時，已透過 Wi-Fi 登入，並驗證 DNS、網路校時和 APT 簽章索引更新。第一版會出現韌體逾時，[修正版](docs/network.md#physical-result-with-the-change) 在一次實機重啟中未再出現。
 
-[無線裝置盤點](docs/network.md#bluetooth-and-cellular-on-the-audio-build)確認藍牙與數據機仍停用。已離線比對藍牙與 Wi-Fi 共用的硬體設定，並檢查 ModemManager 外掛與 Debian 原始碼的相容性。[手動啟用的藍牙候選版](docs/network.md#manual-bluetooth-candidate)已通過離線測試，兩項功能均待實機驗證。
+[藍牙實機測試](docs/network.md#bluetooth-on-the-native-display-build)已通過手動啟用、低功耗與傳統藍牙掃描，Wi-Fi 和 SSH 可同時使用。配對、耳機音訊和自動啟動尚待驗證。手機的數據機仍停用。[感測器實驗版](docs/drivers.md#sensor-preflight)會導致實機反覆重啟，請勿刷入。
+
+[新版開機選單](docs/graphics.md#native-display-with-one-debian-entry)只保留 Debian 13 和 USB Rescue。原有 simpledrm 顯示選項保留在主機的三項回退映像。
 
 [供電與 USB 角色測試](docs/power.md#handset-power-and-usb-results)在 Debian 入口啟用了 Linux 充電控制。手機可從電腦接收 5 V，也能與 PD 充電器協商到 9 V。手機可為外接 USB 鍵盤供電，並已確認能打字，換回電腦後再次出現 USB 登入提示。後續接回電腦，在 5 V 供電下量到 20 秒內淨增加 2 mAh。持續充電仍待驗證。
 
@@ -84,7 +86,7 @@ sh tools/check.sh
 
 加密根映像會帶入原生主螢幕的 [200% 預設縮放](docs/graphics.md#native-panel-scale)。實機的 GDM 登入畫面和 GNOME 桌面均已讀回 200%，可用空間為 720 × 720。使用者仍可自行調整。
 
-[內建喇叭](docs/graphics.md#built-in-speaker-on-debian-13)已在實機播出 ALSA 測試音和 GNOME 桌面上的 Chrome 影片聲音。手機另裝了只啟用喇叭的 UCM 設定。麥克風、聽筒、耳機和通話音訊尚未驗證。
+[內建喇叭](docs/graphics.md#built-in-speaker-on-debian-13)已在實機播出 ALSA 測試音和 GNOME 桌面上的 Chrome 影片聲音。[內建麥克風](docs/graphics.md#internal-microphone-probe)已通過 ALSA 和 [PipeWire](docs/graphics.md#optional-desktop-input) 雙聲道收音與靜音測試，測後已將輸入靜音。聽筒、耳機和通話音訊尚未驗證。
 
 實機已安裝 [Debian Stable GNOME 48](docs/graphics.md#debian-stable-desktop-preparation)，預設使用 [GDM 密碼登入](docs/graphics.md#installed-login-and-desktop-policy)，已在 simpledrm 版驗證鎖定、解鎖、登出、切回文字終端和鑰匙圈解鎖。UDisks 已確認略過所有內部 UFS 磁碟、分區及解密後的根裝置。
 

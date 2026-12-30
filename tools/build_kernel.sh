@@ -218,6 +218,24 @@ fi
 if [ "${TINUX_BLUETOOTH:-0}" = 1 ]; then
     cat "$cfg/titan2_bluetooth.config" >> "$fragment"
 fi
+case "${TINUX_SENSORS:-0}" in
+    0) ;;
+    1)
+        # The first combined build rebooted repeatedly on the handset.
+        echo 'Sensor experiment for offline tests only. Do not flash.' >&2
+        test "${TINUX_BLUETOOTH:-0}" = 1
+        sensors=mt6878-unihertz-titan2-sensors.dtsi
+        pin=e25f1ee20cf82f81e734329e3ed8292984a1f297f4af7c93bfeb4a20de57b540
+        printf '%s  %s\n' "$pin" "$dts/$sensors" | sha256sum -c -
+        printf '#include "%s"\n' "$sensors" >> "$dts/$board.dts"
+        for symbol in MTK_MBOX RPMSG_MTK_MBOX MTK_TINYSYS_IPI \
+            MTK_TINYSYS_SCP_SUPPORT MTK_SENSOR_SUPPORT MTK_SENSORHUB \
+            MTK_SENSORHUB_IIO; do
+            printf 'CONFIG_%s=y\n' "$symbol" >> "$fragment"
+        done
+        ;;
+    *) echo 'Invalid TINUX_SENSORS' >&2; exit 2 ;;
+esac
 kbuild defconfig
 scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" \
     "$mainline" "$fragment"
@@ -288,6 +306,17 @@ if [ "${TINUX_NATIVE_DRM:-0}" = 1 ]; then
         dsi@1401a000 smi@1401e000 smi@1e801000 iommu@1e802000; do
         test "$(fdtget -t s "$blob" "/soc@0/$node" status)" = okay
     done
+fi
+if [ "${TINUX_SENSORS:-0}" = 1 ]; then
+    scp=/scp@1c400000
+    test "$(fdtget -t s "$blob" "$scp" compatible)" = mediatek,scp
+    test "$(fdtget -t s "$blob" "$scp" status)" = okay
+    test "$(fdtget -t s "$blob" "$scp" scp-mem-key)" = \
+        mediatek,reserve-memory-scp_share
+    if fdtget -l "$blob" / | grep -Fxq scp; then
+        echo 'Unexpected duplicate SCP node' >&2
+        exit 1
+    fi
 fi
 echo TINUX_DTB_CHECKED
 kbuild Image.gz

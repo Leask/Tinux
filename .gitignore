@@ -58,8 +58,10 @@
 !/docs/usb.md
 
 !/tests/
+!/tests/modem_arm64.sh
 !/tests/test_wifi.py
 !/tests/test_bluetooth.py
+!/tests/test_sensors.py
 !/tests/test_gpu.py
 !/tests/test_tphy.py
 !/tests/countdown.py
@@ -108,6 +110,7 @@
 !/tools/titan2_wifi.py
 !/tools/bind_bluetooth.py
 !/tools/titan2_bluetooth.py
+!/tools/titan2_sensors.py
 !/tools/titan2_gpu.py
 !/tools/titan2_tphy.py
 !/tools/titan2_port.py

@@ -132,10 +132,12 @@ APT refresh passed. The first Wi-Fi build had a firmware timeout.
 The [revised build](docs/network.md#physical-result-with-the-change)
 completed one warm boot without it.
 
-The [radio audit](docs/network.md#bluetooth-and-cellular-on-the-audio-build)
-found Bluetooth and the modem disabled. It covers the shared Wi-Fi
-hardware and ModemManager compatibility. An [opt-in Bluetooth candidate](docs/network.md#manual-bluetooth-candidate)
-passed offline checks. Both radios still need hardware tests.
+[Bluetooth](docs/network.md#bluetooth-on-the-native-display-build)
+passed manual bring-up, LE and Classic discovery with Wi-Fi SSH traffic.
+Pairing, headset audio and automatic startup remain unverified. The
+cellular modem remains disabled on the handset. The [combined sensor
+hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
+Keep the SCP sensor experiment out of installed builds.
 
 The [Type-C trial](docs/power.md#handset-power-and-usb-results) enabled
 Linux charger control on the Debian entry. The phone accepted 5 V from
@@ -154,7 +156,9 @@ The [native display boot](docs/graphics.md#verified-native-display-boot)
 reached the GNOME Wayland desktop with MediaTek DRM driving the panel
 and Panthor open in Shell. After a fresh login with GNOME's default
 redraw settings, the owner confirmed the pointer left no black specks.
-The third menu entry retains simpledrm.
+The [two-entry menu](docs/graphics.md#native-display-with-one-debian-entry)
+keeps native Debian and USB Rescue. Retain the older simpledrm choice
+in the paired fallback image on the host.
 
 The encrypted root builder supplies a [200% scale default](docs/graphics.md#native-panel-scale)
 for GDM and GNOME on the native panel. Both reported a 720 × 720 logical
@@ -162,8 +166,10 @@ layout on the test phone. User settings take precedence.
 
 The [built-in speaker](docs/graphics.md#built-in-speaker-on-debian-13)
 played direct ALSA test tones and media from Chrome on the GNOME desktop.
-The handset uses a separate speaker-only UCM profile. Microphone, receiver,
-headset and call audio remain unverified.
+The [internal microphones](docs/graphics.md#internal-microphone-probe)
+delivered stereo audio through ALSA and [PipeWire](docs/graphics.md#optional-desktop-input).
+The optional desktop profile was tested with input muted before and
+after a short capture. The receiver, headset and call audio remain unverified.
 
 The [installed menu](docs/graphics.md#installed-boot-menu) starts Debian
 after three seconds. Press a volume key during the countdown to stop it

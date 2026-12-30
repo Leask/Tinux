@@ -216,9 +216,10 @@ the driver. Keep the existing Wi-Fi builder's disabled-Bluetooth check.
 
 ### Manual Bluetooth candidate
 
-The [roadmap](drivers.md) starts with a supervised, one-boot trial.
-The installed audio build remains unchanged. Software preparation alone
-cannot establish successful radio power-up or coexistence.
+The [roadmap](drivers.md) starts with manual activation. Keep the
+last working boot image and its paired rescue payload on the host.
+The [handset results](#bluetooth-on-the-native-display-build) cover
+discovery and Wi-Fi coexistence on the standard model.
 
 1. In the isolated [native audio build](graphics.md#audio-on-the-native-display-build)
    also set `TINUX_BLUETOOTH=1`. Keep the [config fragment](../configs/titan2_bluetooth.config)
@@ -228,8 +229,9 @@ cannot establish successful radio power-up or coexistence.
    module lock stays set. Include Classic, LE, RFCOMM and
    [UHID for BlueZ input](https://github.com/bluez/bluez/blob/5.82/profiles/input/device.c#L86-L106).
 2. Pass `--bluetooth` to [the offline menu builder](../tools/titan2_gpu.py)
-   with the desktop, audio, loader and fallback arguments. Keep both
-   source DTBs unchanged. The builder checks the exact kernel digest
+   with the desktop, audio, installed loader and `--native` arguments
+   for the [two-entry menu](graphics.md#native-display-with-one-debian-entry).
+   The builder checks the exact kernel digest
    because IKCONFIG cannot prove that the early probe guard is present.
    A toolchain or source update needs a reviewed rebuild before changing
    that pin. Only the native DTB enables the BGF node. The modem stays
@@ -245,16 +247,17 @@ cannot establish successful radio power-up or coexistence.
    order. Stop if unavailable or ambiguous. Stage the file on encrypted
    root as `/usr/lib/firmware/mediatek/mt6878/BT_Addr` with owner and
    group root and mode 0600. Check that no higher-priority firmware
-   path shadows it. Keep BlueZ inactive during the initial bind.
+   path shadows it. Install the Stable `bluez` tools first. Keep the
+   Bluetooth service stopped and disabled during the initial bind.
 5. After a supervised boot, check for no HCI controller, a working
    USB console, successful `tinux-wifi.service` and a fresh Wi-Fi SSH
    session. Only when ready to allow radio power, run the reviewed
    root-owned [trial helper](../tools/bind_bluetooth.py) on the phone
    with `sudo /usr/bin/python3 -IB bind_bluetooth.py --bind` from its
    trusted directory. It clears its temporary driver selection even
-   if binding fails. It installs no service. A successful bind says
-   nothing about HCI readiness. Verify the controller and Wi-Fi before
-   starting BlueZ. Stop on errors and avoid repeated power cycling.
+   if binding fails. It installs no service. The helper checks the
+   configured primary controller, address and Wi-Fi before reporting
+   success. Stop on errors and avoid repeated power cycling.
    Reboot to return to the unbound state. Use the previous paired image
    for a kernel regression.
 
@@ -270,8 +273,85 @@ read-only in-memory comparison. It does not prove the controller's
 address byte order. Keep the [reference installation's file order](https://github.com/Serlk/titan2-docs/blob/main/docs/INSTALL-LINUX.md#L291-L311)
 and verify the controller locally before pairing. Do not infer byte order
 from the Wi-Fi prefix. No device identity was added to the kernel.
-Neither the binding
-helper nor BlueZ has been run on this candidate on the handset.
+See the [physical results](#bluetooth-on-the-native-display-build) below.
+
+### Bluetooth on the native display build
+
+The supervised trial used the [first guarded build](https://github.com/Leask/Tinux/commit/04186db)
+on the standard handset. The observed build ID and embedded config matched.
+After unlock there was no HCI controller. Wi-Fi, a fresh SSH login,
+the module lock, the native desktop and the independent USB serial login
+were available. Only then did the first bind run.
+
+- Both private backup reads agreed. The controller was configured as
+  Primary. Comparing its reported address with the first six factory
+  bytes on the phone confirmed the driver's default order. No identifiers
+  were collected in the results.
+- With the BlueZ daemon stopped, the Debian 13 BlueZ 5.82 management
+  tool observed 64 distinct LE addresses and two Classic addresses in
+  separate ten-second windows. An address count cannot identify the
+  number of physical devices. Four independent SSH sessions echoed a
+  256 KiB random payload each over the built-in Wi-Fi. A subsequent
+  fresh SSH login succeeded. No MT7921 or connectivity timeout was
+  observed. Discovery stopped and the radio returned to its prior state.
+- During setup, temporarily masking the daemon blocked Debian's service
+  preset. The mask was removed, the daemon started manually and the
+  controller was visible on D-Bus with Powered and Discovering both
+  false. The service was disabled for startup. The package audit and
+  system and user failed-unit lists were empty. No peer was paired.
+  Test an owned keyboard, reconnection, media and calls separately.
+
+#### Optional codec query
+
+Two controller starts reported `Failed to read local supported codecs (-95)`.
+An unexpected completion for `0x100d` appeared on the first. The
+[pinned HCI core](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/net/bluetooth/hci_sync.c#L4885-L4894)
+selects the v2 codec query on bit 2 of supported commands byte 45.
+The BGF firmware advertises it, then rejects the request. Clearing
+only that bit allowed the v1 query to run. This removed the first
+warning and exposed a second one. The [capability reader](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/net/bluetooth/hci_codec.c#L64-L82)
+then issued `0x100e` for each codec and the controller rejected it
+four times per power-up. LE and Classic discovery still worked.
+
+The [driver adjustment](../tools/titan2_bluetooth.py) clears bits 2 and 3
+of byte 45 only in a successful, exactly sized Read Local Supported
+Commands reply from this BGF driver. It preserves the v1 list and leaves
+other adapters alone. Re-evaluate both queries if the firmware changes.
+
+The final build passed 177 host tests and nine encrypted VM cases before
+the supervised `boot_a` update. The live kernel ID matched. The controller
+remained unbound through unlock. After manual binding, the first attempt
+to power it failed with a software block. No scan started. With the
+hardware switch unblocked we temporarily unblocked that controller only,
+then restored its original state. The two ten-second windows saw 65 LE
+and two Classic addresses. Four new 256 KiB SSH round trips passed during
+discovery. Neither codec warning recurred and there were no Bluetooth or
+Wi-Fi driver failures observed. The BlueZ adapter then reported Powered
+and Discovering both false. The temporary USB login was turned off.
+
+If discovery cannot start, check `rfkill --output ID,TYPE,SOFT,HARD` and
+the desktop Bluetooth switch. [Debian's rfkill manual](https://manpages.debian.org/trixie/rfkill/rfkill.8.en.html)
+explains how to distinguish software and hardware blocks. Respect the
+owner's choice. The boot and bind paths do not change rfkill settings.
+Pairing and headset audio were deferred.
+
+#### Installed manual control
+
+On this test system the reviewed [helper](../tools/bind_bluetooth.py)
+lives at `/usr/local/sbin/tinux-bt`. It is root-owned, mode 0755.
+The first bind used the original helper and unpacked BlueZ tools.
+The current helper requires the installed `bluez` package. It verifies
+the firmware search paths, address order and controller identity.
+It does not enable a boot service. Keep `AutoEnable=false` in the
+Policy section of `/etc/bluetooth/main.conf` during bring-up.
+
+After local unlock, known working Wi-Fi and independent console checks,
+use `sudo tinux-bt --bind` once to allow HCI power-up. If it succeeds,
+use `sudo systemctl start bluetooth` to expose the adapter to GNOME.
+Use `sudo tinux-bt --check` to verify an existing binding. This displays
+no address. Avoid repeated binding on a failure. A normal boot resets
+the binding. The manual path still needs Wi-Fi, so standalone operation
+without an access point is a separate milestone.
 
 ### Cellular data before calls
 
@@ -286,7 +366,8 @@ against [Debian source packages](https://deb.debian.org/debian/pool/main/m/modem
 For each version we checked both archive hashes against the corresponding
 `.dsc`, accounted for the Debian patch series and ran
 `git apply --check` on the affected paths. All three textual checks
-passed. These are source checks only. No package was built or installed.
+passed. Only the separate matching-revision experiment below compiled
+the daemon and plugin.
 
 | Source version | Static compatibility check |
 | --- | --- |
@@ -315,6 +396,49 @@ Test SMS, IMS, the microphone, earpiece and return to media audio separately.
 separates modem signaling from audio routing. The speaker-only profile
 does not establish either. Do not rely on this handset for emergency
 calls. 5G and SIM2 data remain unverified.
+
+#### ARM64 plugin baseline
+
+A fresh Debian 13 ARM64 guest built the matching daemon and plugin
+without network access to the guest during compilation. No modem,
+SIM, phone storage or private files were attached. Use a disposable
+VM and prepare dependencies from signed Stable indexes before
+disconnecting its network adapter.
+
+- The build used `build-essential meson ninja-build pkgconf git gettext
+  libdbus-1-dev libglib2.0-dev libgudev-1.0-dev libpolkit-gobject-1-dev
+  polkitd libsystemd-dev systemd-dev python3 python3-dbus python3-gi
+  dbus xsltproc dbus-daemon python3-dbusmock libglib2.0-dev-bin libxml2-utils`.
+- Download the pinned
+  [ModemManager archive](https://codeload.github.com/linux-mobile-broadband/ModemManager/tar.gz/fcc9d19f5ed63eb6ca63e0f9af6d36d755c59a27)
+  and [Titan 2 tools archive](https://codeload.github.com/Serlk/titan2-tools/tar.gz/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2)
+  on the host. Keep them outside the repository. The test checks the
+  hashes of these specific archive encodings.
+- From a new writable directory in the offline guest run
+  `sh /path/to/modem_arm64.sh /path/to/ModemManager.tgz /path/to/titan2-tools.tgz`
+  as a regular user. [The test](../tests/modem_arm64.sh) applies the
+  upstream patch, disables dependency downloads and builds the daemon
+  and plugin together with strict polkit. It never installs them.
+
+The unmodified plugin test data produced two inconsistent expectations.
+The diagnostic dump assertion still expected an old network code. The
+encoded APN differed from the anonymized string in both parser and
+builder tests. The recipe aligns those examples in the test file only.
+The fake modem case took about 37 seconds and exceeded the initial
+30-second timeout. We allowed five times the per-test limit.
+
+With these changes all ten selected suites passed, including 68 GLib
+cases across eight plugin binaries plus 22 cases in two udev binaries.
+This covers synthetic MIPC messages, fake modems, dual SIM handling,
+SMS, bearer state and rules. No cellular traffic was sent.
+
+QMI, QRTR and MBIM were disabled for this isolated exercise.
+The plugin needs private APIs including port groups missing from
+[the Stable branch](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.0/src/mm-base-modem.h).
+Do not install this binary into Debian's stock daemon. Next compare a
+separately packaged, version-matched build with a source backport.
+Keep the other modem backends, NetworkManager and the desktop on
+Stable until upgrade and removal tests pass.
 
 ### Other peripherals
 

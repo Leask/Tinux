@@ -1,4 +1,4 @@
-"""Build private speaker-only profiles from Serlk's pinned UCM files."""
+"""Build private Titan 2 media profiles from Serlk's pinned UCM files."""
 
 import argparse
 from hashlib import sha256
@@ -13,6 +13,59 @@ SOURCES = {
         '164c167e5a8bbb9e50aa91e2859d021715a9b17d411bd74a6d5d1807f5fc2d1b',
 }
 LEVELS = (0, 768, 896, 1023)
+INPUT_MODES = ('off', 'probe', 'internal')
+
+
+def microphone(media: list[str], mode: str) -> tuple[str, str, str]:
+    """Expose the stereo UL0 path only when explicitly requested."""
+    if mode == 'off':
+        return '', '', ''
+    if mode not in INPUT_MODES:
+        raise ValueError('unknown input mode')
+
+    section = media[media.index('SectionDevice."Mic" {'):]
+    mic = [s.strip() for s in section[:section.index('}')]]
+    pcm, = (line for line in mic if line.startswith('CapturePCM '))
+    if pcm != 'CapturePCM "hw:${CardId},2"':
+        raise ValueError('unexpected capture PCM')
+
+    def sequence(name: str) -> str:
+        start = mic.index(name + 'Sequence [') + 1
+        lines = mic[start:mic.index(']', start)]
+        if not lines or not all(s.startswith('cset ') for s in lines):
+            raise ValueError('unexpected microphone sequence')
+        return '\n        '.join(lines)
+
+    # PipeWire can open the DPCM front end before activating a device.
+    # Keep digital links in the verb, analog routing in the Mic device.
+    on = '''
+        cset "name='UL_SRC_MUX' 'AMIC'"
+        cset "name='MISO0_MUX' 'UL1_CH1'"
+        cset "name='MISO1_MUX' 'UL1_CH2'"
+        cset "name='UL0_CH1 ADDA_UL_CH1' 1"
+        cset "name='UL0_CH2 ADDA_UL_CH2' 1"'''
+    off = '''
+        cset "name='UL0_CH2 ADDA_UL_CH2' 0"
+        cset "name='UL0_CH1 ADDA_UL_CH1' 0"'''
+    disable = sequence('Disable')
+    enable = disable if mode == 'probe' else sequence('Enable')
+    device = f'''
+SectionDevice."Mic" {{
+    Comment "Internal microphones"
+    EnableSequence [
+        {enable}
+    ]
+    DisableSequence [
+        {disable}
+    ]
+    Value {{
+        {pcm}
+        CaptureChannels 2
+        CapturePriority 100
+    }}
+}}
+'''
+    return on, off, device
 
 
 def pinned(source: Path, name: str) -> list[str]:
@@ -25,8 +78,9 @@ def pinned(source: Path, name: str) -> list[str]:
     return data.decode('utf-8').splitlines()
 
 
-def render(source: Path, level: int) -> dict[str, str]:
-    """Keep only stereo media DL1 and leave the amplifier off by default."""
+def render(source: Path, level: int, *,
+           input_mode: str = 'off') -> dict[str, str]:
+    """Preserve the speaker profile unless stereo UL0 was requested."""
     if level not in LEVELS:
         raise ValueError('unknown speaker profile')
     master = pinned(source, 'Titan2.conf')
@@ -42,14 +96,21 @@ def render(source: Path, level: int) -> dict[str, str]:
             if s.strip().startswith('PlaybackPCM '))
     if len(off) != 2 or len(on) != 2:
         raise ValueError('expected two DL1 routes')
+    capture_on, capture_off, device = microphone(media, input_mode)
     switch = 'on' if level else 'off'
+    description = 'Media playback'
+    direction = 'output only'
+    if device:
+        direction = 'output and input'
+        notice = notice.replace('speaker-only', 'media')
+        description = 'Media playback and capture'
     return {
-        'Titan2.conf': notice + f'''# Titan 2 media output only. Debian 13 ALSA card driver Titan2.
+        'Titan2.conf': notice + f'''# Titan 2 media {direction}. Debian 13 ALSA card driver Titan2.
 Syntax 6
 
 SectionUseCase."HiFi" {{
     File "/Titan2/HiFi.conf"
-    Comment "Media playback"
+    Comment "{description}"
 }}
 
 BootSequence [
@@ -63,10 +124,10 @@ BootSequence [
 SectionVerb {{
     EnableSequence [
         {on[0]}
-        {on[1]}
+        {on[1]}{capture_on}
     ]
     DisableSequence [
-        {off[1]}
+        {off[1]}{capture_off}
         {off[0]}
     ]
     Value {{
@@ -90,7 +151,7 @@ SectionDevice."Speaker" {{
         PlaybackPriority 100
     }}
 }}
-''',
+{device}''',
     }
 
 
@@ -100,8 +161,10 @@ def main() -> None:
     parser.add_argument('output', type=Path)
     parser.add_argument('--level', type=int, choices=LEVELS, default=0,
                         help='0 for discovery (default), 1023 is full gain')
+    parser.add_argument('--input', choices=INPUT_MODES, default='off',
+                        help='probe exposes UL0 with analog paths disconnected')
     args = parser.parse_args()
-    profiles = render(args.source, args.level)
+    profiles = render(args.source, args.level, input_mode=args.input)
     args.output.mkdir(mode=0o700)
     for name, text in profiles.items():
         with (args.output / name).open('x', encoding='utf-8') as f:

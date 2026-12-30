@@ -19,6 +19,7 @@ import titan2_gpu as gpu  # noqa: E402
 class BluetoothBuild(unittest.TestCase):
     def test_probe_guards(self):
         source = (
+            b'\tif (__le16_to_cpu(cc->opcode) != HCI_OP_READ_LOCAL_EXT_FEATURES)\n'
             b'\t\t\tdev_info(b->dev, "BD address %pMR from %s\\n", &addr,\n'
             b'\t\t\t\t BTMTKBGF_NVRAM_ADDR);\n'
             b'\tb = devm_kzalloc(dev, sizeof(*b), GFP_KERNEL);\n'
@@ -29,6 +30,10 @@ class BluetoothBuild(unittest.TestCase):
         with patch.object(bgf, 'SOURCE', hashlib.sha256(source).hexdigest()):
             result = bgf.prepare(source)
         self.assertNotIn(b'%pMR', result)
+        self.assertIn(b'cmd->commands[45] &= ~(BIT(2) | BIT(3))', result)
+        self.assertIn(b'if (!cmd->status)', result)
+        self.assertIn(b'hdr->plen != sizeof(*cc) + sizeof(*cmd)', result)
+        self.assertNotIn(b'cmd->commands[29]', result)
         order = [result.index(part) for part in (
             b'mediatek,mt6878-bt', b'device_match_driver_override',
             b'<= 0', b'return -ENODEV', b'devm_kzalloc',
@@ -63,6 +68,11 @@ class BluetoothBuild(unittest.TestCase):
         after = '\n'.join(new).encode()
         flags = dict(desktop=True, native=True, audio=True, bluetooth=True)
         gpu.check_config(before, after, **flags)
+        # The experimental built-in sensor kernel reset on the phone.
+        # Keep its delta out of the supported Bluetooth menu.
+        with self.assertRaisesRegex(ValueError, 'config delta'):
+            gpu.check_config(before + b'\nCONFIG_MTK_SENSORHUB=m',
+                             after + b'\nCONFIG_MTK_SENSORHUB=y', **flags)
         for key in flags:
             with self.assertRaises(ValueError):
                 gpu.check_config(before, after, **{**flags, key: False})
@@ -136,6 +146,31 @@ class BluetoothTrial(unittest.TestCase):
         node = device / 'of_node'
         node.mkdir(parents=True)
         (node / 'compatible').write_bytes(b'mediatek,mt6878-bt\0')
+
+    def test_reject_firmware_shadowing(self):
+        custom = self.bus / 'override'
+        custom.write_text('/other')
+        with self.assertRaisesRegex(ValueError, 'custom firmware'):
+            trial.check_search(self.bus, 'test', custom)
+        custom.write_text('')
+        trial.check_search(self.bus, 'test', custom)
+        for folder in ('updates/test', 'updates', 'test'):
+            file = self.bus / folder / 'mediatek/mt6878/BT_Addr.zst'
+            file.parent.mkdir(parents=True)
+            file.touch()
+            with self.assertRaisesRegex(ValueError, 'shadowing'):
+                trial.check_search(self.bus, 'test', custom)
+            file.unlink()
+
+    def test_configured_identity(self):
+        address = b'abcdef'
+        info = b'addr ' + address.hex(':').upper().encode() + b' version 10'
+        ext = b'Primary'
+        self.assertTrue(trial.configured(info, ext, address))
+        for text, flags in ((info, b'Unconfigured Primary'), (info, b''),
+                            (info + b' ' + info, ext), (b'', ext)):
+            self.assertFalse(trial.configured(text, flags, address))
+        self.assertFalse(trial.configured(info, ext, address[::-1]))
 
     def test_private_address(self):
         file = self.bus / 'address'

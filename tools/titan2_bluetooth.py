@@ -39,6 +39,25 @@ def prepare(source: bytes) -> bytes:
         b'\t\treturn -ENODATA;\n'
         b'\t}\n'
     )
+    # This BGF firmware rejects 0x100d and 0x100e with EOPNOTSUPP.
+    # Leave the v1 list intact so HCI can retain codecs without caps.
+    anchor = (b'\tif (__le16_to_cpu(cc->opcode) != '
+              b'HCI_OP_READ_LOCAL_EXT_FEATURES)\n')
+    if source.count(anchor) != 1:
+        raise ValueError('unexpected BGF capability handler')
+    codec = (
+        b'\tif (__le16_to_cpu(cc->opcode) == HCI_OP_READ_LOCAL_COMMANDS) {\n'
+        b'\t\tstruct hci_rp_read_local_commands *cmd;\n\n'
+        b'\t\tif (skb->len != sizeof(*hdr) + sizeof(*cc) + sizeof(*cmd) ||\n'
+        b'\t\t    hdr->plen != sizeof(*cc) + sizeof(*cmd))\n'
+        b'\t\t\treturn;\n'
+        b'\t\tcmd = (void *)(cc + 1);\n'
+        b'\t\tif (!cmd->status)\n'
+        b'\t\t\tcmd->commands[45] &= ~(BIT(2) | BIT(3));\n'
+        b'\t\treturn;\n'
+        b'\t}\n'
+    )
+    source = source.replace(anchor, codec + anchor)
     return (source.replace(report, b'').replace(alloc, manual + alloc)
             .replace(wake, address + wake))
 

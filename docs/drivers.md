@@ -31,8 +31,9 @@ host tests, synthetic encrypted boot results and the physical outcome.
 Before flashing, follow the [device checks](handoff.md#before-any-further-hardware-work).
 Keep two verified copies of the last working paired image. Preserve the
 stock bootloader, GPT, other partitions and the Debian installation. Keep
-the three-second menu, USB Rescue and simpledrm. The two desktop choices
-share one kernel. A kernel regression can require Fastboot recovery.
+the three-second menu and USB Rescue. Preserve the previous three-entry
+image on the host for simpledrm recovery. Its two display entries share
+a kernel. A kernel regression can require Fastboot recovery.
 Stop on abnormal heat, unstable power, filesystem errors or loss of both
 maintenance paths. Do not queue the next change after a failed check.
 
@@ -45,40 +46,98 @@ recordings, locations, pairing keys and biometric data private.
 
 ## 1. Bluetooth and local controls
 
-- [ ] **Next, [Bluetooth with Wi-Fi](network.md#manual-bluetooth-candidate).**
-  The installed audio build has Bluetooth disabled. First confirm that
-  the new candidate still boots without an HCI controller. Then bind
-  once after unlock with USB console fallback. Confirm HCI initialization
-  and fresh SSH connections during discovery. Stop before pairing.
-- [ ] Verify LE and Classic discovery separately, pair a known keyboard,
-  test keys, reconnect and remove it. Check A2DP media and HFP microphone
+- [x] [Bluetooth with Wi-Fi](network.md#bluetooth-on-the-native-display-build).
+  The controller stayed unbound across disk unlock. The owner-approved
+  manual trial passed identity, LE and Classic discovery, and concurrent
+  SSH transfer checks. See [controller quirks](network.md#optional-codec-query).
+- [x] [Two-entry menu](graphics.md#native-display-with-one-debian-entry),
+  keyboard backlight and a short haptic pulse confirmed on the handset.
+- [ ] Pair an owned accessory when needed. Test keyboard input, reconnect
+  and remove it. Check A2DP media and HFP microphone
   separately, including returning to the speaker. Decide on automatic
   activation only after repeated boots and Wi-Fi coexistence.
 - [ ] Exercise all key rows, Alt/Sym/Shift, shortcuts, volume, power,
-  touchpad disable, screen multitouch and side keys. Verify visible
-  keyboard brightness changes and off. Test one short haptic pulse and
-  confirm stop. Verify lock, unlock and blanking with native DRM and
-  check the third boot entry on hardware.
+  touchpad disable, screen multitouch and side keys. Verify lock, unlock
+  and blanking with native DRM. The previous simpledrm option requires
+  restoring an older boot image.
 
 ## 2. Audio inputs and sensors
 
-- [ ] Use ALSA, UCM and PipeWire for each microphone and the receiver.
+- [x] [Internal microphone probe](graphics.md#internal-microphone-probe).
+  Both ALSA channels had a signal. All route settings were restored.
+- [x] [Desktop input](graphics.md#optional-desktop-input). Checked UCM,
+  PipeWire stereo capture, digital silence when muted and idle power-down.
+- [ ] Verify fresh login, the physical microphone mapping and receiver.
   Verify routing, mute, idle amplifier shutdown and return to media.
   Record only with consent. Check digital USB audio and headset buttons
   separately from any analog accessory mode. Test USB data and charging
   again after detaching. USB audio is modular in the current config.
-- [ ] Verify SCP firmware, calibration and timestamps before exporting IIO
-  channels. Test acceleration, gyro, compass, ambient light and proximity
-  individually. Confirm orientation and near/far events through
+- [ ] Verify the SCP firmware, calibration, timestamps and individual
+  channels for acceleration, gyro, compass, ambient light and proximity. Confirm orientation and near/far events through
   `iio-sensor-proxy` where supported. Test automatic brightness and
   call blanking last, retaining manual controls. Check for other channels
   before assuming a missing driver.
 
+### Sensor preflight
+
+Run [the source preflight](../tools/titan2_sensors.py) with
+`python3 -IB tools/titan2_sensors.py NATIVE_DTB SENSOR_DTSI KERNEL_CONFIG`.
+It needs dtc and fdtget, and discards the temporary merged tree.
+
+The [SCP include](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-sensors.dtsi)
+was merged offline into a decompiled native Bluetooth DTB using the
+GIC SPI and level-high constants. One `mediatek,scp` node remained.
+The old `/scp` and new `/scp@1c400000` matched byte for byte on
+`compatible`, `scp-sram-size`, `secure-dump`, `secure-dump-size`,
+`scp-protect`, `scp-mem-tbl` and `memorydump`.
+
+Before the update, the live tree showed one non-reusable, page-aligned
+`no-map` SCP region of 18,644,992 bytes. The 12 table entries accounted
+for 3,676,928 bytes before alignment. The GICv3 parent used four cells.
+None of the 53 parsed GIC interrupt records on enabled nodes used SPI
+516 through 522. This checks the device tree only. Firmware behavior
+and runtime interrupt delivery need separate verification.
+
+**The combined SCP build rebooted repeatedly on the handset. Do not flash it.**
+Use `TINUX_SENSORS=1` only to reproduce the failed experiment in the
+offline ARM64 guest with the [native Bluetooth build](network.md#manual-bluetooth-candidate).
+The only Kconfig changes
+were MTK_MBOX, RPMSG_MTK_MBOX, MTK_TINYSYS_IPI, MTK_TINYSYS_SCP_SUPPORT,
+MTK_SENSOR_SUPPORT, MTK_SENSORHUB and MTK_SENSORHUB_IIO from modular to
+built-in. Keep the module lock and the bootloader's SCP clock policy.
+Pass `--candidate NEW_DTB NEW_CONFIG` to the preflight to check the
+full sorted tree and exact config delta. Run the check twice, comparing
+the two compiler outputs first and then both final menu trees.
+
+The separate two-entry candidate passed nine encrypted guest cases.
+The only change to the disk initramfs extension was the new config
+digest. USB Rescue, the menu and the timeout were unchanged. These
+guests do not exercise the MediaTek coprocessor, firmware handoff or IRQs.
+
+On hardware Fastboot accepted the image. The owner then observed repeated
+reboots and the host never obtained an SSH session. We returned through
+physical Fastboot and wrote back the previous verified Bluetooth image
+on `boot_a`. No calibration settings or other partitions were targeted.
+The public menu builder accepts only the working Bluetooth kernel and DTB
+for that profile. The failed sensor profile is excluded.
+
+Determine the reset stage before a new test. Inspect any retained crash
+evidence, audit startup ordering and separate the mailbox, SCP core and
+IIO bridge. Built-in init ordering, the SCP release and power state are
+unresolved. Keep the sensor drivers modular on the working system.
+
+On a future supervised boot verify `/dev/hf_manager`, then look
+for `hub-accel`, `hub-gyro`, `hub-magn`, `hub-light` and `hub-prox`
+individually. The [IIO bridge](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/sensorhub/iio/mtk-hf-iio.c#L492-L537)
+can stop retrying when just one sensor appears. Wait for initialization,
+check each channel's actual samples, and defer writing calibration.
+
 ## 3. Cellular and positioning
 
-- [ ] **Parallel offline work from stage 1.** Port the
-  [ModemManager plugin](network.md#cellular-data-before-calls) with its
-  matching daemon and fake-modem tests. Check CCCI, DPMAIF, power,
+- [x] Build the [matching daemon and plugin](network.md#arm64-plugin-baseline)
+  on Debian 13 ARM64 and exercise simulated modem and port behavior.
+- [ ] Prepare an installable version with upgrade and removal tests.
+  Check CCCI, DPMAIF, power,
   SIM wiring and calibration storage. Start the modem offline first.
   Keep original partitions unmounted and use a private disposable copy.
 - [ ] With permission for carrier use, test SIM1 registration, LTE IPv4,

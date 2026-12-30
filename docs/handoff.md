@@ -15,7 +15,8 @@ One LUKS2 volume on `userdata` holds Btrfs `@` for the system and home,
 and a sibling `@swap` with an 8 GiB swapfile. Keep the stock bootloader,
 Fastboot, GPT and other partitions. Debian leaves Android partitions
 unmounted. The default hostname is `Tinux`. The second menu entry is
-USB RAM rescue. The third runs the same Debian kernel with simpledrm.
+USB RAM rescue. The [two-entry layout](graphics.md#native-display-with-one-debian-entry)
+keeps simpledrm in a separate host-side rollback image.
 GDM and GNOME are active on the test handset. Scheduled snapshots and
 zram remain deferred. There is no Android entry or second Debian slot.
 
@@ -101,8 +102,8 @@ and typed on the keyboard. Full redraws cleared the reported black
 specks. The [GDM login cycle](graphics.md#installed-login-and-desktop-policy)
 and return to tty1 passed. GDM is now the default. Keep automatic system
 sleep off until wake has been tested. Do not infer suspend from DPMS.
-The [native display menu](graphics.md#native-display-with-a-simpledrm-fallback)
-retains USB Rescue second and adds a third simpledrm entry.
+The [former three-entry menu](graphics.md#native-display-with-a-simpledrm-fallback)
+is available in the host backup. The current menu omits simpledrm.
 The [native entry](graphics.md#verified-native-display-boot) reached the
 desktop. A fresh login confirmed normal pointer rendering with the
 four Mesa settings intact and no `CLUTTER_PAINT` override. Keep GNOME's
@@ -116,18 +117,28 @@ in Chrome. The temporary WirePlumber video-only override was removed.
 Check the Titan2 UCM profile, the software mixer and both application
 and sink mute states before adjusting gain. Pause playback before
 changing profiles. Keep both the native display and audio boot images.
-Capture and telephony have not been tested.
+The [direct ALSA probe](graphics.md#internal-microphone-probe) measured
+two input channels. The [optional desktop profile](graphics.md#optional-desktop-input)
+also passed PipeWire mute and stereo capture checks. The speaker resumed
+its previous software volume. Input was muted after testing. A fresh
+desktop login, voice quality, duplex echo and telephony remain untested.
 
 The [native panel profile](graphics.md#native-panel-scale) is installed
 on the phone and included in new encrypted root builds. Both the real
 GDM greeter and the returning desktop reported 200%. Keep the user's
 display preferences separate. Use a fresh greeter to verify future changes.
 
-Follow the [driver roadmap](drivers.md). The installed audio build remains
-the fallback. The [Bluetooth candidate](network.md#manual-bluetooth-candidate)
-has passed offline checks only. Verify same-device calibration and recovery
-before a supervised trial. Start with an unbound controller and working
-Wi-Fi. Check the modem plugin in an isolated builder separately.
+Follow the [driver roadmap](drivers.md). The first guarded [Bluetooth build](network.md#bluetooth-on-the-native-display-build)
+passed manual binding and both types of discovery with concurrent SSH.
+The controller was powered down afterwards. The two-entry kernel
+workaround removed both optional codec query warnings. See the
+[failed sensor trial](drivers.md#sensor-preflight) before changing
+the SCP configuration. The combined built-in profile caused repeated
+reboots. Keep it out of handset builds. Preserve the three-entry image
+and its matching rescue material on the host. Pairing needs a known
+accessory and separate consent. The [modem plugin baseline](network.md#arm64-plugin-baseline)
+passed ten suites on a separate ARM64 guest. Cellular hardware stays
+disabled on the phone.
 
 ## Evidence and limits
 

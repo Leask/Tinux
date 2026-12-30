@@ -10,7 +10,7 @@
 
 安裝器會先[檢查來源映像的主機名稱](encryption.md#default-hostname)，舊版小寫名稱會在詢問帳號前被拒絕。這項檢查不影響安裝後自行更名。
 
-常駐選單依序為 Debian 13（原生 DRM）、USB RAM 救援與使用同一核心的 simpledrm 回退選項。實機使用 GDM 與 GNOME，不做 Debian 雙槽或 Android 雙啟動。定時快照和 zram 留待後續。
+[新選單](graphics.md#native-display-with-one-debian-entry)只顯示 Debian 13（原生 DRM）和 USB Rescue。主機保留含 simpledrm 的三項回退映像。實機使用 GDM 與 GNOME，不做 Debian 雙槽或 Android 雙啟動。定時快照和 zram 留待後續。
 
 首次磁碟開機時，機主已在手機解鎖磁碟並登入，確認主機名稱為 `Tinux`、一般帳號 UID 為 1000，`sudo id` 回報 UID 0。登入後的組合鍵仍待逐項確認，請看[實機紀錄](encryption.md#completed-handset-installer)。
 
@@ -28,23 +28,23 @@
 
 本輪在同一次開機中測過電腦供電、固定 9 V PD、外接鍵盤打字與接回電腦後的 USB 登入提示。保留休眠充電關閉的設定。接回電腦後已量到電池短時間淨充電，9 V PD 下的淨充電仍需另外量測。已完成一次[全程拔線冷啟動](power.md#cold-boot-on-battery)，休眠、持續充電和 IPv6 端對端連線仍待驗證。請先核對[圖形與輸入](graphics.md)。GNOME 採用 Debian 13 穩定庫。
 
-已在手機另裝可單獨選用的 Mesa 26.3.3，系統預設維持 25.0.7。實機已確認 Panthor 可用，只有測試程序暫時以 render 群組完成 Mali-G615 繪圖。尚未驗證桌面工作階段有相同權限及加速。已測過倒數自動進 Debian 和音量鍵停止倒數。保留磁碟解鎖及手動 USB 救援。[USB PHY 重複註冊](power.md#single-registration-on-the-installed-kernel)已修正，實機的 7 個除錯檔均保留，重複訊息為零。
+已在手機另裝可單獨選用的 Mesa 26.3.3，系統預設維持 25.0.7。實機已確認 Panthor 可用，只有測試程序暫時以 render 群組完成 Mali-G615 繪圖。後續已在 GNOME Shell 確認 Panthor 和 Mesa 26.3.3。已測過倒數自動進 Debian 和音量鍵停止倒數。保留磁碟解鎖及手動 USB 救援。[USB PHY 重複註冊](power.md#single-registration-on-the-installed-kernel)已修正，實機的 7 個除錯檔均保留，重複訊息為零。
 
 實機已完成 [GNOME 套件和儲存規則設定](graphics.md#debian-stable-desktop-preparation)，保留文字登入和 SSH。啟動桌面前核對本機登入狀態和 UDisks 的 81 個內部裝置提示。
 
-實機已完成 [GNOME Shell 與 GTK 4 的虛擬螢幕測試](graphics.md#wayland-compositor-and-gtk-on-the-handset)，[實體面板](graphics.md#physical-panel-results)能顯示桌面，實體鍵盤可用。早期的 simpledrm 版本改用完整重繪後，游標經過的黑點消失。GDM 已通過登入、鎖定、解鎖、登出和文字回退測試，並設為預設密碼登入。SSH 可用。自動休眠暫停，未驗證整機喚醒。[新選單](graphics.md#native-display-with-a-simpledrm-fallback)第二項保留 USB Rescue，第三項可選 simpledrm。[原生顯示版](graphics.md#verified-native-display-boot)保留四項 Mesa 設定，已移除 `CLUTTER_PAINT`。重新登入後確認游標正常，沿用 GNOME 預設重繪方式。請保留兩版回退映像。另見[待補驅動](graphics.md#driver-inventory-after-the-first-trial)。
+實機已完成 [GNOME Shell 與 GTK 4 的虛擬螢幕測試](graphics.md#wayland-compositor-and-gtk-on-the-handset)，[實體面板](graphics.md#physical-panel-results)能顯示桌面，實體鍵盤可用。早期的 simpledrm 版本改用完整重繪後，游標經過的黑點消失。GDM 已通過登入、鎖定、解鎖、登出和文字回退測試，並設為預設密碼登入。SSH 可用。自動休眠暫停，未驗證整機喚醒。[舊版三項選單](graphics.md#native-display-with-a-simpledrm-fallback)保存在主機，實機選單已移除第三項 simpledrm。[原生顯示版](graphics.md#verified-native-display-boot)保留四項 Mesa 設定，已移除 `CLUTTER_PAINT`。重新登入後確認游標正常，沿用 GNOME 預設重繪方式。請保留兩版回退映像。另見[待補驅動](graphics.md#driver-inventory-after-the-first-trial)。
 
-[音訊版首次開機](graphics.md#first-audio-boot)後，實機已確認 Chrome 可以透過[內建喇叭](graphics.md#built-in-speaker-on-debian-13)播放。暫時的 WirePlumber video-only 設定已移除。調整增益前核對 Titan2 UCM、軟體混音器、應用程式和系統各自的靜音狀態。切換設定前先暫停播放。保留原生顯示版及音訊版兩套映像。尚未測試錄音和通話。
+[音訊版首次開機](graphics.md#first-audio-boot)後，實機已確認 Chrome 可以透過[內建喇叭](graphics.md#built-in-speaker-on-debian-13)播放。暫時的 WirePlumber video-only 設定已移除。調整增益前核對 Titan2 UCM、軟體混音器、應用程式和系統各自的靜音狀態。切換設定前先暫停播放。保留原生顯示版及音訊版兩套映像。ALSA 和 [PipeWire](graphics.md#optional-desktop-input) 都已測得雙聲道收音，桌面輸入目前靜音。重新登入、語音清晰度與通話尚待驗證。
 
 實機和後續加密根映像共用[主螢幕設定](graphics.md#native-panel-scale)。已從 GDM 登入畫面和返回後的使用者桌面分別讀到 200%。日後驗證請啟動真正的 GDM 登入畫面，鎖定桌面只會測到使用者設定。
 
 ## 驅動路線圖
 
-用[完整驗收清單](drivers.md)追蹤標準版 Titan 2，這一輪排除 DisplayLink。實機維持已驗證的音訊版。每次只改一組可回退的功能，記下測試條件、實際結果與缺口。編譯通過、實機辨認、應用程式可用分開記錄。
+用[完整驗收清單](drivers.md)追蹤標準版 Titan 2，這一輪排除 DisplayLink。保留已實測的三項藍牙版作為回退映像。每次只改一組可回退的功能，記下測試條件、實際結果與缺口。編譯通過、實機辨認、應用程式可用分開記錄。
 
-1. **藍牙與操作體驗**。[手動啟用的藍牙候選版](network.md#manual-bluetooth-candidate)已完成離線驗證。下輪先核對同機原廠資料，保留 USB 終端，再測 Wi-Fi 與 SSH 共存、鍵盤、耳機。逐一確認側鍵、背光、觸控板、震動與回退顯示。
-2. **收音和感測器**。先測麥克風、聽筒與 USB 音訊，再接通動作、方向、光線、距離感測與自動亮度。
-3. **蜂窩與定位**。第一階段即可平行準備 Debian 的 ModemManager 外掛。實機先測 SIM1 LTE，再測簡訊、雙卡、VoLTE 與 5G。GNSS 獨立評估。禁止撥打緊急電話測試。
+1. **藍牙與操作體驗**。[藍牙](network.md#bluetooth-on-the-native-display-build)已完成手動綁定、同機地址比對、低功耗和傳統藍牙掃描，Wi-Fi 與 SSH 共存通過。已確認鍵盤背光及短震動。配對、重連和藍牙耳機測試延後，側鍵與完整鍵盤對照仍待驗證。
+2. **收音和感測器**。[麥克風實測](graphics.md#internal-microphone-probe)包括五秒 ALSA 及獨立的桌面靜音和收音驗證。下一步驗證聽筒與 USB 音訊。[感測器實驗版](drivers.md#sensor-preflight)雖通過離線與加密虛擬機檢查，實機會反覆重啟，已用原廠 Fastboot 寫回前一版。保留模組設定，禁止重刷該實驗映像。先定位重啟階段，再分開檢查信箱、SCP 核心與 IIO。
+3. **蜂窩與定位**。配套的 [ModemManager 與外掛](network.md#arm64-plugin-baseline)已在 Debian 13 ARM64 隔離環境通過 10 組測試。套件安裝、升級與移除尚待測試。實機先測 SIM1 LTE，再測簡訊、雙卡、VoLTE 與 5G。GNSS 獨立評估。禁止撥打緊急電話測試。
 4. **待機與網路**。先測耗電和短時間喚醒，再測各無線裝置的重連、熱點、Wi-Fi Direct、無線投影與 USB 網路分享。尚未通過前維持自動休眠關閉。
 5. **相機和其餘硬體**。三顆鏡頭、影音編解碼、副螢幕、NFC、紅外線、FM、指紋分項處理。先核對通知燈是否為獨立元件。定位與指紋涉及原廠服務，先審查依賴與授權，維持磁碟解鎖方式。
 

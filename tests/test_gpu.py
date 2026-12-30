@@ -1,5 +1,6 @@
 """Host-only checks for the Debian Panthor image."""
 
+from argparse import Namespace
 from pathlib import Path
 import sys
 import tempfile
@@ -123,6 +124,22 @@ class GpuTest(unittest.TestCase):
 
 
 class DisplayTests(unittest.TestCase):
+    def test_single_native_menu(self):
+        native, fallback, loader, menu = gpu.menu_profile(Namespace(native=True))
+        self.assertTrue(native)
+        self.assertFalse(fallback)
+        self.assertEqual(loader, gpu.INSTALLED)
+        self.assertEqual(menu, installed_menu())
+        self.assertEqual(menu.count(b'\nLABEL '), 2)
+        self.assertEqual(menu.count(b'  MENU LABEL Debian 13\n'), 1)
+        self.assertIn(b'  FDT /debian/gauge.dtb\n', menu)
+        self.assertIn(b'  MENU LABEL USB Rescue\n', menu)
+        self.assertNotIn(b'simple', menu)
+        self.assertEqual(gpu.menu_profile(Namespace(simple_dtb=Path('fdt'))),
+                         (True, True, gpu.DISPLAY_LOADER, gpu.display_menu()))
+        with self.assertRaisesRegex(ValueError, 'one display layout'):
+            gpu.menu_profile(Namespace(native=True, simple_dtb=Path('fdt')))
+
     def test_display_fallback_preserves_rescue_and_disk_arguments(self):
         original = gpu.installed_menu()
         new = gpu.display_menu()

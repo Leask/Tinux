@@ -4,10 +4,12 @@
 import argparse
 import fcntl
 import os
+import re
 from pathlib import Path
 import stat
 import subprocess
 import sys
+import time
 
 
 BUS = Path('/sys/bus/platform')
@@ -21,7 +23,18 @@ def require(ok: bool, message: str) -> None:
         raise ValueError(message)
 
 
-def check_address(file: Path) -> None:
+def check_search(root: Path, release: str, custom: Path) -> None:
+    """Reject paths that the kernel could search before the checked copy."""
+    require(not custom.read_text().strip(), 'custom firmware path set')
+    name = 'mediatek/mt6878/BT_Addr'
+    for prefix in (root / 'updates' / release, root / 'updates', root / release):
+        for suffix in ('', '.xz', '.zst'):
+            path = prefix / (name + suffix)
+            require(not (path.exists() or path.is_symlink()),
+                    'shadowing Bluetooth address file')
+
+
+def check_address(file: Path) -> bytes:
     meta = file.lstat()
     require(stat.S_ISREG(meta.st_mode) and meta.st_uid == meta.st_gid == 0
             and stat.S_IMODE(meta.st_mode) == 0o600 and meta.st_size >= 6,
@@ -30,6 +43,29 @@ def check_address(file: Path) -> None:
         value = stream.read(6)
     require(len(value) == 6 and value not in (bytes(6), b'\xff' * 6),
             'invalid factory address')
+    return value
+
+
+def configured(info: bytes, extended: bytes, address: bytes) -> bool:
+    values = re.findall(rb'\baddr ([\da-fA-F:]{17})\b', info)
+    return (len(values) == 1 and b'Primary' in extended
+            and b'Unconfigured' not in extended
+            and values[0].lower() == address.hex(':').encode())
+
+
+def wait_for_hci(address: bytes) -> None:
+    def read(action: str) -> bytes:
+        # BlueZ 5.82 needs a pollable stdin even for one command.
+        return subprocess.check_output(
+            ['/usr/bin/btmgmt', action], input=b'', timeout=4,
+            stderr=subprocess.DEVNULL, env={'LC_ALL': 'C'})
+
+    for _ in range(10):
+        if configured(read('info'), read('extinfo'), address):
+            return
+        time.sleep(1)
+    raise ValueError('HCI not ready or identity mismatch. Do not rebind.')
+
 
 
 def check_wifi() -> None:
@@ -72,17 +108,32 @@ def bind(bus: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--bind', action='store_true', required=True,
-                        help='allow HCI registration and power-on')
-    parser.parse_args()
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--bind', action='store_true',
+                      help='allow HCI registration and power-on')
+    mode.add_argument('--check', action='store_true',
+                      help='verify an existing controller without binding')
+    args = parser.parse_args()
     require(os.geteuid() == 0, 'need root')
     with open('/run/tinux-bgf.lock', 'a') as handle:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         require(LOCK.read_text().strip() == '1', 'module lock missing')
-        check_address(ADDRESS)
-        check_wifi()
-        bind(BUS)
-    print('BGF bound for this boot. Check HCI and Wi-Fi before discovery.')
+        root = Path('/lib/firmware')
+        require((root / 'mediatek/mt6878/BT_Addr').resolve() == ADDRESS,
+                'unexpected firmware location')
+        check_search(root, os.uname().release,
+                     Path('/sys/module/firmware_class/parameters/path'))
+        require(Path('/sys/module/btmtkbgf/parameters/nvram_addr_le')
+                .read_text().strip() == 'N', 'unexpected address order')
+        require(os.access('/usr/bin/btmgmt', os.X_OK), 'need BlueZ tools')
+        address = check_address(ADDRESS)
+        if args.bind:
+            check_wifi()
+            bind(BUS)
+        wait_for_hci(address)
+        if args.bind:
+            check_wifi()
+    print('HCI configured. Factory address matches.')
 
 
 if __name__ == '__main__':
