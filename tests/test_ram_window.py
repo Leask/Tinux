@@ -46,6 +46,7 @@ class WindowTest(unittest.TestCase):
             self.assertEqual(entries.count(b'rdinit=/tinux-ram-test '), 1)
             script = program(mode, retention)
             subprocess.run(['sh', '-n'], input=script, check=True)
+            self.assertIn(b'1c001000.syscon:low-power-manager/lpm\n', script)
             self.assertIn(b'\nmode=' + mode.encode() + b'\n', script)
             steps = (b'/tinux-window lock', b'cryptsetup isLuks',
                      b'step=ufs-idle', b'step=window\n',

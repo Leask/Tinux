@@ -85,7 +85,7 @@ def fixture(phase: str) -> bytes:
         ('/sys/module/mtk_lpm/parameters/sleep_pll_abort', '/run/abort'),
         ('/sys/module/mtk_lpm/parameters/sleep_pll_force', '/run/force'),
         ('lpm=/sys/bus/platform/devices/1c001000.syscon:low-power-manager',
-         'lpm=/run/lpm'),
+         'lpm=/run'),
         ('echo "$mode" > "$md/tinux_window"',
          f'echo {status} > "$md/tinux_window"'),
         ('echo freeze > /run/pm/state', wake),

@@ -125,7 +125,7 @@ test "$(cat "$rtc/device/power/wakeup")" = enabled
 test -z "$(cat "$rtc/wakealarm")"
 test "$(cat /sys/power/suspend_stats/success)" = 0
 test "$(cat /sys/power/suspend_stats/fail)" = 0
-lpm=/sys/bus/platform/devices/1c001000.syscon:low-power-manager
+lpm=/sys/bus/platform/devices/1c001000.syscon:low-power-manager/lpm
 test "$(cat "$lpm/suspends")" = 0
 test -r "$lpm/last_wake"
 
