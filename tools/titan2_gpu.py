@@ -14,6 +14,7 @@ from boot_ram import check_file, extend  # noqa: E402
 from crypt_menu import extension  # noqa: E402
 from menu_lab import DISPLAY_NAMES, GAUGE_NAMES, audit, v4  # noqa: E402
 from preflight_menu import pack  # noqa: E402
+from titan2_ccci import MODEM, enable as enable_ccci  # noqa: E402
 import titan2_gauge as gauge  # noqa: E402
 from titan2_gauge import check_disk, gauge_menu, read_property  # noqa: E402
 from titan2_ir import check_tree as check_ir  # noqa: E402
@@ -48,7 +49,6 @@ SPEAKER_MODEL = '0a15dae1890e08a2948e691b4c4567555267cfa88c4bb340eafb4418335b4f8
 AUDIO = ('SND_SOC_FS199X', 'SND_SOC_FS_AMP_LIB')
 
 BT = '/bt@18800000'
-MODEM = '/soc@0/mddriver@d180000'
 BLUETOOTH = ('BT', 'BT_MTK', 'BT_MTKBGF', 'CRYPTO_ECC', 'CRYPTO_ECDH',
              'CRYPTO_KPP', 'CRYPTO_KPP2')
 # IKCONFIG alone cannot distinguish an early probe from the guarded build.
@@ -349,6 +349,8 @@ def build(args: argparse.Namespace) -> None:
     sspm = getattr(args, 'sspm', False)
     mcupm = getattr(args, 'mcupm', False)
     retention = getattr(args, 'ufs_retention', False)
+    probe = getattr(args, 'ccci_probe', False)
+    require(not probe or retention, 'CCCI probe requires guarded UFS')
     require(not retention or mcupm, 'UFS retention requires MCUPM')
     require(not mcupm or sspm, 'MCUPM requires the SSPM profile')
     require(not sspm or pmic_keys, 'SSPM requires the IRQ-only profile')
@@ -391,6 +393,8 @@ def build(args: argparse.Namespace) -> None:
             enable_sspm(target, BUTTON_TREE, config, mcupm=mcupm)
         if retention:
             enable_retention(target, files)
+        if probe:
+            enable_ccci(target, config)
         expected[GAUGE_NAMES[-1]] = target.read_bytes()
     if infrared:
         check_ir(target)
@@ -431,6 +435,8 @@ if __name__ == '__main__':
                      help='enable the SSPM client and its SCMI transport')
     cli.add_argument('--mcupm', action='store_true',
                      help='enable the MCUPM time base on the SSPM profile')
+    cli.add_argument('--ccci-probe', action='store_true',
+                     help='check LK modem handoff without Linux power control')
     cli.add_argument('--ufs-retention', action='store_true',
                      help='enable UFS RTFF and verify reads before disk unlock')
     cli.add_argument('--pointer-buttons', action='store_true',

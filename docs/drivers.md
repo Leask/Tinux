@@ -352,6 +352,10 @@ firmware, memory or interrupts. Keep all seven files off the handset.
 
 - [x] Build the [matching daemon and plugin](network.md#arm64-plugin-baseline)
   on Debian 13 ARM64 and exercise simulated modem and port behavior.
+- [x] Check the LK header and reserved regions on the UFS profile.
+  Prepare a [passive probe](network.md#passive-modem-probe) offline.
+- [ ] Verify the probe on the handset. Keep modem power and data paths
+  disabled, without opening character devices or reading raw tags.
 - [ ] Prepare an installable version with upgrade and removal tests.
   Check CCCI, DPMAIF, power,
   SIM wiring and calibration storage. Start the modem offline first.

@@ -397,6 +397,50 @@ separates modem signaling from audio routing. The speaker-only profile
 does not establish either. Do not rely on this handset for emergency
 calls. 5G and SIM2 data remain unverified.
 
+#### Passive modem probe
+
+The [sleep comparison](power.md#next-sleep-comparison) found persistent
+modem requests. LK reported a loaded modem image despite the disabled
+Linux node. An LK handoff check and a Linux probe are separate steps.
+Neither proves that the modem slept or that radio transmission is off.
+
+1. On the running UFS retention profile, run
+   [titan2_ccci.py](../tools/titan2_ccci.py) with Python 3 and no
+   options. It reads the first 32 bytes of the LK device tree property
+   using the [driver layout](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci.h).
+   It checks the format 3 header, loaded flag, load errors, available
+   tag window, no-map reservations and conflicts with static ranges.
+   It never follows the pointer or reads the actual table. The test
+   phone passed with three shared areas and four modem memory areas.
+   The kernel exposes the driver with its control flags off. No WWAN
+   port was present.
+2. On the host add `--ccci-probe` to the
+   [guarded UFS build](power.md#ufs-retention-trial). Use the same
+   pinned kernel and two-entry loader. Only the Debian modem node's
+   status changes. Do not add either power-domain property, SIM GPIOs,
+   board ADC data or modem parameters. Keep the kernel command line
+   and initramfs unchanged. Retain two checked copies of the previous
+   signed image. The virtual disk tests cannot exercise this driver.
+3. A separate attended boot is required to verify the actual
+   [LK tables](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_lk.c#L217-L312).
+   The [probe](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L224-L302)
+   maps resources and registers wake sources, diagnostic files and
+   [five root-only character devices](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_cdev.c#L291-L348).
+   Some support mapping shared memory. Leave them closed. Avoid raw
+   tag dumps, debugfs commands and any modem service.
+4. After a separately approved test, run the same script with
+   `--bound`. Verify driver binding, root-only device permissions,
+   disabled controls, no DPMAIF binding and no WWAN ports. Count the
+   kernel success marker `modem set up by LK, left alone` without
+   exporting raw logs. Check the kernel error count, UFS readback,
+   Btrfs counters and Wi-Fi management. On failure preserve the
+   previous boot profile. Never substitute missing handoff data.
+
+Keep power control, modem startup, SIM access, calibration, network
+registration and calls out of this test. The driver skips its modem
+sleep record when the host interface is inactive. A successful probe
+can establish readiness for a later power experiment only.
+
 #### ARM64 plugin baseline
 
 A fresh Debian 13 ARM64 guest built the matching daemon and plugin

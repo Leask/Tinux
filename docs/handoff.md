@@ -175,6 +175,9 @@ readback before opening userdata. Retain the previous signed boot
 images. The UFS clock blocker cleared but deep sleep is still unproven.
 [Compare modem requests](power.md#next-sleep-comparison) without
 forcing clocks, switching modem power or masking hardware requests.
+The [passive CCCI probe](network.md#passive-modem-probe) is an
+offline candidate. Keep the UFS profile for recovery. Its device
+tree already contains a loaded-image header on the test handset.
 
 ## Evidence and limits
 
