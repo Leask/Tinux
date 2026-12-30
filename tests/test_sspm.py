@@ -11,7 +11,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+import titan2_mbox as mbox  # noqa: E402
 import titan2_gpu as menu  # noqa: E402
+import titan2_ufs as ufs  # noqa: E402
 import titan2_sspm as sspm  # noqa: E402
 from usb_wire import sha  # noqa: E402
 
@@ -225,3 +227,92 @@ class SspmTreeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'SHA-256'):
             sspm.enable(self.path, sha(self.before), self.config)
         self.assertEqual(self.path.read_bytes(), self.before)
+
+
+class MailboxPatchTest(unittest.TestCase):
+    def test_optional_resource_and_guarded_write(self):
+        body = 'res = lookup();\n' + mbox.MAP + 'irq();\n' + mbox.WRITE
+        patched = mbox.patch(body)
+        self.assertIn('if (res) {', patched)
+        self.assertEqual(patched.count('devm_ioremap_resource('), 1)
+        self.assertLess(patched.index('if (res)'), patched.index('devm_'))
+        self.assertIn('goto mtk_mbox_probe_fail;', patched)
+        self.assertIn(mbox.GUARD + mbox.WRITE, patched)
+        self.assertEqual(patched.count('irq();'), 1)
+        with self.assertRaisesRegex(ValueError, 'unexpected mailbox'):
+            mbox.patch(patched)
+
+    def test_reject_missing_or_duplicate_sites(self):
+        for src in [mbox.MAP, mbox.WRITE, 2 * mbox.MAP + mbox.WRITE,
+                    mbox.MAP + 2 * mbox.WRITE]:
+            with self.assertRaisesRegex(ValueError, 'unexpected mailbox'):
+                mbox.patch(src)
+
+    def test_reject_drift_and_symlinks(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / mbox.DRIVER
+            path.parent.mkdir(parents=True)
+            body = (mbox.MAP + mbox.WRITE).encode()
+            path.write_bytes(body)
+            with self.assertRaisesRegex(ValueError, 'revision'):
+                mbox.apply(root)
+            self.assertEqual(path.read_bytes(), body)
+            other = path.rename(root / 'other.c')
+            path.symlink_to(other)
+            with patch.object(mbox, 'PIN', sha(body)):
+                with self.assertRaisesRegex(ValueError, 'regular'):
+                    mbox.apply(root)
+            self.assertEqual(other.read_bytes(), body)
+
+
+class RetentionTest(unittest.TestCase):
+    def test_entry_order(self):
+        src = (ROOT / 'tools/crypt_init.sh').read_bytes()
+        checked = ufs.guarded_init(src)
+        self.assertEqual(checked.count(ufs.BEFORE_WRITE), 1)
+        self.assertLess(checked.index(b'cryptsetup luksUUID'),
+                        checked.index(ufs.BEFORE_WRITE))
+        self.assertLess(checked.index(ufs.BEFORE_WRITE),
+                        checked.index(b'\nopen_target\n'))
+        with self.assertRaisesRegex(ValueError, 'entry point'):
+            ufs.guarded_init(checked)
+
+    def test_only_direct_reads(self):
+        src = (ROOT / 'tools/ufs_retention.sh').read_text()
+        self.assertIn('test "$$" = 1', src)
+        self.assertIn('test "$kind" = board', src)
+        self.assertIn('test "$count" = 5', src)
+        self.assertIn('of=/run/sample bs=4096 iflag=direct', src)
+        self.assertIn('/tinux-window check /tinux-layout', src)
+        for word in ('open_target', 'target-open', 'echo auto', '/run/fixture'):
+            self.assertNotIn(word, src)
+
+    @unittest.skipUnless(shutil.which('dtc') and shutil.which('fdtput'),
+                         'requires device tree tools')
+    def test_dtb_and_guard_are_paired(self):
+        with tempfile.TemporaryDirectory() as d:
+            dtb = Path(d) / 'test.dtb'
+            before = subprocess.check_output(
+                ['dtc', '-q', '-I', 'dts', '-O', 'dtb'], input=SOURCE)
+            dtb.write_bytes(before)
+            original = (ROOT / 'tools/crypt_init.sh').read_bytes()
+            files = {'tinux-crypt': original}
+            with patch.object(ufs, 'MCUPM_TREE', sha(before)):
+                for key in ('tinux-virtual', 'tinux-permit', 'tinux-retention'):
+                    with self.assertRaisesRegex(ValueError, 'installed disk'):
+                        ufs.enable(dtb, files | {key: b'bad'})
+                with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                    ufs.enable(dtb, files)
+                self.assertEqual(dtb.read_bytes(), before)
+                self.assertEqual(files, {'tinux-crypt': original})
+                ref = Path(d) / 'ref.dtb'
+                ref.write_bytes(before)
+                subprocess.run(['fdtput', ref, '/soc@0/ufshci@112b0000',
+                                'mediatek,ufs-rtff-mtcmos'], check=True)
+                with patch.object(ufs, 'TREE', sha(ref.read_bytes())):
+                    ufs.enable(dtb, files)
+                self.assertEqual(dtb.read_bytes(), ref.read_bytes())
+                self.assertEqual(files['tinux-crypt'], ufs.guarded_init(original))
+                self.assertEqual(files['tinux-retention'],
+                                 (ROOT / 'tools/ufs_retention.sh').read_bytes())

@@ -22,6 +22,7 @@ from titan2_port import (  # noqa: E402
     properties,
 )
 from titan2_sspm import MCUPM_DRIVERS, enable as enable_sspm  # noqa: E402
+from titan2_ufs import enable as enable_retention  # noqa: E402
 from titan2_wifi import CONN, WIFI, validate_kernel, wifi_tree  # noqa: E402
 from ufs_inventory import require  # noqa: E402
 from usb_wire import sha  # noqa: E402
@@ -56,7 +57,7 @@ BOOT_PROBES = '184aca66f91ab52635943f9be6f66db1e9fbd1df8f2063e518256af7b5bc41de'
 OTG_HANDOVER = '4022ede749506060dc59b4cbe59d2cb40c6dec58e990cd079c8642e9f345e514'
 INFRARED = '52002e5915774f6f0b263cf0b2cc3a9e2176e8d909d62283cb314b308a31f143'
 PMIC_KEYS = '45708373b4515a9d98cb408ede852263bc20b45c9973f71799843c4c09df7766'
-MCUPM_KERNEL = 'f3c1bc1c87d9fc4b765b1d980c230100d940000787a0b95d3324237880ad06e1'
+MCUPM_KERNEL = 'ebfbabe4afd914fc038bd50f7a268099bec4c08ca178cddb7451b025dd660829'
 
 
 def check_config(old: bytes, new: bytes, *, desktop: bool = False,
@@ -347,6 +348,8 @@ def build(args: argparse.Namespace) -> None:
     pmic_keys = getattr(args, 'pmic_keys', False)
     sspm = getattr(args, 'sspm', False)
     mcupm = getattr(args, 'mcupm', False)
+    retention = getattr(args, 'ufs_retention', False)
+    require(not retention or mcupm, 'UFS retention requires MCUPM')
     require(not mcupm or sspm, 'MCUPM requires the SSPM profile')
     require(not sspm or pmic_keys, 'SSPM requires the IRQ-only profile')
     require(not pmic_keys or getattr(args, 'pointer_buttons', False),
@@ -386,6 +389,8 @@ def build(args: argparse.Namespace) -> None:
         pointer_buttons(target)
         if sspm:
             enable_sspm(target, BUTTON_TREE, config, mcupm=mcupm)
+        if retention:
+            enable_retention(target, files)
         expected[GAUGE_NAMES[-1]] = target.read_bytes()
     if infrared:
         check_ir(target)
@@ -426,6 +431,8 @@ if __name__ == '__main__':
                      help='enable the SSPM client and its SCMI transport')
     cli.add_argument('--mcupm', action='store_true',
                      help='enable the MCUPM time base on the SSPM profile')
+    cli.add_argument('--ufs-retention', action='store_true',
+                     help='enable UFS RTFF and verify reads before disk unlock')
     cli.add_argument('--pointer-buttons', action='store_true',
                      help='map Func1/2 to left/right mouse buttons in Debian')
     cli.add_argument('--infrared', action='store_true',

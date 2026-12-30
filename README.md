@@ -150,8 +150,10 @@ retained motion and scrolling. [Two short battery sleeps](docs/power.md#battery-
 ended on an RTC alarm and a power press respectively. Neither reached
 the deepest power state. [Short presses](docs/graphics.md#idle-and-lock-defaults)
 now request suspend in the tested GNOME session. Automatic suspend
-stays off. The [SSPM trial](docs/power.md#sspm-and-scmi) also woke on
-schedule, with no measured time in the deepest state.
+stays off. The [SSPM and MCUPM trials](docs/power.md#mcupm-time-base)
+and the [UFS retention trial](docs/power.md#ufs-retention-trial) woke
+on schedule. UFS passed readback before unlock and no longer blocked
+the clock check. The deepest state still recorded zero time.
 
 The [infrared driver](docs/drivers.md#infrared-transmitter) reported
 pulse, carrier and duty cycle support on the phone. Emission and timing

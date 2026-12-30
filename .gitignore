@@ -70,6 +70,7 @@
 !/tests/side_buttons_arm64.py
 !/tests/test_side_buttons.py
 !/tests/test_sspm.py
+!/tests/retention_qemu.py
 !/tests/test_pmic_buttons.py
 !/tests/test_wifi.py
 !/tests/test_bluetooth.py
@@ -130,6 +131,9 @@
 !/tools/titan2_otg.py
 !/tools/titan2_ir.py
 !/tools/titan2_sspm.py
+!/tools/titan2_ufs.py
+!/tools/ufs_retention.sh
+!/tools/titan2_mbox.py
 !/tools/titan2_buttons.py
 !/tools/titan2_sensors.py
 !/tools/titan2_gpu.py

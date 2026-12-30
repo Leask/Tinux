@@ -416,9 +416,9 @@ This establishes short wake paths only. Standby drain is unmeasured.
   acknowledgement bit. Keep the PLL abort protection enabled.
 - Compare the [same-board sleep configuration](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-all.dts#L98-L129)
   one dependency at a time. The live tree already uses display IOMMU
-  translation. The first trial below enables the built-in SSPM path.
-  MCUPM remains disabled. Its client, tinysys IPI, RPMsg mailbox and
-  MTK mailbox are modules on a system with module loading locked.
+  translation. The first trial enabled the built-in SSPM path.
+  On that build MCUPM was disabled. Its client, tinysys IPI, RPMsg
+  mailbox and MTK mailbox were modules with module loading locked.
   Check the dependencies separately from the failed SCP sensor trial.
   Keep UFS power gating separate. The live UFS node disables MCQ and
   omits `mediatek,ufs-rtff-mtcmos`.
@@ -477,15 +477,31 @@ kernel configuration digest. Preserve the previous signed image off
 the handset. The [UFS option](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/ufs/host/ufs-mediatek.c#L1300-L1306)
 can cycle storage power at probe and requires independent review.
 
-The candidate passed 214 host tests and nine encrypted guest scenarios.
-Two independent menu builds produced identical unsigned images from
-the same kernel and inputs. The live preflight matched the SSPM
-handset. None of these checks exercise the new firmware client.
-On the first boot check for eight mailboxes, the alive response and
-the initial time base. During an attended RTC cycle check that both
-clients freeze and restore their time bases and that the encrypted
-filesystem, swap and lock screen survive. Measure the counters below
-before drawing any conclusions about depth.
+On the first hardware boot the client registered eight IPI channels,
+received a positive firmware response and set the time base. Both SSPM
+and MCUPM froze and restored their time bases across a 20 s RTC test on
+battery. The MT6685 alarm arrived on time, with a single wake interrupt.
+The kernel reported one successful suspend, no failures and a locked
+desktop. Both Btrfs mounts, the 8 GiB swapfile and SSH were available
+again. The entry-time UFS gate still blocked Vcore.
+
+| Tested configuration | SoC sleep | Change in boottime minus monotonic | 26 MHz off | Vcore off |
+| --- | ---: | ---: | ---: | ---: |
+| SSPM | 17.619 s | 17.621 s | 0 | 0 |
+| SSPM and MCUPM | 17.976 s | 17.979 s | 0 | 0 |
+| SSPM, MCUPM and UFS retention | 18.181 s | 18.183 s | 0 | 0 |
+
+These runs establish timed wake and firmware communication. The
+off-time counters still show shallow sleep. The difference in elapsed
+time includes variations in desktop preparation and RTC rounding.
+
+The first MCUPM boot also logged an invalid resource followed by a
+missing init register for mailbox 0. The [MT6878 client](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-mcupm.c#L374-L398)
+documents the absence of this register. The pinned
+[mailbox adjustment](../tools/titan2_mbox.py) skips mapping that absent
+optional resource. It rejects writes to a missing register and still
+fails probe if a declared init resource cannot be mapped. No new
+register address or firmware command is introduced.
 
 ### Interpreting the sleep counters
 
@@ -510,6 +526,87 @@ also changes [runtime suspend and resume](https://github.com/Serlk/titan2-linux/
 Any later test must account for the live encrypted root and swap even
 before the first screen-off test. Keep the PLL abort guard, storage
 checks and normal firmware masks intact.
+
+### UFS retention trial
+
+The opt-in `--ufs-retention` switch in [the builder](../tools/titan2_gpu.py)
+requires the MCUPM profile. Relative to that tree it adds only
+`mediatek,ufs-rtff-mtcmos` on the existing host. Keep MCQ disabled and
+preserve the existing rail configuration. The intent is to gate the
+host power domain while holding state in retention flip-flops. This
+does not request a power cycle of the flash memory itself. The [driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/ufs/host/ufs-mediatek.c#L2463-L2535)
+skips a redundant system transition if runtime PM already suspended
+the host. It does not check the firmware return value. Actual power
+savings require independent measurement.
+
+The [disk guard](../tools/ufs_retention.sh) runs at each boot of this
+profile after normal read-only checks of the layout and LUKS identity.
+It waits up to ten one-second intervals for runtime suspend, then uses
+direct I/O to read the five pinned GPT regions again. The host must
+be active after the first read. Size and digest checks must pass,
+followed by the original whole-device read-only check, before the
+normal path can open the write window for userdata. This adds some
+boot latency. It cannot protect against a failed driver probe, a hung
+read or later I/O failure. Keep both previous signed images offline.
+A rollback restores boot code only.
+
+For an attended test, watch for `TINUX_UFS_READBACK_OK` before
+`TINUX_USERDATA_RW`. A rejection at `ufs-controller`, `ufs-idle` or
+`ufs-readback` must never prompt for the disk passphrase. Use the
+known-good boot image to recover. After a successful boot verify Btrfs
+device error counters and kernel I/O errors before and after a wake.
+Do not force power domains off or mask hardware requests.
+
+Pass `--retention` to the encrypted QEMU suite to repeat the tests.
+The [fixture](../tests/retention_qemu.py) models PM status in RAM and
+uses real direct reads on the virtual UFS disk. The suite exercises
+twelve scenarios. Failure to suspend, failure to resume and a mismatch
+on the fifth read each stopped with zero observed writes, before the
+prompt. The guest does not exercise MediaTek power hardware.
+
+The first UFS retention boot passed the read-only guard. The kernel
+logged runtime suspend 6.475 s after boot and verified readback at
+6.613 s. GNOME, key-only SSH, both Btrfs mounts and the swapfile were
+available after unlock. The two probe errors disappeared. Both firmware
+clients replied and MCUPM registered all eight channels. The kernel log
+contained no errors. All five Btrfs device error counters were zero.
+
+The first 20 s battery RTC test woke on schedule with the desktop
+locked, no pending alarm and SSH back. The interval includes GNOME
+preparation and rounding to the alarm second. The clock delta was
+18.183 s. Both firmware time bases resumed. There were no new kernel
+errors or Btrfs device errors. This is one short test on one handset.
+
+At entry the low power-domain status word changed from `0x3f` on
+the preceding kernel to `0x0f`. Neither `ufs0` nor `ufs0-phy` was
+listed as powered. The BL31 view showed no blocking PERI or hardware
+clock gates. The SPM still reported no off time for either 26 MHz or
+Vcore and `deepest=0`. The change removed the observed UFS blocker.
+Standby energy savings remain unmeasured.
+
+### Next sleep comparison
+
+- The [same-board clock defaults](https://github.com/Serlk/titan2-linux/commit/15a27e9b154fa6b5120f16bc5768ca3badfae0fa)
+  match. All CPUs were marked for system suspend. UNIVPLL, MMPLL,
+  MSDCPLL and UFSPLL read off at entry. There were no software
+  requests. Keep the PLL abort guard and the standard request masks.
+- The APU completed its initial deep idle handshake before suspend.
+  [Serlk's measurements](https://github.com/Serlk/titan2-linux/commit/774ab96665320dbd6481c917f3de1175a2adace7)
+  show that both ARE bits are high while awake. The SPM drops REQ
+  later in the bus transition. The entry sample alone cannot prove
+  that ACK was stuck.
+- The MD requests remained, including 26 MHz and Vcore. The separate
+  SRCLKEN_RC snapshot showed FPM requests from md1, md2, md3, mdrf
+  and mmw. The LK header reports an image loaded, while Linux still
+  has the modem node disabled. This is a lead only. [CCCI suspend](https://github.com/Serlk/titan2-linux/commit/92294c1)
+  leaves LK's modem alone. A passive probe alone cannot release
+  these requests. The [CCIF clock release](https://github.com/Serlk/titan2-linux/commit/74872db)
+  runs after the modem reaches READY under Linux.
+- Do not use a start/stop cycle as a passive test. The [power
+  sequence](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L401-L443)
+  changes the domain, clocks and flight mode. The driver documents
+  a missing downstream UFS I/O hold during that change. Account for
+  both the encrypted root and swap before considering it.
 
 ### Remaining checks
 

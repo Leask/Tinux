@@ -401,9 +401,14 @@ automatic probing by ModemManager before exposing a live port.
 - [x] [SSPM and SCMI](power.md#sspm-and-scmi) initialized. Verified firmware
   acceptance and time synchronization through a timed suspend on battery.
   The 26 MHz and Vcore off counters stayed at zero.
-- [ ] Verify the [MCUPM time base](power.md#mcupm-time-base) on hardware.
-  Compare the [entry and wake records](power.md#interpreting-the-sleep-counters)
-  to the SSPM-only run before considering UFS power changes.
+- [x] The [MCUPM time base](power.md#mcupm-time-base) survived an RTC
+  wake. The revised kernel also handled the absent init register.
+- [x] [UFS controller retention](power.md#ufs-retention-trial) passed
+  direct readback before unlock and one short RTC wake with no storage
+  errors. The entry-time UFS clock blocker cleared.
+- [ ] Compare [modem requests](power.md#next-sleep-comparison) against
+  the previous sleep. Separate LK handoff, Linux probe and modem power.
+  Neither the 26 MHz clock nor Vcore has switched off yet.
 - [ ] Keep automatic suspend off. Investigate [sleep depth](power.md#sleep-depth)
   and repeat wake checks before longer tests. Check charger and audio
   after resume. Repeat with Bluetooth and modem separately. Check calls

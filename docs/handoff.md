@@ -168,11 +168,13 @@ both key IRQ pairs after a cold start, then one RTC wake and one power-key
 wake. The 26 MHz clock and Vcore stayed on throughout both sleeps.
 Leave idle suspend disabled. The operator enabled [manual suspend](graphics.md#idle-and-lock-defaults)
 on short power presses for the logged-in user. Rapid presses can be
-ignored during sleep preparation or just after resume. See the
-[SSPM trial](power.md#sspm-and-scmi) and the offline
-[MCUPM candidate](power.md#mcupm-time-base) before extending the tests.
-Compare the entry-time hardware clock gates separately from software
-requests. Keep UFS power control unchanged for this comparison.
+ignored during sleep preparation or just after resume. The [MCUPM trial](power.md#mcupm-time-base)
+and [UFS retention build](power.md#ufs-retention-trial) each passed a
+short RTC wake. The current handset checks UFS idle and direct GPT
+readback before opening userdata. Retain the previous signed boot
+images. The UFS clock blocker cleared but deep sleep is still unproven.
+[Compare modem requests](power.md#next-sleep-comparison) without
+forcing clocks, switching modem power or masking hardware requests.
 
 ## Evidence and limits
 

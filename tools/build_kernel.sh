@@ -272,6 +272,9 @@ case "${TINUX_MCUPM:-0}" in
     1)
         test "${TINUX_PMIC_KEYS:-0}" = 1
         test "${TINUX_SENSORS:-0}" = 0
+        mbox=$tools/titan2_mbox.py
+        test -f "$mbox" || mbox=$cfg/titan2_mbox.py
+        python3 -IB "$mbox" "$src"
         printf '%s\n' CONFIG_MTK_MBOX=y CONFIG_RPMSG_MTK_MBOX=y \
             CONFIG_MTK_TINYSYS_IPI=y CONFIG_MTK_MCUPM=y >> "$fragment"
         ;;
