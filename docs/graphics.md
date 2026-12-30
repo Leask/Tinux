@@ -727,3 +727,107 @@ The separate Debian arm64 guest parsed a media-only UCM test profile
 against libasound 1.2.14 with a placeholder card ID. This established
 the PCM mappings only. Keep the original GPL license on derivative
 profiles and verify target discovery on the phone.
+
+### Built-in speaker on Debian 13
+
+The owner heard both 16-bit and 32-bit test pulses on the internal
+speaker, then confirmed playback in Chrome from GNOME. The first very
+quiet pulses were inaudible. The playback pointer advancing, the
+amplifier reporting clock lock and the ASoC speaker path switching on
+were useful diagnostics. None of these confirmed audible sound alone.
+
+The handset used Debian Stable's alsa-ucm-conf 1.2.14-1, PipeWire 1.4.2
+and WirePlumber 0.5.8. No new kernel or reboot was needed after the
+first audio boot. The change only covers media playback on the native
+display entry. It does not configure the receiver, USB-C headset,
+microphones or call audio.
+
+The private speaker-only adaptation of the pinned Serlk profiles keeps
+the upstream license. It has one HiFi verb and one Speaker device.
+
+- The master file lives under `/usr/share/alsa/ucm2/Titan2/`.
+  The link `conf.d/Titan2/Titan2.conf` relative to the UCM root points
+  to `../../Titan2/Titan2.conf`. Opening `hw:Titan2` through libasound
+  resolved the speaker playback device to `hw:Titan2,1`.
+- BootSequence switches the speaker off, clears the two DL1 to I2SOUT4
+  routes and resets Speaker Volume to zero. The HiFi verb enables
+  the corresponding CH1 and CH2 routes before PipeWire opens the PCM.
+  DisableSequence removes both in reverse order.
+- The Speaker device selects stereo PCM 1, playback priority 100.
+  Its enable sequence sets the tested raw volume before switching the
+  speaker on. Disable switches it off before setting the volume to zero.
+  Omit PlaybackMixerElem and PlaybackVolume in this version.
+- Install the [WirePlumber fragment](../configs/80-tinux-speaker.conf)
+  under `/etc/wireplumber/wireplumber.conf.d/`. It matches only the
+  Titan2 card and keeps desktop volume in the
+  [software mixer](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/alsa.html).
+  The kernel control has no dB information. The software setting does
+  not restrict applications with direct access to the ALSA controls.
+
+Pause clients before any profile change. During discovery the Speaker
+enable sequence also left the switch off and volume zero. After removing
+the temporary video-only override we reloaded the user service manager
+and restarted WirePlumber. Verify one HiFi speaker output, software
+mixing and no capture node. Mute that output at a low level and check
+the mute survives a WirePlumber restart **before** enabling the speaker
+sequence. Check application mute separately. Inspect the default device
+with `wpctl inspect @DEFAULT_AUDIO_SINK@` and its volume with
+`wpctl get-volume @DEFAULT_AUDIO_SINK@`.
+
+The desktop used 48 kHz stereo S32_LE. Only PCM 1 playback opened.
+One DL0 missing-backend message occurred during discovery. DL0 is the
+separate codec path and stayed closed in the browser test. No FS199x
+fault was reported. To isolate audio again, pause playback and mute,
+restore the temporary video-only service profile, reload the user
+manager and restart WirePlumber. Check all PCM directions have closed.
+
+#### Interpreting the volume control
+
+The tested software mixer keeps the ALSA control fixed. The GNOME
+percentage applies another gain. For example, at 50% the stored
+channel factor was 0.125, about −18 dB. A raw ALSA value of 768
+displayed as 75% on the 0–1023 scale. That percentage describes the
+control position, not sound pressure.
+
+Serlk's [HiFi settings](https://github.com/Serlk/titan2-tools/blob/d3f83853e8f01f7ab197faa5756c0a5945d2cd7a/tools/ucm/Titan2/HiFi.conf#L50-L74)
+start the speaker at 768 and expose the mixer to userspace.
+The [FS199x driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/sound/soc/codecs/fs199x.c)
+initializes it at 959 and does not specify a dB curve. Another Titan 2
+port [reports 896 and about 0.094 dB per step](https://github.com/npushkarev/titan2-linux/blob/104fd4346d5b31b258988df12ab636ed8cc77c67/platform-driver/native-audio/README.md#L41-L56).
+Its [actual loader](https://github.com/npushkarev/titan2-linux/blob/104fd4346d5b31b258988df12ab636ed8cc77c67/ansible/roles/titan2_native_audio/files/audio-load#L34-L36)
+overrides both limits to 1023 on a different driver. That setting was
+not tested here. None of those figures establishes a safe acoustic limit.
+
+The owner found 768 quiet. With the system slider at 50% and one active
+Chrome stream, we briefly stepped the speaker control from 768 to 896 in
+increments of 16. The control returned to 768 after the nine steps.
+The driver logged no amplifier protection event. This short comparison
+does not establish sustained output, distortion or thermal limits.
+
+The next trial changed the Speaker enable level to 896 with playback
+paused. WirePlumber restarted with the output muted at 50%. Both the
+ALSA control and the amplifier read back 896 during playback. Returning
+to 768 requires only the previous `HiFi.conf` and a WirePlumber restart
+with playback paused and the output muted. This round tested service
+restarts. The next cold boot and a new login still need checking.
+
+#### Rebuild the speaker profiles offline
+
+Use the [pinned source directory](https://github.com/Serlk/titan2-tools/tree/d3f83853e8f01f7ab197faa5756c0a5945d2cd7a/tools/ucm/Titan2)
+from the external project. Set `UCM_SOURCE` to this directory and
+`WORK` to a private directory outside the checkout. Each output
+directory must be new. The helper only writes files and has no
+installer or device access.
+
+```sh
+python3 -I -B tools/titan2_speaker.py "$UCM_SOURCE" "$WORK/discovery"
+python3 -I -B tools/titan2_speaker.py "$UCM_SOURCE" "$WORK/quiet" --level 768
+python3 -I -B tools/titan2_speaker.py "$UCM_SOURCE" "$WORK/trial" --level 896
+```
+
+All three variants reproduce the profiles used in the lab. The two
+files from the 896 build matched the installation byte for byte.
+Keep these generated GPL-2.0-or-later files outside the project.
+Always begin new board testing with discovery and verify the physical
+outputs separately. Never assume the 896 trial is safe on another
+device.

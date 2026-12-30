@@ -110,11 +110,13 @@ default redraw behavior on this path. Preserve both signed builds.
 Review [driver gaps](graphics.md#driver-inventory-after-the-first-trial)
 separately. Keep unsigned builds and device evidence private.
 
-The [first audio boot](graphics.md#first-audio-boot) registered the card.
-Check the WirePlumber profile before testing desktop audio. The probe
-used video-only mode and left the GNOME mixer on a virtual output.
-Check active playback streams before changing profiles. Preserve the
-prior native image and the new bootable audio image separately.
+After the [first audio boot](graphics.md#first-audio-boot), the owner
+confirmed [internal speaker playback](graphics.md#built-in-speaker-on-debian-13)
+in Chrome. The temporary WirePlumber video-only override was removed.
+Check the Titan2 UCM profile, the software mixer and both application
+and sink mute states before adjusting gain. Pause playback before
+changing profiles. Keep both the native display and audio boot images.
+Capture and telephony have not been tested.
 
 ## Evidence and limits
 

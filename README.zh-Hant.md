@@ -80,7 +80,7 @@ sh tools/check.sh
 
 [顯示與輸入實測](docs/graphics.md)已確認主螢幕雙指觸控、鍵盤觸控板事件與背光調節。首次測試使用 simpledrm。[原生顯示版](docs/graphics.md#verified-native-display-boot)已登入 GNOME Wayland，主螢幕由 MediaTek DRM 驅動，Shell 已開啟 Panthor。移除強制完整重繪設定並重新登入後，已確認游標正常，沒有留下黑點。Mesa 26.3.3 在取得繪圖裝置權限後，已用 Mali-G615 完成繪圖和像素讀回。預設 Mesa 25.0.7 使用軟體繪圖。
 
-[音訊版首次開機](docs/graphics.md#first-audio-boot)已在實機辨識 Titan2 音效卡和五個 PCM 裝置。第一輪暫停桌面接管音效卡，確認註冊狀態，未播放或錄音。
+[內建喇叭](docs/graphics.md#built-in-speaker-on-debian-13)已在實機播出 ALSA 測試音和 GNOME 桌面上的 Chrome 影片聲音。手機另裝了只啟用喇叭的 UCM 設定。麥克風、聽筒、耳機和通話音訊尚未驗證。
 
 實機已安裝 [Debian Stable GNOME 48](docs/graphics.md#debian-stable-desktop-preparation)，預設使用 [GDM 密碼登入](docs/graphics.md#installed-login-and-desktop-policy)，已在 simpledrm 版驗證鎖定、解鎖、登出、切回文字終端和鑰匙圈解鎖。UDisks 已確認略過所有內部 UFS 磁碟、分區及解密後的根裝置。
 

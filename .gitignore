@@ -17,6 +17,7 @@
 !/.github/workflows/checks.yml
 
 !/configs/
+!/configs/80-tinux-speaker.conf
 !/configs/titan2_wifi.config
 !/configs/titan2_gpu.config
 !/configs/99-tinux-ufs.rules
@@ -85,6 +86,7 @@
 !/tests/test_rescue.py
 !/tests/test_scsi.py
 !/tests/test_titan2_gauge.py
+!/tests/test_titan2_speaker.py
 !/tests/test_tools.py
 !/tests/test_ufs.py
 !/tests/test_ufs_trial.py
@@ -103,6 +105,7 @@
 !/tools/titan2_gpu.py
 !/tools/titan2_tphy.py
 !/tools/titan2_port.py
+!/tools/titan2_speaker.py
 !/tools/enroll_ssh.sh
 !/tools/enroll_wifi.sh
 !/tools/tinux_wifi.sh

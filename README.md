@@ -151,9 +151,10 @@ and Panthor open in Shell. After a fresh login with GNOME's default
 redraw settings, the owner confirmed the pointer left no black specks.
 The third menu entry retains simpledrm.
 
-The [audio build](docs/graphics.md#first-audio-boot) registered the Titan2
-ALSA card and five PCM devices. The first test kept desktop audio isolated.
-It checked registration and routing without playback or capture.
+The [built-in speaker](docs/graphics.md#built-in-speaker-on-debian-13)
+played direct ALSA test tones and media from Chrome on the GNOME desktop.
+The handset uses a separate speaker-only UCM profile. Microphone, receiver,
+headset and call audio remain unverified.
 
 The [installed menu](docs/graphics.md#installed-boot-menu) starts Debian
 after three seconds. Press a volume key during the countdown to stop it
