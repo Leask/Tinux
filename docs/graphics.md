@@ -1020,3 +1020,10 @@ The speaker control stayed at 1023, software volume returned to 28%
 and the source remained muted. Do not copy these volume
 settings to another speaker. ASoC uses `dev_err_once` here.
 Check for `DL0_FE` again after a fresh kernel boot and desktop login.
+
+On the next kernel boot, a fresh GNOME login showed no DL0 error.
+The same two stereo endpoints were present and the microphone stayed
+muted. Debian Stable's `rtkit` service was active with 14 real-time
+threads reported during the check. The previous RTKit warnings were
+absent. This check used service and route state only. It did not play
+or capture audio.

@@ -66,6 +66,7 @@
 !/tests/test_wifi.py
 !/tests/test_bluetooth.py
 !/tests/test_boot_probes.py
+!/tests/test_otg.py
 !/tests/test_sensors.py
 !/tests/test_gpu.py
 !/tests/test_tphy.py
@@ -116,6 +117,7 @@
 !/tools/bind_bluetooth.py
 !/tools/titan2_bluetooth.py
 !/tools/titan2_boot_probes.py
+!/tools/titan2_otg.py
 !/tools/titan2_sensors.py
 !/tools/titan2_gpu.py
 !/tools/titan2_tphy.py

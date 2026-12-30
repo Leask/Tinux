@@ -119,6 +119,19 @@ USB consumers, native display, render node, temperature and journal on
 hardware. Check the [PipeWire profile](graphics.md#titan-2-pcm-probing)
 after a fresh desktop login.
 
+### Retesting after a fresh login
+
+The first phone boot with the probe fixes matched the new kernel build ID.
+At the GNOME login checkpoint the kernel error count was zero, including
+both T-PHY messages, the MMSYS and Realm messages, and the DL0 audio
+error. Console log level remained 4. Both USB PHY consumers, the MTU3 and
+xHCI drivers, the native panel and the Panthor render node were present.
+The encrypted root and swap mounts, 8 GiB swap, Wi-Fi, SSH and time sync
+were up with no failed system units. The owner saw a clean unlock screen.
+
+The later keyboard test reproduced an older [host disconnect failure](power.md#usb-host-disconnect).
+Treat boot, keyboard input, detach and the next attachment as separate checks.
+
 ## 1. Bluetooth and local controls
 
 - [x] [Bluetooth with Wi-Fi](network.md#bluetooth-on-the-native-display-build).

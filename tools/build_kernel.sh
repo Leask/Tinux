@@ -137,6 +137,17 @@ case "${TINUX_BOOT_PROBES:-0}" in
     *) echo 'Invalid TINUX_BOOT_PROBES' >&2; exit 2 ;;
 esac
 
+case "${TINUX_OTG_HANDOVER:-0}" in
+    0) ;;
+    1)
+        test "${TINUX_BOOT_PROBES:-0}" = 1
+        otg=$tools/titan2_otg.py
+        test -f "$otg" || otg=$cfg/titan2_otg.py
+        python3 -IB "$otg" "$src"
+        ;;
+    *) echo 'Invalid TINUX_OTG_HANDOVER' >&2; exit 2 ;;
+esac
+
 kbuild() {
     make ARCH=arm64 LLVM=-21 O="$out" -j"${JOBS:-4}" "$@"
 }

@@ -315,6 +315,8 @@ can still display the previous Type-C roles. Count boost start and stop
 events separately from driver faults. Both observed starts had matching
 stops. A keyboard enumerated on the second interval. No USB enumeration
 errors, charger faults or repeat Wi-Fi timeouts appeared in these checks.
+See the [later disconnect analysis](#usb-host-disconnect) for a delayed
+host controller error missed in the initial review.
 
 Five idle samples covered all 23 SoC sensors and the battery. SoC readings
 ranged from 34.24 to 36.43 °C. Both CPU policies used `schedutil`.
@@ -408,3 +410,44 @@ In the same boot, the phone reported device role on the computer port,
 the configured charger limits and no charger faults. Wi-Fi SSH, clock
 sync, swap and the Mali pixel readback worked. The earlier 9 V and
 keyboard-host tests have not been repeated on this build.
+
+### USB host disconnect
+
+A keyboard worked on the original power build and again after the
+[boot probe fixes](drivers.md#select-the-guarded-probe-build).
+The boost regulator switched off and the phone returned to sink and
+device roles. A retrospective check of 22 boots found a later failure
+in both of those runs. The xHCI Stop Endpoint command timed out 5.28
+and 5.45 seconds after the disconnect message. The kernel declared the
+host controller dead. The phone could still charge and accept SSH.
+
+The [USB core](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/usb/core/hub.c)
+logs disconnect before tearing down endpoints. The
+[MTU3 role worker](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/usb/mtu3/mtu3_dr.c)
+can switch the shared port to device mode while cleanup is pending.
+The timing suggests a race. The logs alone cannot prove the cause.
+
+To build the isolated trial, add `TINUX_OTG_HANDOVER=1` to the
+guarded probe configuration and stage [the helper](../tools/titan2_otg.py)
+beside the other source helpers. Add `--otg-handover` to the menu
+builder's `--boot-probes --bluetooth --native` arguments. The two
+kernels use separate digest checks. The sensor experiment stays off.
+
+The candidate keeps the initial controller registration. On this
+single-port layout TCPM owns VBUS. When leaving an actual host session,
+remove only the xHCI child before forcing device mode or switching the
+PHY. Its [remove callback](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/usb/host/xhci-mtk.c)
+runs [usb_remove_hcd](https://docs.kernel.org/driver-api/usb/usb.html#c.usb_remove_hcd).
+The next host request re-creates the child after restoring the host mux
+and requires a bound driver. The role worker does not change the PD
+contract, charger limits or the physical boost control.
+
+On the phone, use Wi-Fi for inspection and keep USB login off.
+Start with the computer cable. Check a low-power keyboard twice,
+including the intervening return to a computer. Verify host and source
+roles, boost and HID binding each time. After each removal allow at
+least ten seconds for a delayed error. Check for a disabled boost,
+device and sink roles with the computer attached, and no new endpoint
+timeouts or host controller faults. A missing xHCI child is expected
+between host sessions after the first removal. Confirm actual typing
+locally. Avoid collecting input events and device identities.
