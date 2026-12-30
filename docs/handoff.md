@@ -123,6 +123,11 @@ on the phone and included in new encrypted root builds. Both the real
 GDM greeter and the returning desktop reported 200%. Keep the user's
 display preferences separate. Use a fresh greeter to verify future changes.
 
+For the next [radio trials](network.md#bluetooth-and-cellular-on-the-audio-build),
+start with Bluetooth and Wi-Fi coexistence. Check the modem plugin in
+an isolated builder before making any changes to cellular service.
+Do not combine these in a first boot.
+
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |

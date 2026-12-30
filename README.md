@@ -132,6 +132,11 @@ APT refresh passed. The first Wi-Fi build had a firmware timeout.
 The [revised build](docs/network.md#physical-result-with-the-change)
 completed one warm boot without it.
 
+The [radio audit](docs/network.md#bluetooth-and-cellular-on-the-audio-build)
+found Bluetooth and the modem disabled. It covers the shared Wi-Fi
+hardware and ModemManager compatibility. Neither radio has been tested
+on this installation.
+
 The [Type-C trial](docs/power.md#handset-power-and-usb-results) enabled
 Linux charger control on the Debian entry. The phone accepted 5 V from
 a computer and negotiated 9 V from a PD adapter. It powered a working

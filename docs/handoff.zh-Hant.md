@@ -38,6 +38,8 @@
 
 實機和後續加密根映像共用[主螢幕設定](graphics.md#native-panel-scale)。已從 GDM 登入畫面和返回後的使用者桌面分別讀到 200%。日後驗證請啟動真正的 GDM 登入畫面，鎖定桌面只會測到使用者設定。
 
+[下一輪無線裝置測試](network.md#bluetooth-and-cellular-on-the-audio-build)先驗證藍牙與 Wi-Fi 共存，保持模組鎖定和 USB 救援。數據機外掛須先在隔離環境解決 Debian 版本差異，另行測試。
+
 ## 證據和限制
 
 | 驗證環境 | 已觀察到的結果 | 尚待驗證 |

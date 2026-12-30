@@ -174,3 +174,101 @@ and the module lock remained available. Systemd had no failed units.
 The phone retained an IPv6 link-local address. The client interface had
 no IPv6 link-local address, so end-to-end IPv6 remains unverified.
 Cable removal, suspend and a full restore drill were outside this trial.
+
+## Bluetooth and cellular on the audio build
+
+These are separate bring-up tasks. The measurements below came from
+the running encrypted Debian system, its saved native display DTB and
+offline source checks. Neither radio was enabled during the audit.
+
+### Bluetooth first
+
+The phone had working Wi-Fi and SSH, no HCI controller and only WLAN
+in rfkill. `CONFIG_BT` and `CONFIG_BT_MTKBGF` were modules. Runtime
+module loading was locked and the running kernel had no installed
+module directory. The Debian Stable package simulation for BlueZ
+added only `bluez` and `libdw1t64`. PipeWire's
+`libspa-0.2-bluetooth` and the GNOME Bluetooth library were present.
+
+The [pinned board](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-wifi.dtsi#L188-L208)
+describes a MediaTek BGF controller sharing CONNINFRA with Wi-Fi. Both
+phandles matched on the saved disk tree. Enabling only the status of
+`/bt@18800000` on a temporary copy and comparing sorted decompilations
+changed one property. The modem stayed disabled. This did not exercise
+the driver. Keep the existing Wi-Fi builder's disabled-Bluetooth check.
+
+1. Try an opt-in built-in driver for the native Debian entry. Keep the
+   module lock, the simpledrm tree and USB Rescue. Keep the same handset's
+   [BT_Addr](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/bluetooth/btmtkbgf.c#L1302-L1357)
+   on encrypted storage. Do not embed it in a menu, image or public log.
+2. Defer the first probe until after unlock and Wi-Fi calibration.
+   [HCI registration queues power-on](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/net/bluetooth/hci_core.c#L2458-L2488)
+   even if bluetooth.service has not started. Preserve the driver's
+   [shared radio sequencing](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-conninfra.c#L1259-L1317).
+   A missing calibration file should leave Bluetooth off and Wi-Fi usable.
+3. With an independent console available, check new SSH connections and
+   Wi-Fi traffic in both directions before, during and after a short
+   discovery window. Stop discovery before pairing a known keyboard.
+   Check reconnection, then A2DP and HFP separately using
+   [WirePlumber's normal seat handling](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html).
+   [Serlk's results](https://github.com/Serlk/titan2-docs/blob/main/docs/STATUS.md#connectivity)
+   cover power and scans. Headsets still need verification.
+
+### Cellular data before calls
+
+The running kernel had `CONFIG_WWAN=y` and `CONFIG_MTK_CCCI=y`.
+The modem node was disabled and DPMAIF unbound. No WWAN port or
+ModemManager service was present. The [modem include](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-modem.dtsi)
+adds a power domain, SIM wiring and a fixed board ADC value. Verify the
+board assumptions before enabling this path.
+
+We checked the [mtk-ccci patch](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/mm-titan2/mm-mtk-ccci.patch)
+against [Debian source packages](https://deb.debian.org/debian/pool/main/m/modemmanager/).
+For each version we checked both archive hashes against the corresponding
+`.dsc`, accounted for the Debian patch series and ran
+`git apply --check` on the affected paths. All three textual checks
+passed. These are source checks only. No package was built or installed.
+
+| Source version | Static compatibility check |
+| --- | --- |
+| 1.24.0-1+deb13u1 (handset candidate) and 1.24.2-2 | The plugin uses `mm-bind.h` and `mm-call-at.h`. Both headers and the test fixture `fake-modem.h` are missing. |
+| 1.25.95-1 | The three headers exist. All three source versions lack the `mm_pkgsharedstatedir` Meson variable used by the patch. |
+
+Start with the [author's matching revision and options](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/mm-titan2/INSTALL.md)
+in an isolated builder. Compare the private interfaces with Stable.
+Build the daemon and plugin together, retain their upstream licenses
+and run the fake modem, MIPC port, SIM, bearer and SMS tests. Keep
+NetworkManager and the desktop on Stable. Avoid loading an Alpine binary
+into Debian's daemon.
+
+On the phone, use verified same-device calibration copies and a disposable
+writable layer, leaving the original Android partitions unmounted.
+Separate filesystem and RPC readiness from enabling the radio. Give
+ModemManager sole control of AT and MIPC. Start with a single SIM1
+data profile and IMS disabled. Confirm that SSH over Wi-Fi survives
+route changes. Check data usage, roaming and exposure of listening
+services before attaching to a carrier.
+
+[Serlk](https://github.com/Serlk/titan2-docs/blob/main/docs/STATUS.md)
+reports SIM1 IPv4 LTE, SMS and two-way VoLTE on another installation.
+Test SMS, IMS, the microphone, earpiece and return to media audio separately.
+[Mobian's call audio guide](https://wiki.debian.org/Mobian/AudioPhoneCallsDebuggingHints)
+separates modem signaling from audio routing. The speaker-only profile
+does not establish either. Do not rely on this handset for emergency
+calls. 5G and SIM2 data remain unverified.
+
+### Other peripherals
+
+The handset exposed only the MT6375 ADC through IIO. The SCP and sensor
+hub drivers were modular. A separate sensor trial could use
+`iio-sensor-proxy` for brightness and orientation. The [sensor include](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-sensors.dtsi)
+replaces the bootloader compatibility node. Check that exactly one SCP
+node remains and preserve its reserved memory layout.
+
+There were no GNSS or video capture device nodes in this boot.
+[Serlk's GNSS implementation](https://github.com/Serlk/titan2-gnss)
+uses a separate Android userspace component and private calibration.
+Evaluate that dependency separately from the native Debian base.
+The [camera project](https://github.com/Serlk/titan2-camera) has its own
+kernel and image processing requirements. Neither is a prerequisite
+for a Bluetooth keyboard or cellular data.
