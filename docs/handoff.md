@@ -143,7 +143,7 @@ accessory and separate consent. The [modem plugin baseline](network.md#arm64-plu
 passed ten suites on a separate ARM64 guest. Cellular hardware stays
 disabled on the phone.
 
-The latest [IR build](drivers.md#infrared-transmitter) booted on the phone.
+The [IR build](drivers.md#infrared-transmitter) booted on the phone.
 Keep the preceding two-entry USB handover image as the immediate fallback.
 Do not infer optical output from LIRC registration. The
 [module test](drivers.md#testing-module-loading-without-a-device),
@@ -151,6 +151,14 @@ Do not infer optical output from LIRC registration. The
 [camera and GNSS builds](drivers.md#camera-and-gnss-compile-check)
 are offline results only. Resolve the [possible GPIO35 conflict](drivers.md#board-identification-before-powering-peripherals)
 before attempting NFC or the rear panel.
+
+The [side button trial](graphics.md#physical-pointer-buttons) maps
+Func1 to left and Func2 to right. Preserve the IR image from before
+the remap. The first pointer image only delivered right clicks.
+A separate [input fallback](graphics.md#mt6363-input-fallback) handles
+missing PMIC interrupts. The operator verified primary click, dragging,
+secondary click and the power key on that kernel. Restore touchpad tap
+settings before reverting the kernel. Keep automatic sleep disabled.
 
 ## Evidence and limits
 

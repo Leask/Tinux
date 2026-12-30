@@ -148,6 +148,19 @@ case "${TINUX_OTG_HANDOVER:-0}" in
     *) echo 'Invalid TINUX_OTG_HANDOVER' >&2; exit 2 ;;
 esac
 
+case "${TINUX_PMIC_KEYS:-0}" in
+    0) ;;
+    1)
+        test "$target" = encrypted
+        test "${TINUX_IR:-0}" = 1
+        test "${TINUX_SENSORS:-0}" = 0
+        buttons=$tools/titan2_buttons.py
+        test -f "$buttons" || buttons=$cfg/titan2_buttons.py
+        python3 -IB "$buttons" "$src"
+        ;;
+    *) echo 'Invalid TINUX_PMIC_KEYS' >&2; exit 2 ;;
+esac
+
 kbuild() {
     make ARCH=arm64 LLVM=-21 O="$out" -j"${JOBS:-4}" "$@"
 }

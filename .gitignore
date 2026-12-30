@@ -25,6 +25,7 @@
 !/configs/titan2_gpu.config
 !/configs/99-tinux-ufs.rules
 !/configs/titan2-monitors.xml
+!/configs/20-pointer
 !/configs/titan2_encrypted.config
 !/configs/titan2_persistent.config
 !/configs/titan2_ram.config
@@ -66,6 +67,9 @@
 !/tests/sensor_modules.py
 !/tests/sensor_init.py
 !/tests/sensor_order.sh
+!/tests/side_buttons_arm64.py
+!/tests/test_side_buttons.py
+!/tests/test_pmic_buttons.py
 !/tests/test_wifi.py
 !/tests/test_bluetooth.py
 !/tests/test_boot_probes.py
@@ -124,6 +128,7 @@
 !/tools/titan2_boot_probes.py
 !/tools/titan2_otg.py
 !/tools/titan2_ir.py
+!/tools/titan2_buttons.py
 !/tools/titan2_sensors.py
 !/tools/titan2_gpu.py
 !/tools/titan2_tphy.py

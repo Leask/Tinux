@@ -54,6 +54,7 @@ GUARDED_BGF = 'e2ef4afbcac2150e52d1acc839c5c45e5b264e7e9ccc8d62db169c0a3aa7173a'
 BOOT_PROBES = '184aca66f91ab52635943f9be6f66db1e9fbd1df8f2063e518256af7b5bc41de'
 OTG_HANDOVER = '4022ede749506060dc59b4cbe59d2cb40c6dec58e990cd079c8642e9f345e514'
 INFRARED = '52002e5915774f6f0b263cf0b2cc3a9e2176e8d909d62283cb314b308a31f143'
+PMIC_KEYS = '2b54dc126869ae3618b37ece52b021e475e3a6c30ec1fa9e0ed7b60e1de38ae4'
 
 
 def check_config(old: bytes, new: bytes, *, desktop: bool = False,
@@ -204,6 +205,31 @@ def gpu_tree(source: Path, target: Path, *, native: bool = False,
     return target.read_bytes()
 
 
+# Board-specific mapping for the two-entry native IR profile only.
+PMIC = '/soc@0/spmi@1cc04000/pmic@4/keys'
+BUTTONS = (
+    (PMIC + '/home', 'linux,keycodes', 249, 0x110),  # BTN_LEFT
+    ('/gpio-keys/key-func2', 'linux,code', 250, 0x111),  # BTN_RIGHT
+)
+IR_TREE = '446e7718eb20e239b547ba34e806cf90c7a90d8f1e981d08ce7a89fe154aedc2'
+BUTTON_TREE = '1307c04fdeabcaac4b62f1634c3bc20baae7ba8616dce176b3e749f38aebac5a'
+
+
+def pointer_buttons(path: Path) -> None:
+    """Map only Func1/2. Leave power, volume and wake sources intact."""
+    check_file(path, IR_TREE)
+    for node, prop, previous, _ in BUTTONS:
+        require(read_property(path, node, prop, 'u') == str(previous),
+                'unexpected original function key')
+    for node, prop, _, code in BUTTONS:
+        subprocess.run(['fdtput', '-t', 'u', path, node, prop, str(code)],
+                       check=True)
+    check_file(path, BUTTON_TREE)
+    for node, prop, _, code in BUTTONS:
+        require(read_property(path, node, prop, 'u') == str(code),
+                'unexpected pointer button')
+
+
 def installed_menu() -> bytes:
     """Change only the installed Debian timeout, in tenths of a second."""
     original = gauge_menu()
@@ -275,12 +301,16 @@ def menu_profile(args: argparse.Namespace) -> tuple[bool, bool, str, bytes]:
 
 def check_bluetooth_kernel(path: Path, bluetooth: bool, probes: bool,
                            handover: bool = False,
-                           infrared: bool = False) -> None:
+                           infrared: bool = False,
+                           pmic_keys: bool = False) -> None:
     """Require the exact selected kernel. Exclude sensor images."""
     require(not probes or bluetooth, 'boot probes require Bluetooth build')
     require(not handover or probes, 'OTG builds require boot probes')
     require(not infrared or handover, 'IR builds require OTG handover')
-    if infrared:
+    require(not pmic_keys or infrared, 'PMIC keys require IR profile')
+    if pmic_keys:
+        check_file(path, PMIC_KEYS)
+    elif infrared:
         check_file(path, INFRARED)
     elif handover:
         check_file(path, OTG_HANDOVER)
@@ -306,9 +336,13 @@ def build(args: argparse.Namespace) -> None:
         check_file(getattr(args, key), getattr(args, key + '_sha256'))
     bluetooth = getattr(args, 'bluetooth', False)
     infrared = getattr(args, 'infrared', False)
+    pmic_keys = getattr(args, 'pmic_keys', False)
+    require(not pmic_keys or getattr(args, 'pointer_buttons', False),
+            'PMIC key sampling requires the button layout')
     check_bluetooth_kernel(args.gpu_kernel, bluetooth,
                            getattr(args, 'boot_probes', False),
-                           getattr(args, 'otg_handover', False), infrared)
+                           getattr(args, 'otg_handover', False), infrared,
+                           pmic_keys)
     check_file(args.firmware, FIRMWARE)
     config = args.gpu_config.read_bytes()
     image = args.gpu_kernel.read_bytes()
@@ -333,6 +367,11 @@ def build(args: argparse.Namespace) -> None:
     target = out / 'gauge.dtb'
     expected[GAUGE_NAMES[-1]] = gpu_tree(
         args.gpu_dtb, target, native=native, audio=audio, bluetooth=bluetooth)
+    if getattr(args, 'pointer_buttons', False):
+        require(native and not fallback and infrared,
+                'pointer buttons require the two-entry native IR build')
+        pointer_buttons(target)
+        expected[GAUGE_NAMES[-1]] = target.read_bytes()
     if infrared:
         check_ir(target)
     simple = None
@@ -366,6 +405,10 @@ if __name__ == '__main__':
                      help='require the pinned Bluetooth kernel with probe fixes')
     cli.add_argument('--otg-handover', action='store_true',
                      help='require the pinned single-port USB handover build')
+    cli.add_argument('--pmic-keys', action='store_true',
+                     help='use the MT6363 input polling fallback')
+    cli.add_argument('--pointer-buttons', action='store_true',
+                     help='map Func1/2 to left/right mouse buttons in Debian')
     cli.add_argument('--infrared', action='store_true',
                      help='require the onboard PWM infrared build')
     cli.add_argument('--speaker-firmware', type=Path,

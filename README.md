@@ -139,6 +139,12 @@ cellular modem remains disabled on the handset. The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.
 
+The [side buttons](docs/graphics.md#physical-pointer-buttons) handled
+left click, dragging and right click on the native desktop. The upper
+button and power key still need the MT6363 input polling fallback.
+With [tapping disabled](configs/20-pointer), the keyboard touchpad
+retained motion and scrolling. Idle cost and wake from sleep remain open.
+
 The [infrared driver](docs/drivers.md#infrared-transmitter) reported
 pulse, carrier and duty cycle support on the phone. Emission and timing
 remain untested. [Camera and GNSS](docs/drivers.md#camera-and-gnss-compile-check)

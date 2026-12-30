@@ -146,6 +146,11 @@ input, detach and the next attachment as separate checks.
   and remove it. Check A2DP media and HFP microphone
   separately, including returning to the speaker. Decide on automatic
   activation only after repeated boots and Wi-Fi coexistence.
+- [x] Use Func1 for primary click and dragging and Func2 for secondary
+  click. The short power press worked again. See the
+  [side buttons](graphics.md#physical-pointer-buttons) for the
+  split between GPIO and MT6363 and the [input fallback](graphics.md#mt6363-input-fallback).
+  Keep the missing SPMI interrupt and wake behavior open.
 - [ ] Exercise all key rows, Alt/Sym/Shift, shortcuts, volume, power,
   touchpad disable, screen multitouch and side keys. Verify lock, unlock
   and blanking with native DRM. The previous simpledrm option requires

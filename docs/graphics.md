@@ -520,6 +520,99 @@ screen should blank after five minutes with password locking enabled
 and no extra lock delay. Short power presses request an interactive
 dialog. These settings do not disable manual system sleep.
 
+#### Physical pointer buttons
+
+For the two-entry [infrared build](drivers.md#infrared-transmitter),
+`--pointer-buttons` in the [menu builder](../tools/titan2_gpu.py)
+changes exactly two cells in the Debian device tree. The upper left
+key (Func1, MT6363 home) becomes `BTN_LEFT` (272). The lower one
+(Func2, GPIO keys) becomes `BTN_RIGHT` (273). The changes preserve
+the other keycodes, debounce intervals and wake sources. They do not
+apply to the loader or USB Rescue. Keep a signed copy of the preceding
+IR image on the host.
+
+The existing drivers can report native buttons. [udev](https://github.com/systemd/systemd/blob/v257.13/src/udev/udev-builtin-input_id.c)
+recognizes mouse buttons without coordinate axes. Both input nodes
+must retain `ID_INPUT_KEY` and gain `ID_INPUT_MOUSE`. Check that the
+PMIC device also retains the `power-switch` tag. No input relay or
+extra device permissions are needed. In a disposable offline ARM64
+QEMU guest with uinput, python3-evdev and libinput-tools, run
+`python3 -IB tests/side_buttons_arm64.py` as guest root.
+The [guest test](../tests/side_buttons_arm64.py) observed both key
+and pointer capabilities with udev 257.13 and libinput 1.28.1. Both
+buttons sent one press and one release. It only opens synthetic nodes.
+
+After the handset reboot the IR kernel build ID was unchanged. Both
+live keycodes matched the new DT, each node had both input tags, and
+the PMIC retained its power switch tag. Volume and power keycodes and
+all five wake properties matched the previous build. The S1403 still
+reported a touchpad with no hardware mouse buttons.
+
+**The device-tree change alone was insufficient.** Func2 worked as
+a right button. Func1 and a short power press produced no visible
+result. The MT6363 reported both transitions for each key. Its key
+enable and pending masks both had the four bits for 48, 49, 51 and
+52 set. The PMIC parent and child interrupt counts stayed at zero.
+
+The [SPMI path](https://github.com/Serlk/titan2-docs/blob/main/docs/hardware/spmi.md)
+uses EINT 212. The stock tree and the kernel pin table agree on
+bank 3 bit 16. A read-only snapshot found the line enabled, unmasked,
+active high, level-sensitive and idle. SID 4 had no pending request
+at the SPMI master. This narrows the fault but does not establish
+why the message failed. Do not clear pending bits by hand or assume
+that the RTC wake path works.
+
+#### MT6363 input fallback
+
+Use `TINUX_PMIC_KEYS=1` with `TINUX_IR=1` in the encrypted build
+and stage [titan2_buttons.py](../tools/titan2_buttons.py) like the other
+kernel helpers. Add `--pmic-keys` together with `--pointer-buttons`.
+The guarded kernel helper adds a standard input poller only when
+the board, PMIC and two keycodes match. The [test](../tests/test_pmic_buttons.py)
+exercises the same callback with synthetic levels, held buttons,
+simultaneous presses, release and a failed register read.
+
+The input core samples both debounced levels with one read every 20 ms
+while the input device is open. The callback ignores failed reads.
+Sampling and the threaded IRQ handler share a mutex. The input core
+deduplicates unchanged key states. No userspace service is required.
+This adds wakeups while GNOME holds the device open. Short presses can
+be missed. Measure idle power and retest interrupt delivery before
+removing the fallback. Suspend wake remains unverified.
+
+The polling kernel passed nine synthetic encrypted boot scenarios.
+The installed kernel build ID matched the candidate. Its native DTB,
+kernel configuration, loader, initramfs and USB Rescue matched the
+first pointer build. Linux reported a 20 ms interval on the PMIC input
+device. After login there were no failed units or kernel errors.
+The operator confirmed left click, drag and release, right click and
+a short power press. The PMIC and SID 4 interrupt counters still
+read zero. The working path is the poller.
+
+The installed drop-in matched the repository file. The active desktop,
+`gdm` and `Debian-gdm` all returned false for the three tapping options.
+The desktop retained two-finger scrolling and enabled touchpad events.
+The operator confirmed that only the physical buttons clicked. Motion
+and scrolling on the keyboard surface continued to work. The greeter
+profiles were read without switching away from the desktop.
+
+First verify clicking, holding the upper button while moving the
+pointer, releasing it and opening a context menu with the lower button.
+Confirm volume, power, normal typing and touchscreen operation.
+Before enabling suspend, check that waking on either button cannot
+trigger an unwanted click.
+
+Only after verifying physical buttons, install [20-pointer](../configs/20-pointer)
+as a root-owned 0644 file in `/etc/dconf/db/tinux.d/` alongside
+[10-power](#idle-and-lock-defaults). With those same user and greeter
+profiles, run `dconf update`. Check `tap-to-click`, `tap-and-drag`
+and `tap-and-drag-lock` under `org.gnome.desktop.peripherals.touchpad`.
+All should be false. Explicit user settings take precedence. GNOME
+applies the defaults to all touchpads, including external ones, but
+not to the touchscreen. Retain motion, scrolling and normal button
+dragging. Before reverting to the original keycodes, remove only this
+drop-in and run `dconf update`. Verify that tapping works again.
+
 ### Document portal on the installed desktop
 
 The first regular GNOME login exposed a failed

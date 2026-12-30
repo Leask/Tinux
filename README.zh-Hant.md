@@ -78,6 +78,8 @@ sh tools/check.sh
 
 [藍牙實機測試](docs/network.md#bluetooth-on-the-native-display-build)已通過手動啟用、低功耗與傳統藍牙掃描，Wi-Fi 和 SSH 可同時使用。配對、耳機音訊和自動啟動尚待驗證。手機的數據機仍停用。[感測器實驗版](docs/drivers.md#sensor-preflight)會導致實機反覆重啟，請勿刷入。
 
+[側鍵滑鼠模式](docs/graphics.md#physical-pointer-buttons)已在實機確認左鍵、按住拖曳、右鍵與短按電源鍵。鍵盤觸控板[停用點按](configs/20-pointer)後仍能移動和捲動。上方側鍵和電源鍵暫用核心取樣備援，耗電和休眠喚醒待測。
+
 [紅外線驅動](docs/drivers.md#infrared-transmitter)已在實機註冊，支援脈衝、載波和占空比控制，尚未實測發射和時序。[相機和 GNSS](docs/drivers.md#camera-and-gnss-compile-check)已通過離線補丁與部分編譯檢查。
 
 [新版開機選單](docs/graphics.md#native-display-with-one-debian-entry)只保留 Debian 13 和 USB Rescue。原有 simpledrm 顯示選項保留在主機的三項回退映像。
