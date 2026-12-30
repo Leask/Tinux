@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +68,76 @@ class Checks(unittest.TestCase):
         (self.work / 'README.md').symlink_to('.gitignore')
         self.git('add', 'README.md')
         self.assertTrue(self.rejected())
+
+    def test_panel_default(self):
+        tree = ET.parse(ROOT / 'configs/titan2-monitors.xml')
+        root = tree.getroot()
+        self.assertEqual((root.tag, root.attrib), ('monitors', {'version': '2'}))
+        self.assertEqual([node.tag for node in root], ['configuration'])
+        self.assertEqual(root.findtext('configuration/layoutmode'), 'logical')
+        panel, = root.findall('configuration/logicalmonitor')
+        self.assertEqual(panel.findtext('scale'), '2')
+        self.assertEqual(panel.findtext('primary'), 'yes')
+        monitor, = panel.findall('monitor')
+        spec = {e.tag: e.text for e in monitor.find('monitorspec')}
+        self.assertEqual(spec, dict(connector='DSI-1', vendor='unknown',
+                                    product='unknown', serial='unknown'))
+        mode = {e.tag: e.text for e in monitor.find('mode')}
+        self.assertEqual(mode, dict(width='1440', height='1440', rate='59.750'))
+
+    def test_panel_staging(self):
+        # Exercise the builder only up to its first chroot. No host root,
+        # package downloads, mounts or real filesystem tools are available.
+        for cmd in ('dirname', 'mkdir', 'install'):
+            (self.work / cmd).symlink_to(shutil.which(cmd))
+        stub = self.work / 'stub'
+        stub.write_text("""#!/bin/sh
+set -eu
+case ${0##*/} in
+    id) echo 0 ;;
+    dpkg) echo arm64 ;;
+    mmdebstrap)
+        for arg do
+            case "$arg" in */tree) tree=$arg ;; esac
+        done
+        mkdir -p "$tree/etc" "$tree/usr/lib/systemd"
+        mkdir "$tree/usr/lib/systemd/systemd"
+        if [ -n "${EXISTING:-}" ]; then
+            mkdir "$tree/etc/xdg"
+            echo local > "$tree/etc/xdg/monitors.xml"
+        fi ;;
+    chroot) exit 42 ;;
+    *) exit 90 ;;
+esac
+""")
+        stub.chmod(0o700)
+        for cmd in ('id', 'dpkg', 'mmdebstrap', 'mkfs.ext4', 'e2fsck',
+                    'sha256sum', 'chroot'):
+            (self.work / cmd).symlink_to(stub)
+        for profile in ('ram', 'persistent', 'encrypted', 'conflict'):
+            with self.subTest(profile=profile):
+                out = self.work / profile
+                env = {'PATH': str(self.work), 'TINUX_ROOT_PROFILE': profile}
+                if profile == 'conflict':
+                    env.update(TINUX_ROOT_PROFILE='encrypted', EXISTING='1')
+                result = subprocess.run(
+                    ['/bin/sh', ROOT / 'tools/build_rootfs.sh', out],
+                    cwd=self.work, env=env, capture_output=True,
+                )
+                dest = out / 'tree/etc/xdg/monitors.xml'
+                if profile == 'conflict':
+                    self.assertNotEqual(result.returncode, 42)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(dest.read_text(), 'local\n')
+                    continue
+                self.assertEqual(result.returncode, 42, result.stderr)
+                if profile == 'encrypted':
+                    self.assertEqual(dest.stat().st_mode & 0o777, 0o644)
+                    self.assertEqual(dest.parent.stat().st_mode & 0o777, 0o755)
+                    self.assertEqual(dest.read_bytes(), (
+                        ROOT / 'configs/titan2-monitors.xml').read_bytes())
+                else:
+                    self.assertFalse(dest.exists())
 
     def test_boot_evidence(self):
         evidence = (b'VERSION_CODENAME=trixie\r\n'

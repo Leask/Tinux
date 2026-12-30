@@ -17,6 +17,11 @@ The locale step ran twice on a temporary copy of the guest configuration
 in an isolated arm64 VM. It rejected a different language setting and
 a dangling target symlink. The read-only base image digest stayed the same.
 
+For `TINUX_ROOT_PROFILE=encrypted`, include `configs/titan2-monitors.xml`
+alongside the tools directory in the VM. It supplies the [native panel
+default](graphics.md#native-panel-scale) if GDM or GNOME is installed later.
+The RAM and unencrypted test profiles remain independent of that file.
+
 No passwords, SSH keys or enabled remote access are provided. A device kernel,
 its matching modules, a DTB and a compatible initramfs are still required.
 The early boot handoff must set up /dev, /proc, /sys and /run, and start

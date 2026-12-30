@@ -118,6 +118,11 @@ and sink mute states before adjusting gain. Pause playback before
 changing profiles. Keep both the native display and audio boot images.
 Capture and telephony have not been tested.
 
+The [native panel profile](graphics.md#native-panel-scale) is installed
+on the phone and included in new encrypted root builds. Both the real
+GDM greeter and the returning desktop reported 200%. Keep the user's
+display preferences separate. Use a fresh greeter to verify future changes.
+
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |

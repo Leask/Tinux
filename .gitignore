@@ -21,6 +21,7 @@
 !/configs/titan2_wifi.config
 !/configs/titan2_gpu.config
 !/configs/99-tinux-ufs.rules
+!/configs/titan2-monitors.xml
 !/configs/titan2_encrypted.config
 !/configs/titan2_persistent.config
 !/configs/titan2_ram.config

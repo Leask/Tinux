@@ -612,6 +612,33 @@ kernel and DTB matched, and the only change within the shared initramfs
 was the disk kernel config digest. All nine synthetic encrypted guest
 cases passed. The guest tests do not exercise the physical display.
 
+### Native panel scale
+
+For new encrypted installations the [root builder](../tools/build_rootfs.sh)
+installs [the panel profile](../configs/titan2-monitors.xml) as
+`/etc/xdg/monitors.xml` (root, 0644). Keep the configs directory alongside
+tools when staging the builder. GNOME and GDM use the same system default.
+Mutter matches a single DSI-1 panel at 1440 × 1440 and 59.750 Hz.
+Scale 2 gives a 720 × 720 logical desktop. There is no global text zoom,
+fractional scaling requirement or rule for an external display.
+
+[Mutter 48](https://github.com/GNOME/mutter/blob/48.7/doc/monitor-configuration.md)
+prefers a matching per-user configuration. Change the scale in Settings
+to override the default. Check for a pre-existing system or greeter
+profile before updating an existing installation. Preserve local choices.
+The builder stops on a conflicting system file. The default takes effect
+when the next matching session starts. It does not install a desktop or
+change the text console, LUKS prompt, rescue or boot menu.
+
+On the audio build the owner's saved panel layout matched the profile.
+The system and greeter had no previous monitor file. After installing
+the profile we switched users and queried `GetCurrentState` on the active
+Wayland greeter's own `org.gnome.Mutter.DisplayConfig` bus. The owner of
+that service was the GDM Shell process. It reported scale 2 on DSI-1.
+The returning user session also reported scale 2. Locking the desktop
+alone would only test the user's Shell. Host tests cover profile staging
+and conflicts. A fresh image install was not part of this check.
+
 ### Verified native display boot
 
 The handset booted the combined kernel and reached a password-authenticated

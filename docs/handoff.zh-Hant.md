@@ -36,6 +36,8 @@
 
 [音訊版首次開機](graphics.md#first-audio-boot)後，實機已確認 Chrome 可以透過[內建喇叭](graphics.md#built-in-speaker-on-debian-13)播放。暫時的 WirePlumber video-only 設定已移除。調整增益前核對 Titan2 UCM、軟體混音器、應用程式和系統各自的靜音狀態。切換設定前先暫停播放。保留原生顯示版及音訊版兩套映像。尚未測試錄音和通話。
 
+實機和後續加密根映像共用[主螢幕設定](graphics.md#native-panel-scale)。已從 GDM 登入畫面和返回後的使用者桌面分別讀到 200%。日後驗證請啟動真正的 GDM 登入畫面，鎖定桌面只會測到使用者設定。
+
 ## 證據和限制
 
 | 驗證環境 | 已觀察到的結果 | 尚待驗證 |

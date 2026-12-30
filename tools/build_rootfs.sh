@@ -27,6 +27,9 @@ case "${TINUX_ROOT_PROFILE:-ram}" in
     ram) ;;
     persistent) packages="$packages,btrfs-progs" ;;
     encrypted)
+        panel=$(dirname "$0")/../configs/titan2-monitors.xml
+        test -f "$panel"
+        test -r "$panel"
         packages="$packages,btrfs-progs,login,passwd,sudo,adduser"
         packages="$packages,cryptsetup-bin"
         ;;
@@ -38,6 +41,17 @@ mmdebstrap --architectures=arm64 --variant=minbase --format=directory \
     'deb https://deb.debian.org/debian trixie main' \
     'deb https://deb.debian.org/debian trixie-updates main' \
     'deb https://security.debian.org/debian-security trixie-security main'
+
+# Supply a Mutter default for the native panel even if GNOME is added later.
+# Keep per-user settings and other display layouts under Mutter's control.
+if [ "${TINUX_ROOT_PROFILE:-ram}" = encrypted ]; then
+    xdg="$root/etc/xdg"
+    test ! -L "$xdg"
+    if [ ! -d "$xdg" ]; then mkdir -m 0755 "$xdg"; fi
+    test ! -e "$xdg/monitors.xml"
+    test ! -L "$xdg/monitors.xml"
+    install -m 0644 "$panel" "$xdg/monitors.xml"
+fi
 
 test -x "$root/usr/lib/systemd/systemd"
 chroot "$root" test -x /sbin/init

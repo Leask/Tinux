@@ -151,6 +151,10 @@ and Panthor open in Shell. After a fresh login with GNOME's default
 redraw settings, the owner confirmed the pointer left no black specks.
 The third menu entry retains simpledrm.
 
+The encrypted root builder supplies a [200% scale default](docs/graphics.md#native-panel-scale)
+for GDM and GNOME on the native panel. Both reported a 720 × 720 logical
+layout on the test phone. User settings take precedence.
+
 The [built-in speaker](docs/graphics.md#built-in-speaker-on-debian-13)
 played direct ALSA test tones and media from Chrome on the GNOME desktop.
 The handset uses a separate speaker-only UCM profile. Microphone, receiver,
