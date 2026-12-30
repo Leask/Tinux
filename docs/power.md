@@ -597,8 +597,8 @@ Standby energy savings remain unmeasured.
   that ACK was stuck.
 - The MD requests remained, including 26 MHz and Vcore. The separate
   SRCLKEN_RC snapshot showed FPM requests from md1, md2, md3, mdrf
-  and mmw. The LK header reports an image loaded, while Linux still
-  has the modem node disabled. This is a lead only. [CCCI suspend](https://github.com/Serlk/titan2-linux/commit/92294c1)
+  and mmw. During the UFS trial the LK header reported a loaded image
+  even though Linux had the modem node disabled. This is a lead only. [CCCI suspend](https://github.com/Serlk/titan2-linux/commit/92294c1)
   leaves LK's modem alone. A passive probe alone cannot release
   these requests. The [CCIF clock release](https://github.com/Serlk/titan2-linux/commit/74872db)
   runs after the modem reaches READY under Linux.
@@ -607,6 +607,22 @@ Standby energy savings remain unmeasured.
   changes the domain, clocks and flight mode. The driver documents
   a missing downstream UFS I/O hold during that change. Account for
   both the encrypted root and swap before considering it.
+
+### Passive CCCI sleep result
+
+With only the [modem probe](network.md#passive-modem-probe) added,
+a 20 s battery alarm woke the same kernel after 17.893 s of SoC sleep.
+The clock delta was 17.895 s. The RTC interrupt count increased by
+one. The session locked, SSH recovered, both firmware time bases
+resumed and no alarm remained. Both mounts and 8 GiB of swap were
+available. The kernel, Btrfs device and failed unit counts were clean.
+
+CCCI reported `lk-owned` on both suspend and resume. The firmware took
+the system-suspend path. UFS stayed clear of the clock check and MD
+requests persisted. Both off-time counters and `deepest` were zero.
+Binding the driver was insufficient. This trial cannot isolate the
+modem as the only cause. Review the [same-device UFS dependency](network.md#modem-power-and-ufs)
+before considering a change of modem power.
 
 ### Remaining checks
 

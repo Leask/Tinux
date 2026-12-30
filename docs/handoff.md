@@ -175,9 +175,12 @@ readback before opening userdata. Retain the previous signed boot
 images. The UFS clock blocker cleared but deep sleep is still unproven.
 [Compare modem requests](power.md#next-sleep-comparison) without
 forcing clocks, switching modem power or masking hardware requests.
-The [passive CCCI probe](network.md#passive-modem-probe) is an
-offline candidate. Keep the UFS profile for recovery. Its device
-tree already contains a loaded-image header on the test handset.
+The current [passive CCCI probe](network.md#passive-modem-probe) passed
+one boot and [one battery RTC wake](power.md#passive-ccci-sleep-result).
+The modem remained `lk-owned` and off-time counters stayed at zero.
+Keep the previous UFS build for recovery. Review the verified
+[factory module dependency](network.md#modem-power-and-ufs) before
+any active modem trial. No power control or network attachment was tested.
 
 ## Evidence and limits
 

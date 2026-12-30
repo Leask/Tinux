@@ -355,7 +355,7 @@ without an access point is a separate milestone.
 
 ### Cellular data before calls
 
-The running kernel had `CONFIG_WWAN=y` and `CONFIG_MTK_CCCI=y`.
+Before the passive probe the kernel had `CONFIG_WWAN=y` and `CONFIG_MTK_CCCI=y`.
 The modem node was disabled and DPMAIF unbound. No WWAN port or
 ModemManager service was present. The [modem include](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-modem.dtsi)
 adds a power domain, SIM wiring and a fixed board ADC value. Verify the
@@ -440,6 +440,66 @@ Keep power control, modem startup, SIM access, calibration, network
 registration and calls out of this test. The driver skips its modem
 sleep record when the host interface is inactive. A successful probe
 can establish readiness for a later power experiment only.
+
+The signed probe image passed one attended boot. The handset loaded
+the same kernel and initramfs as the UFS trial. Both packed boot
+entries were checked before the update. The driver parsed the LK
+tables and bound to the platform device. All five character devices
+were root-owned with mode `0600`. The seven checked flags were off.
+DPMAIF was unbound and no WWAN interface appeared. ModemManager was
+inactive. The test did not open CCCI devices, SIM data, calibration files
+or raw debugfs tables.
+
+The [battery wake comparison](power.md#passive-ccci-sleep-result) passed
+with `lk-owned` at entry and resume. The wakeup attribute was enabled
+and the modem had no power domain attached. This profile leaves power
+management of the modem outside Linux. Do not interpret the absence
+of a modem sleep report as zero modem sleep. The
+[report is conditional](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L383-L411)
+on an active host interface.
+
+#### Modem power and UFS
+
+One published MT6878 downstream kernel provides a useful comparison
+for the [missing UFS hook](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L401-L443).
+Nothing's Tetris 16b tree describes a different phone. Titan 2 firmware
+behavior still needs independent verification.
+
+- With `CONFIG_SCSI_UFS_MEDIATEK_DBG`, modem RPC
+  [0x4017](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/29f8208febe62c2cab173a149fb1bb5cce16db19/drivers/misc/mediatek/eccci/port/port_rpc.h#L58)
+  [selects a hold or release](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/29f8208febe62c2cab173a149fb1bb5cce16db19/drivers/misc/mediatek/eccci/port/port_rpc.c#L1272-L1300).
+  The [state machine](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/29f8208febe62c2cab173a149fb1bb5cce16db19/drivers/misc/mediatek/eccci/fsm/ccci_fsm.c#L116-L148)
+  tracks whether it has acquired the hold.
+- The [hold](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/29f8208febe62c2cab173a149fb1bb5cce16db19/drivers/ufs/ufs-mediatek-dbg.c#L1764-L1817)
+  protects reference clock calibration. It takes a runtime PM reference,
+  blocks new requests, waits for in-flight I/O and pauses clock scaling.
+  The [power-off path](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/29f8208febe62c2cab173a149fb1bb5cce16db19/drivers/misc/mediatek/eccci/fsm/md_sys1_platform.c#L899-L921)
+  tries to release any existing hold after switching off the domain.
+  This does not establish that every power transition takes a hold.
+- The pinned [Serlk RPC dispatcher](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_rpc.c#L597-L611)
+  does not forward this opcode and its [default response](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_rpc.c#L659-L691)
+  reports it unsupported. The probe cannot tell whether this device
+  will ever request the operation.
+
+The verified V01.00.14 platform ramdisk supplied
+`ufs-mediatek-dbg.ko`. The same release's `vendor_dlkm.img` supplied
+`ccci_md_all.ko`. In an isolated ARM64 guest we read the latter from
+a read-only EROFS mount with `nosuid,nodev,noexec` and examined the
+two uncompressed objects with [readelf checks](../tests/ccci_ufs.sh).
+Run `sh tests/ccci_ufs.sh /path/to/ccci_md_all.ko /path/to/ufs-mediatek-dbg.ko`
+with GNU binutils on verified inputs. No module is loaded. The consumer
+defines `ccci_ufs_io_operate` and imports both calibration functions.
+The provider defines and exports both. The check also rejected swapped
+inputs and a duplicate consumer. This confirms the dependency on this
+build. It does not establish the RPC number on this firmware, the
+conditions for a request or the outcome of an unsupported response.
+
+For any future active test, prefer a RAM environment with userdata closed,
+no swap and no original partitions mounted. Keep USB Rescue independent.
+Do not acknowledge calibration requests without the protection they
+require. The current [stop path](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L721-L745)
+does not accept the LK-owned state. A start followed by a stop would
+actually boot the modem. That is outside this probe.
 
 #### ARM64 plugin baseline
 

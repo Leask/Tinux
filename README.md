@@ -136,7 +136,9 @@ completed one warm boot without it.
 [Bluetooth](docs/network.md#bluetooth-on-the-native-display-build)
 passed manual bring-up, LE and Classic discovery with Wi-Fi SSH traffic.
 Pairing, headset audio and automatic startup remain unverified. The
-cellular modem remains disabled on the handset. The [combined sensor
+[passive modem probe](docs/network.md#passive-modem-probe) verified
+the bootloader handoff and one RTC wake. Linux modem power control
+and cellular service remain untested. The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.
 

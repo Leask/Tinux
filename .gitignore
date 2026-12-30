@@ -62,6 +62,7 @@
 
 !/tests/
 !/tests/modem_arm64.sh
+!/tests/ccci_ufs.sh
 !/tests/peripherals_arm64.sh
 !/tests/radio_replay.sh
 !/tests/sensor_modules.py

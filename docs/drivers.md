@@ -354,8 +354,11 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   on Debian 13 ARM64 and exercise simulated modem and port behavior.
 - [x] Check the LK header and reserved regions on the UFS profile.
   Prepare a [passive probe](network.md#passive-modem-probe) offline.
-- [ ] Verify the probe on the handset. Keep modem power and data paths
-  disabled, without opening character devices or reading raw tags.
+- [x] Verify the probe on the handset. The driver remained `lk-owned`
+  across a [timed battery wake](power.md#passive-ccci-sleep-result).
+  No data channel, modem power command or SIM operation was used.
+- [x] Check [factory CCCI and UFS module linkage](network.md#modem-power-and-ufs)
+  offline. The handling of reference clock calibration is still open.
 - [ ] Prepare an installable version with upgrade and removal tests.
   Check CCCI, DPMAIF, power,
   SIM wiring and calibration storage. Start the modem offline first.

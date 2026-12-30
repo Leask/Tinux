@@ -76,7 +76,7 @@ sh tools/check.sh
 
 磁碟解鎖後，[Wi-Fi 與單一金鑰 SSH](docs/network.md) 會自動啟動。USB 登入保持關閉時，已透過 Wi-Fi 登入，並驗證 DNS、網路校時和 APT 簽章索引更新。第一版會出現韌體逾時，[修正版](docs/network.md#physical-result-with-the-change) 在一次實機重啟中未再出現。
 
-[藍牙實機測試](docs/network.md#bluetooth-on-the-native-display-build)已通過手動啟用、低功耗與傳統藍牙掃描，Wi-Fi 和 SSH 可同時使用。配對、耳機音訊和自動啟動尚待驗證。手機的數據機仍停用。[感測器實驗版](docs/drivers.md#sensor-preflight)會導致實機反覆重啟，請勿刷入。
+[藍牙實機測試](docs/network.md#bluetooth-on-the-native-display-build)已通過手動啟用、低功耗與傳統藍牙掃描，Wi-Fi 和 SSH 可同時使用。配對、耳機音訊和自動啟動尚待驗證。[數據機偵測](docs/network.md#passive-modem-probe)已確認開機交接和一次定時喚醒，尚未測試 Linux 接管供電或蜂窩網路。[感測器實驗版](docs/drivers.md#sensor-preflight)會導致實機反覆重啟，請勿刷入。
 
 [側鍵滑鼠模式](docs/graphics.md#physical-pointer-buttons)已在實機確認左鍵、按住拖曳、右鍵與短按電源鍵。鍵盤觸控板[停用點按](configs/20-pointer)後仍能移動和捲動。移除 20 ms 輪詢後，實機已確認上方側鍵和電源鍵透過 [MT6363 原生中斷](docs/graphics.md#mt6363-key-interrupts)運作。下方側鍵沿用 GPIO。[兩次拔線短暫休眠](docs/power.md#battery-suspend-and-wake)分別由 RTC 鬧鐘和電源鍵喚醒。均未進入最低功耗狀態。測試機登入 GNOME 後可[短按電源鍵休眠](docs/graphics.md#idle-and-lock-defaults)，仍關閉自動休眠。[SSPM、MCUPM](docs/power.md#mcupm-time-base) 和 [UFS 保留狀態版](docs/power.md#ufs-retention-trial)均能定時喚醒。UFS 已通過解鎖前讀回檢查，入睡時也不再阻擋時鐘關閉。最低功耗狀態的累積時間仍為零，待機耗電待測。
 
