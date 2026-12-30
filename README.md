@@ -140,8 +140,10 @@ hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.
 
 The [side buttons](docs/graphics.md#physical-pointer-buttons) handled
-left click, dragging and right click on the native desktop. The upper
-button and power key still need the MT6363 input polling fallback.
+left click, dragging and right click on the native desktop. The
+[MT6363 interrupts](docs/graphics.md#mt6363-key-interrupts) for the upper
+button and power key worked alongside polling. The candidate removes
+polling and awaits a handset retest. The lower button uses GPIO.
 With [tapping disabled](configs/20-pointer), the keyboard touchpad
 retained motion and scrolling. Idle cost and wake from sleep remain open.
 

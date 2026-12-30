@@ -562,32 +562,56 @@ at the SPMI master. This narrows the fault but does not establish
 why the message failed. Do not clear pending bits by hand or assume
 that the RTC wake path works.
 
-#### MT6363 input fallback
+#### MT6363 key interrupts
 
-Use `TINUX_PMIC_KEYS=1` with `TINUX_IR=1` in the encrypted build
-and stage [titan2_buttons.py](../tools/titan2_buttons.py) like the other
-kernel helpers. Add `--pmic-keys` together with `--pointer-buttons`.
-The guarded kernel helper adds a standard input poller only when
-the board, PMIC and two keycodes match. The [test](../tests/test_pmic_buttons.py)
-exercises the same callback with synthetic levels, held buttons,
-simultaneous presses, release and a failed register read.
+The original 20 ms fallback sampled both key levels while the input
+device was open. The operator verified clicks, dragging and short
+power presses, but SID 4 and the four key IRQ counters stayed at zero.
+Keep the signed polling image for rollback. Both versions use the
+same pointer mapping and touchpad preferences.
 
-The input core samples both debounced levels with one read every 20 ms
-while the input device is open. The callback ignores failed reads.
-Sampling and the threaded IRQ handler share a mutex. The input core
-deduplicates unchanged key states. No userspace service is required.
-This adds wakeups while GNOME holds the device open. Short presses can
-be missed. Measure idle power and retest interrupt delivery before
-removing the fallback. Suspend wake remains unverified.
+A temporary diagnostic build kept that fallback. Its trace showed
+the PMIF handler was ready and received a request for SID 4 before
+the PMIC interrupt was enabled. At this point the controller can
+acknowledge the message without running the PMIC thread that normally
+completes the RCS transaction. The diagnostic build sent one extra
+completion after all four key interrupts were enabled. On the phone
+the parent delivered 28 interrupts. The HOME and POWER pairs recorded
+13 and 1 press/release cycles respectively. The trace establishes the
+ordering on that boot. It does not prove the origin of the early event.
 
-The polling kernel passed nine synthetic encrypted boot scenarios.
-The installed kernel build ID matched the candidate. Its native DTB,
-kernel configuration, loader, initramfs and USB Rescue matched the
-first pointer build. Linux reported a 20 ms interval on the PMIC input
-device. After login there were no failed units or kernel errors.
-The operator confirmed left click, drag and release, right click and
-a short power press. The PMIC and SID 4 interrupt counters still
-read zero. The working path is the poller.
+The [CMF Phone 1 patch](https://github.com/rajmahavir/cmf-mainline/blob/b61fe9ca0dadb59e8e56780a7b417371b82ce591/kernel/patches/0005-spmi-mfd-regulator-MT6363-MT6369-RF-regulators-PMIF-.patch#L351-L365)
+also completes RCS after enabling key interrupts. Tinux keeps the
+[existing PMIC driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/mfd/mtk-spmi-pmic.c#L163-L197).
+The [helper](../tools/titan2_buttons.py) waits for the synchronized
+enable bitmap to contain POWER, HOME and both release bits. Under the
+IRQ bus lock it attempts one additional RCS completion per probe of
+the Titan 2 MT6363 at SID 4. It leaves other devices, status bits,
+normal IRQ handling and reset settings alone. A failed write is
+reported in the kernel log. The stock input driver is unchanged.
+
+Use `TINUX_PMIC_KEYS=1` with `TINUX_IR=1` in the encrypted build.
+Stage the helper with the other kernel tools and pass `--pmic-keys`
+with `--pointer-buttons` to the menu builder. Check for the absence of
+a `poll` attribute on the input device named `mtk-pmic-keys`. Compare
+SID 4 and IRQs 48/51 (power) and 49/52 (Func1) in `/proc/interrupts`
+before and after separate key presses. Counts for each pair should
+balance after release and stop changing when idle. Several pending
+bits can share one parent interrupt. Treat missing edges, unprompted
+clicks or an interrupt storm as a failed trial.
+
+[Host tests](../tests/test_pmic_buttons.py) exercise the board guard,
+partial enables, repeated synchronizations and a failed write. QEMU
+checks encrypted boot and recovery with simulated storage. Physical
+key interrupts and wake from suspend require separate handset tests.
+
+The IRQ-only candidate passed 201 host tests and nine encrypted
+QEMU scenarios. Its kernel configuration and device tree matched
+the polling and diagnostic builds. Its paired initramfs, menu and
+USB Rescue contents were preserved. The last verified handset boot
+was the diagnostic build with polling still present. Verify an
+IRQ-only boot, then repeat from power off before claiming reliable
+startup across different boot paths.
 
 The installed drop-in matched the repository file. The active desktop,
 `gdm` and `Debian-gdm` all returned false for the three tapping options.

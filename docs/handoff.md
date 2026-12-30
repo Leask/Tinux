@@ -155,10 +155,11 @@ before attempting NFC or the rear panel.
 The [side button trial](graphics.md#physical-pointer-buttons) maps
 Func1 to left and Func2 to right. Preserve the IR image from before
 the remap. The first pointer image only delivered right clicks.
-A separate [input fallback](graphics.md#mt6363-input-fallback) handles
-missing PMIC interrupts. The operator verified primary click, dragging,
-secondary click and the power key on that kernel. Restore touchpad tap
-settings before reverting the kernel. Keep automatic sleep disabled.
+The [MT6363 interrupt fix](graphics.md#mt6363-key-interrupts) completes
+the RCS handoff once both press and release IRQ pairs are enabled.
+Keep a verified copy of the polling kernel for recovery. It has the
+same button mapping. Restore touchpad tapping before reverting to
+the IR kernel with the original keycodes. Keep automatic sleep disabled.
 
 ## Evidence and limits
 

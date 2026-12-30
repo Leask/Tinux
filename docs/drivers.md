@@ -149,8 +149,8 @@ input, detach and the next attachment as separate checks.
 - [x] Use Func1 for primary click and dragging and Func2 for secondary
   click. The short power press worked again. See the
   [side buttons](graphics.md#physical-pointer-buttons) for the
-  split between GPIO and MT6363 and the [input fallback](graphics.md#mt6363-input-fallback).
-  Keep the missing SPMI interrupt and wake behavior open.
+  split between GPIO and [MT6363 key interrupts](graphics.md#mt6363-key-interrupts).
+  Verify power-key wake independently before enabling automatic sleep.
 - [ ] Exercise all key rows, Alt/Sym/Shift, shortcuts, volume, power,
   touchpad disable, screen multitouch and side keys. Verify lock, unlock
   and blanking with native DRM. The previous simpledrm option requires

@@ -54,7 +54,7 @@ GUARDED_BGF = 'e2ef4afbcac2150e52d1acc839c5c45e5b264e7e9ccc8d62db169c0a3aa7173a'
 BOOT_PROBES = '184aca66f91ab52635943f9be6f66db1e9fbd1df8f2063e518256af7b5bc41de'
 OTG_HANDOVER = '4022ede749506060dc59b4cbe59d2cb40c6dec58e990cd079c8642e9f345e514'
 INFRARED = '52002e5915774f6f0b263cf0b2cc3a9e2176e8d909d62283cb314b308a31f143'
-PMIC_KEYS = '2b54dc126869ae3618b37ece52b021e475e3a6c30ec1fa9e0ed7b60e1de38ae4'
+PMIC_KEYS = '45708373b4515a9d98cb408ede852263bc20b45c9973f71799843c4c09df7766'
 
 
 def check_config(old: bytes, new: bytes, *, desktop: bool = False,
@@ -338,7 +338,7 @@ def build(args: argparse.Namespace) -> None:
     infrared = getattr(args, 'infrared', False)
     pmic_keys = getattr(args, 'pmic_keys', False)
     require(not pmic_keys or getattr(args, 'pointer_buttons', False),
-            'PMIC key sampling requires the button layout')
+            'PMIC key interrupts require the button layout')
     check_bluetooth_kernel(args.gpu_kernel, bluetooth,
                            getattr(args, 'boot_probes', False),
                            getattr(args, 'otg_handover', False), infrared,
@@ -406,7 +406,7 @@ if __name__ == '__main__':
     cli.add_argument('--otg-handover', action='store_true',
                      help='require the pinned single-port USB handover build')
     cli.add_argument('--pmic-keys', action='store_true',
-                     help='use the MT6363 input polling fallback')
+                     help='require the MT6363 key interrupt fix')
     cli.add_argument('--pointer-buttons', action='store_true',
                      help='map Func1/2 to left/right mouse buttons in Debian')
     cli.add_argument('--infrared', action='store_true',
