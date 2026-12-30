@@ -19,6 +19,7 @@
 !/configs/
 !/configs/80-tinux-speaker.conf
 !/configs/titan2_wifi.config
+!/configs/titan2_bluetooth.config
 !/configs/titan2_gpu.config
 !/configs/99-tinux-ufs.rules
 !/configs/titan2-monitors.xml
@@ -33,6 +34,7 @@
 !/docs/
 !/docs/boot.md
 !/docs/bringup.md
+!/docs/drivers.md
 !/docs/encryption.md
 !/docs/getting-started.md
 !/docs/handoff.md
@@ -57,6 +59,7 @@
 
 !/tests/
 !/tests/test_wifi.py
+!/tests/test_bluetooth.py
 !/tests/test_gpu.py
 !/tests/test_tphy.py
 !/tests/countdown.py
@@ -103,6 +106,8 @@
 !/tools/
 !/tools/titan2_wifi_probe.py
 !/tools/titan2_wifi.py
+!/tools/bind_bluetooth.py
+!/tools/titan2_bluetooth.py
 !/tools/titan2_gpu.py
 !/tools/titan2_tphy.py
 !/tools/titan2_port.py

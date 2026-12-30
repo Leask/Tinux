@@ -104,6 +104,19 @@ case "${TINUX_AUDIO:-0}" in
     *) echo 'Invalid TINUX_AUDIO' >&2; exit 2 ;;
 esac
 
+# The raw tree stays unchanged. Only the native menu may opt into BGF.
+case "${TINUX_BLUETOOTH:-0}" in
+    0) ;;
+    1)
+        test "$target" = encrypted
+        test "${TINUX_AUDIO:-0}" = 1
+        bt=$tools/titan2_bluetooth.py
+        test -f "$bt" || bt=$cfg/titan2_bluetooth.py
+        python3 -IB "$bt" "$src"
+        ;;
+    *) echo 'Invalid TINUX_BLUETOOTH' >&2; exit 2 ;;
+esac
+
 if [ "${TINUX_TPHY_DEBUGFS:-0}" = 1 ]; then
     test "$target" = encrypted
     tphy=$tools/titan2_tphy.py
@@ -201,6 +214,9 @@ if [ "${TINUX_AUDIO:-0}" = 1 ]; then
         CONFIG_SND_SOC_MT6878=y CONFIG_SND_SOC_MT6878_TITAN2=y \
         CONFIG_SND_SOC_MT6369=y >> "$fragment"
     printf 'CONFIG_EXTRA_FIRMWARE="%s frsm-spk1.bin"\n' "$fw" >> "$fragment"
+fi
+if [ "${TINUX_BLUETOOTH:-0}" = 1 ]; then
+    cat "$cfg/titan2_bluetooth.config" >> "$fragment"
 fi
 kbuild defconfig
 scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" \

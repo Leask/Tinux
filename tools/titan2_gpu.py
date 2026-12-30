@@ -3,6 +3,7 @@
 import argparse
 import gzip
 import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -13,12 +14,13 @@ from boot_ram import check_file, extend  # noqa: E402
 from crypt_menu import extension  # noqa: E402
 from menu_lab import DISPLAY_NAMES, GAUGE_NAMES, audit, v4  # noqa: E402
 from preflight_menu import pack  # noqa: E402
+import titan2_gauge as gauge  # noqa: E402
 from titan2_gauge import check_disk, gauge_menu, read_property  # noqa: E402
 from titan2_port import (  # noqa: E402
     change, check_delta, check_drivers, check_wiring, inspect_menu,
     properties,
 )
-from titan2_wifi import validate_kernel, wifi_tree  # noqa: E402
+from titan2_wifi import CONN, WIFI, validate_kernel, wifi_tree  # noqa: E402
 from ufs_inventory import require  # noqa: E402
 from usb_wire import sha  # noqa: E402
 
@@ -42,9 +44,17 @@ AUDIO_TREE = '1f554fc51e6fc1f1fabf2e385a8b3a9d48084b3407ef7fb0e7cb42915f6d6712'
 SPEAKER_MODEL = '0a15dae1890e08a2948e691b4c4567555267cfa88c4bb340eafb4418335b4f81'
 AUDIO = ('SND_SOC_FS199X', 'SND_SOC_FS_AMP_LIB')
 
+BT = '/bt@18800000'
+MODEM = '/soc@0/mddriver@d180000'
+BLUETOOTH = ('BT', 'BT_MTK', 'BT_MTKBGF', 'CRYPTO_ECC', 'CRYPTO_ECDH',
+             'CRYPTO_KPP', 'CRYPTO_KPP2')
+# IKCONFIG alone cannot distinguish an early probe from the guarded build.
+GUARDED_BGF = 'b2350519d8af04d86554be0dea86924d40e1906a78688bd51f0cabae9247b78c'
+
 
 def check_config(old: bytes, new: bytes, *, desktop: bool = False,
-                 native: bool = False, audio: bool = False) -> None:
+                 native: bool = False, audio: bool = False,
+                 bluetooth: bool = False) -> None:
     """Keep the tested kernel profile, including its module lock prerequisites."""
     before = set(old.splitlines())
     after = set(new.splitlines())
@@ -61,8 +71,19 @@ def check_config(old: bytes, new: bytes, *, desktop: bool = False,
         for name in ('MT6878', 'MT6878_TITAN2', 'MT6369'):
             require(f'CONFIG_SND_SOC_{name}=y'.encode() in after,
                     'missing audio driver: ' + name)
+    if bluetooth:
+        require(desktop and native and audio, 'need native desktop audio')
+        drivers += BLUETOOTH
+        for name in ('BT_BREDR', 'HID_GENERIC'):
+            require(f'CONFIG_{name}=y'.encode() in after, 'missing ' + name)
     removed = {f'CONFIG_{name}=m'.encode() for name in drivers}
     added = {f'CONFIG_{name}=y'.encode() for name in drivers}
+    if bluetooth:
+        for flag in ('BT_LE', 'BT_RFCOMM', 'UHID'):
+            removed.add(f'# CONFIG_{flag} is not set'.encode())
+            added.add(f'CONFIG_{flag}=y'.encode())
+        added.update({b'CONFIG_BT_LE_L2CAP_ECRED=y',
+                      b'# CONFIG_BT_RFCOMM_TTY is not set'})
     if native:
         # This option disappears when CEC and RC core linkage differ.
         removed.add(b'# CONFIG_MEDIA_CEC_RC is not set')
@@ -127,11 +148,32 @@ def check_audio(path: Path) -> None:
                 'incorrect audio link: ' + destination)
 
 
+def enable_bluetooth(path: Path) -> None:
+    """Allow just the BGF status change after the native tree checks."""
+    require(read_property(path, BT, 'compatible') == 'mediatek,mt6878-bt'
+            and read_property(path, BT, 'status') == 'disabled'
+            and read_property(path, MODEM, 'status') == 'disabled',
+            'unexpected radio state')
+    ref = read_property(path, CONN, 'phandle', 'x')
+    require(ref not in ('0', 'ffffffff')
+            and read_property(path, CONN, 'status') == 'okay'
+            and read_property(path, WIFI, 'status') == 'okay'
+            and all(read_property(path, node, 'mediatek,conninfra', 'x') == ref
+                    for node in (WIFI, BT)), 'wrong shared connectivity path')
+    before = gauge.tree(path)
+    subprocess.run(['fdtput', '-t', 's', path, BT, 'status', 'okay'],
+                   check=True)
+    gauge.check_delta(before, gauge.tree(path))
+    require(read_property(path, BT, 'status') == 'okay',
+            'unexpected Bluetooth status')
+
+
 def gpu_tree(source: Path, target: Path, *, native: bool = False,
-             audio: bool = False) -> bytes:
+             audio: bool = False, bluetooth: bool = False) -> bytes:
     # The GPU trip and cooling phandles renumber later nodes. Start with
     # the pinned compiled tree, then replay both already tested edits.
     require(not audio or native, 'unsupported audio tree')
+    require(not bluetooth or audio, 'Bluetooth requires the audio tree')
     reference = NATIVE if native else REFERENCE
     check_file(source, AUDIO_TREE if audio else reference)
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
@@ -146,6 +188,8 @@ def gpu_tree(source: Path, target: Path, *, native: bool = False,
         check_display(target)
     if audio:
         check_audio(target)
+    if bluetooth:
+        enable_bluetooth(target)
     return target.read_bytes()
 
 
@@ -224,11 +268,15 @@ def build(args: argparse.Namespace) -> None:
         expected[GAUGE_NAMES[0]] = display_menu() if native else installed_menu()
     for key in ('gpu_kernel', 'gpu_config'):
         check_file(getattr(args, key), getattr(args, key + '_sha256'))
+    bluetooth = getattr(args, 'bluetooth', False)
+    if bluetooth:
+        check_file(args.gpu_kernel, GUARDED_BGF)
     check_file(args.firmware, FIRMWARE)
     config = args.gpu_config.read_bytes()
     image = args.gpu_kernel.read_bytes()
     check_config(args.disk_config.read_bytes(), config,
-                 desktop=getattr(args, 'desktop', False), native=native, audio=audio)
+                 desktop=getattr(args, 'desktop', False), native=native,
+                 audio=audio, bluetooth=bluetooth)
     validate_kernel(config, image)
     check_drivers(config)
     kernel = gzip.decompress(image)
@@ -246,7 +294,7 @@ def build(args: argparse.Namespace) -> None:
     out.mkdir(mode=0o700)
     target = out / 'gauge.dtb'
     expected[GAUGE_NAMES[-1]] = gpu_tree(
-        args.gpu_dtb, target, native=native, audio=audio)
+        args.gpu_dtb, target, native=native, audio=audio, bluetooth=bluetooth)
     simple = None
     if native:
         simple = out / 'simple.dtb'
@@ -272,6 +320,8 @@ if __name__ == '__main__':
     cli.add_argument('out', type=Path)
     cli.add_argument('--desktop', action='store_true',
                      help='require the built-in keyboard PWM and FUSE drivers')
+    cli.add_argument('--bluetooth', action='store_true',
+                     help='allow manual Bluetooth binding on native Debian')
     cli.add_argument('--speaker-firmware', type=Path,
                      help='private frsm-spk1.bin for the native audio build')
     cli.add_argument('--simple-dtb', type=Path,

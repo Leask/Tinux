@@ -15,9 +15,9 @@ One LUKS2 volume on `userdata` holds Btrfs `@` for the system and home,
 and a sibling `@swap` with an 8 GiB swapfile. Keep the stock bootloader,
 Fastboot, GPT and other partitions. Debian leaves Android partitions
 unmounted. The default hostname is `Tinux`. The second menu entry is
-USB RAM rescue. There is no Android
-entry or second Debian slot. Defer graphical shells, scheduled snapshots
-and zram until cold boot, power and recovery are understood.
+USB RAM rescue. The third runs the same Debian kernel with simpledrm.
+GDM and GNOME are active on the test handset. Scheduled snapshots and
+zram remain deferred. There is no Android entry or second Debian slot.
 
 The [installer](encryption.md#correcting-input-before-installation) accepts 6–256 printable ASCII characters.
 The initial passphrase sets up two independent credentials for LUKS and
@@ -123,10 +123,11 @@ on the phone and included in new encrypted root builds. Both the real
 GDM greeter and the returning desktop reported 200%. Keep the user's
 display preferences separate. Use a fresh greeter to verify future changes.
 
-For the next [radio trials](network.md#bluetooth-and-cellular-on-the-audio-build),
-start with Bluetooth and Wi-Fi coexistence. Check the modem plugin in
-an isolated builder before making any changes to cellular service.
-Do not combine these in a first boot.
+Follow the [driver roadmap](drivers.md). The installed audio build remains
+the fallback. The [Bluetooth candidate](network.md#manual-bluetooth-candidate)
+has passed offline checks only. Verify same-device calibration and recovery
+before a supervised trial. Start with an unbound controller and working
+Wi-Fi. Check the modem plugin in an isolated builder separately.
 
 ## Evidence and limits
 

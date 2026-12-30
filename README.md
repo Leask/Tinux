@@ -1,6 +1,6 @@
 # Tinux
 
-[繁體中文](README.zh-Hant.md) · [Handoff](docs/handoff.md) · [Run the checks](docs/getting-started.md) · [Hardware results](docs/usb.md#handset-terminal-results) · [Recovery](docs/recovery.md)
+[繁體中文](README.zh-Hant.md) · [Handoff](docs/handoff.md) · [Driver roadmap](docs/drivers.md) · [Run the checks](docs/getting-started.md) · [Hardware results](docs/usb.md#handset-terminal-results) · [Recovery](docs/recovery.md)
 
 **Native Debian on the Unihertz Titan 2, starting with the physical keyboard.**
 On a standard Titan 2 we booted Debian 13 (trixie, arm64) from encrypted
@@ -134,8 +134,8 @@ completed one warm boot without it.
 
 The [radio audit](docs/network.md#bluetooth-and-cellular-on-the-audio-build)
 found Bluetooth and the modem disabled. It covers the shared Wi-Fi
-hardware and ModemManager compatibility. Neither radio has been tested
-on this installation.
+hardware and ModemManager compatibility. An [opt-in Bluetooth candidate](docs/network.md#manual-bluetooth-candidate)
+passed offline checks. Both radios still need hardware tests.
 
 The [Type-C trial](docs/power.md#handset-power-and-usb-results) enabled
 Linux charger control on the Debian entry. The phone accepted 5 V from

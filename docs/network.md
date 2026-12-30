@@ -197,9 +197,9 @@ phandles matched on the saved disk tree. Enabling only the status of
 changed one property. The modem stayed disabled. This did not exercise
 the driver. Keep the existing Wi-Fi builder's disabled-Bluetooth check.
 
-1. Try an opt-in built-in driver for the native Debian entry. Keep the
+1. Use an opt-in built-in driver for the native Debian entry. Keep the
    module lock, the simpledrm tree and USB Rescue. Keep the same handset's
-   [BT_Addr](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/bluetooth/btmtkbgf.c#L1302-L1357)
+   [BT_Addr](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/bluetooth/btmtkbgf.c#L1398-L1430)
    on encrypted storage. Do not embed it in a menu, image or public log.
 2. Defer the first probe until after unlock and Wi-Fi calibration.
    [HCI registration queues power-on](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/net/bluetooth/hci_core.c#L2458-L2488)
@@ -213,6 +213,65 @@ the driver. Keep the existing Wi-Fi builder's disabled-Bluetooth check.
    [WirePlumber's normal seat handling](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html).
    [Serlk's results](https://github.com/Serlk/titan2-docs/blob/main/docs/STATUS.md#connectivity)
    cover power and scans. Headsets still need verification.
+
+### Manual Bluetooth candidate
+
+The [roadmap](drivers.md) starts with a supervised, one-boot trial.
+The installed audio build remains unchanged. Software preparation alone
+cannot establish successful radio power-up or coexistence.
+
+1. In the isolated [native audio build](graphics.md#audio-on-the-native-display-build)
+   also set `TINUX_BLUETOOTH=1`. Keep the [config fragment](../configs/titan2_bluetooth.config)
+   with the other configs. Place [the probe helper](../tools/titan2_bluetooth.py)
+   beside the build script or in the guest configs directory. It checks
+   the original driver hash before applying a small source change. The
+   module lock stays set. Include Classic, LE, RFCOMM and
+   [UHID for BlueZ input](https://github.com/bluez/bluez/blob/5.82/profiles/input/device.c#L86-L106).
+2. Pass `--bluetooth` to [the offline menu builder](../tools/titan2_gpu.py)
+   with the desktop, audio, loader and fallback arguments. Keep both
+   source DTBs unchanged. The builder checks the exact kernel digest
+   because IKCONFIG cannot prove that the early probe guard is present.
+   A toolchain or source update needs a reviewed rebuild before changing
+   that pin. Only the native DTB enables the BGF node. The modem stays
+   disabled. Neither the fallback DTB nor the rescue payload changes.
+3. On this build, automatic probe returns before hardware access.
+   A deliberate [platform override](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/Documentation/ABI/testing/sysfs-bus-platform#L1-L20)
+   and the correct device compatible are both required. Before HCI
+   registration, the driver requests the factory address and rejects
+   absent, truncated, all-zero or all-ones data. The probe no longer
+   prints the address. The checks cannot establish provenance.
+4. Before the hardware trial, verify `APCFG/APRDEB/BT_Addr` against
+   the same handset's private backup and confirm the expected byte
+   order. Stop if unavailable or ambiguous. Stage the file on encrypted
+   root as `/usr/lib/firmware/mediatek/mt6878/BT_Addr` with owner and
+   group root and mode 0600. Check that no higher-priority firmware
+   path shadows it. Keep BlueZ inactive during the initial bind.
+5. After a supervised boot, check for no HCI controller, a working
+   USB console, successful `tinux-wifi.service` and a fresh Wi-Fi SSH
+   session. Only when ready to allow radio power, run the reviewed
+   root-owned [trial helper](../tools/bind_bluetooth.py) on the phone
+   with `sudo /usr/bin/python3 -IB bind_bluetooth.py --bind` from its
+   trusted directory. It clears its temporary driver selection even
+   if binding fails. It installs no service. A successful bind says
+   nothing about HCI readiness. Verify the controller and Wi-Fi before
+   starting BlueZ. Stop on errors and avoid repeated power cycling.
+   Reboot to return to the unbound state. Use the previous paired image
+   for a kernel regression.
+
+The first offline ARM64 build passed nine [synthetic encrypted boot
+scenarios](../tests/crypt_qemu.py), including the wrong-key and repeat
+guards, two disk boots and two rescue checks. The audited unsigned
+menu was 58,474,496 bytes. Compared with the paired audio build, the
+native DTB changed just the BGF status. The menu and fallback DTB were
+byte-identical. Only the config identifier changed in the initramfs
+extension. Both existing NVDATA reads matched their private manifests
+and contained the same non-placeholder factory record. This was a
+read-only in-memory comparison. It does not prove the controller's
+address byte order. Keep the [reference installation's file order](https://github.com/Serlk/titan2-docs/blob/main/docs/INSTALL-LINUX.md#L291-L311)
+and verify the controller locally before pairing. Do not infer byte order
+from the Wi-Fi prefix. No device identity was added to the kernel.
+Neither the binding
+helper nor BlueZ has been run on this candidate on the handset.
 
 ### Cellular data before calls
 
