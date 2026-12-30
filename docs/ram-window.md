@@ -53,11 +53,15 @@ Read all five GPT ranges with direct I/O after release and again after
 wake. Recheck the read-only inventory on both passes. This exercises
 readback and device state, not the integrity of every sector.
 Do not use this path on a mounted system or for asynchronous calibration
-requests. A live RPC implementation still needs an independently scheduled
+requests. [Diskless kernel tests](network.md#ufs-runtime-pm-and-cancellation)
+show that even two passing boundary checks can miss a complete child
+resume and suspend. They cannot prove isolation throughout the window.
+A live RPC implementation still needs an independently scheduled
 owner, timeout recovery and an authenticated board-specific protocol
 description. Keep unimplemented requests unsupported.
 The [offline model](network.md#calibration-request-lifetime) covers stale
-replies and partial acquisition. It has no real storage backend.
+replies and partial acquisition. Its active-host tests run the pinned
+UFS drain code with synthetic devices and no physical storage.
 
 ## Offline build and tests
 

@@ -298,7 +298,15 @@ passed 49 traces on the host and ARM64 guest. The two late UFS faults
 terminated in FAILED with a single clock release. A rejected release
 kept the request outstanding. The [calibration owner](network.md#calibration-request-lifetime)
 is a separate model. Its four workqueue tests passed on one and four
-virtual CPUs with lockdep. Next check the unresolved firmware clock
-semantics and cancellation under real UFS driver locks. Do not retry
-the transition. The guard markers and paired sleep checks need separate
-approval for physical validation.
+virtual CPUs with lockdep.
+
+The [factory clock check](network.md#ccif-clock-return-values) verified
+the logging path offline. Numeric reply meanings remain unknown.
+[UFS KUnit](network.md#ufs-runtime-pm-and-cancellation) reproduced a
+child resume inside an apparently idle guard. Restrict the suspended
+guard to the RAM diagnostic. An active worker on synthetic hardware
+passed the pinned drain, cancellation and release tests. Next validate
+the actual SCSI supplier graph and device lifetime, bound waits outside
+the drain loop and identify an independent indication of stable clocks.
+Do not retry the transition. The guard markers and paired sleep checks
+need separate approval for physical validation.

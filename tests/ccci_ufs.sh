@@ -71,3 +71,55 @@ printf '%s\n' "$dump" | awk '
     }
 '
 echo 'CCCI call sites verified.'
+
+# Check the observed CCIF clock result path on V01.00.14. Static sites
+# are not execution counts. No numeric success code is inferred here.
+printf '%s\n' "$dump" | awk '
+    /^[0-9a-f]+ <[^>]+>:/ {
+        start = $2 == "<fsm_routine_start>:"
+        n = smc = log_call = 0
+        next
+    }
+    !start { next }
+    $1 ~ /^[0-9a-f]+:$/ && $2 ~ /^[0-9a-f]+$/ {
+        if ($3 == "mov" && $4 == "w0," && $5 == "#0x505") {
+            n = 0
+            ok = 1
+            smc = log_call = 0
+        }
+        n++
+        if (n >= 2 && n <= 7 && ($3 != "mov" || $4 != ("x" n ",") ||
+                                   $5 != "xzr")) ok = 0
+        if (n == 8 && !($3 == "add" && $4 == "x8," && $5 == "sp," &&
+                        $6 == "#0x58")) ok = 0
+        if (n == 9 && !($3 == "movk" && $4 == "w0," &&
+                         $5 == "#0xc200," && $6 == "lsl" && $7 == "#16")) ok = 0
+        if (n == 10) {
+            if ($3 != "mov" || $4 != "w1,") ok = 0
+            op = $5
+        }
+        if (n == 11 && !($3 == "stp" && $4 == "x8," && $5 == "xzr," &&
+                         $6 == "[sp]")) ok = 0
+        if (n == 12 && $3 == "bl") smc = $1
+        if (n == 13 && !($3 == "ldr" && $4 == "x5," && $5 == "[sp," &&
+                         $6 == "#88]")) ok = 0
+        if (n >= 14 && n <= 20 &&
+            ($3 !~ /^(adrp|add|mov)$/ || $4 !~ /^[xw][0-4],$/)) ok = 0
+        if (n == 21 && $3 == "bl") log_call = $1
+        next
+    }
+    $2 == "R_AARCH64_CALL26" {
+        if ($3 == "__arm_smccc_smc") {
+            sites++
+            if ($1 != smc || n != 12) exit 1
+            seen = smc
+        }
+        if (ok && smc && smc == seen && $1 == log_call &&
+            $3 == "ccci_dump_write" && n == 21) {
+            if (op == "#0xe") request++
+            if (op == "#0xf") release++
+        }
+    }
+    END { if (sites != 3 || request != 1 || release != 2) exit 1 }
+'
+echo 'CCIF clock result logging verified.'

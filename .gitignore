@@ -67,6 +67,8 @@
 !/tests/ccci_calibration.c
 !/tests/ccci_owner.h
 !/tests/ccci_workqueue.c
+!/tests/ufs_kunit.py
+!/tests/ufs_workqueue.c
 !/tests/ccci_candidate.py
 !/tests/ccci_recovery.c
 !/tests/ccci_faults.h
@@ -155,6 +157,7 @@
 !/tools/titan2_md_sleep.py
 !/tools/ccci_window.c
 !/tools/ufs_window.c
+!/tools/ufs_pm.py
 !/tools/titan2_ufs.py
 !/tools/ufs_retention.sh
 !/tools/titan2_mbox.py

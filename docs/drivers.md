@@ -367,9 +367,12 @@ firmware, memory or interrupts. Keep all seven files off the handset.
 - [x] Exercise [late UFS failure cleanup](network.md#partial-handoff-recovery)
   and [calibration request lifetime](network.md#calibration-request-lifetime)
   offline. The isolated trial cannot acknowledge an RPC or restart the modem.
-- [ ] Establish recovery for an unconfirmed clock request or release and a
-  blocked UFS queue. Verify a bounded drain and independent storage worker
-  under actual driver locks before any live takeover.
+- [x] Check [factory clock logging](network.md#ccif-clock-return-values) and
+  [UFS cancellation](network.md#ufs-runtime-pm-and-cancellation) with real
+  kernel locks and queues on synthetic devices.
+- [ ] Establish clock return semantics, WLUN lifetime, stable clock
+  ownership and recovery for a stuck queue. The drain loop timeout does
+  not bound waiting for locks. Keep live takeover disabled.
 - [ ] Identify the cause of the [unexpected reset](ram-window.md#handset-shutdown-attempt).
   Keep the shutdown profile excluded from board builds.
 - [ ] Prepare an installable version with upgrade and removal tests.

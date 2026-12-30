@@ -143,7 +143,9 @@ The passive build was restored. Keep the shutdown image off hardware.
 A [read-only CCIF check](docs/network.md#passive-ccif-preflight) passed.
 [First-handoff recovery](docs/network.md#partial-handoff-recovery) and
 [calibration tests](docs/network.md#calibration-request-lifetime) ran
-offline. Cellular service remains untested.
+offline. [Kernel tests](docs/network.md#ufs-runtime-pm-and-cancellation)
+reproduced a child resume inside the idle window and exercised active
+queue handling on synthetic devices. Cellular service remains untested.
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.

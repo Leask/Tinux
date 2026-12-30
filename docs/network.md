@@ -551,6 +551,23 @@ require. The current [stop path](https://github.com/Serlk/titan2-linux/blob/fbb7
 does not accept the LK-owned state. A start followed by a stop would
 actually boot the modem. That is outside this probe.
 
+#### CCIF clock return values
+
+The [module check](../tests/ccci_ufs.sh) also found three static SiP
+call sites in the factory `fsm_routine_start`. One uses command 14
+(request) and two use 15 (release). Each passes the first result word to
+`ccci_dump_write` without an intervening conditional branch. Renaming
+the caller, SMC target or logger separately in disposable objects caused
+each check to fail. No object was loaded and no SMC was issued.
+
+The [Android caller](https://github.com/Serlk/titan2-android/blob/dcfc7cf0996b22ef96334eaa6108b2845ce704ae/modem/src/eccci/fsm/ccci_fsm.c#L1303-L1443)
+logs `res.a0`. The [Linux port](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L547-L645)
+tracks issuance in software. Static call sites establish neither how
+many calls run per boot nor the value returned on this handset. Keep
+the conservative stop on nonzero replies in simulation. Even a zero
+reply needs independent evidence of clock state before a live grant.
+Do not retry a request or release whose effect is unknown.
+
 #### Offline first handoff
 
 Run `python3 -IB tests/ccci_replay.py /path/to/clean/kernel` on a
@@ -717,6 +734,80 @@ no storage, no network and no initramfs. Pass
 Require all four KTAP successes, no skips or kernel warnings and a clean
 poweroff on each boot. Keep this kernel separate from all board builds.
 
+#### UFS runtime PM and cancellation
+
+The [diskless KUnit suite](../tests/ufs_workqueue.c) distinguishes two
+operations. The RAM guard starts with an already suspended host. A
+calibration hold starts with an active device. They cannot be
+interchanged.
+
+**Suspended host.** The test compiles the unmodified `tinux_idle` and
+`tinux_guard` bodies. Two real blk-mq queues share a tag set, with one
+queue already quiesced by the caller. The cases exercise a pending
+user, missing Hibern8 acknowledgement, late activity, scan and scaling
+lock contention, cancellation and reuse. They check the inherited
+queue depth, PM counters and lock release.
+
+One negative control reproduced a blind spot. With host runtime PM
+disabled, a synthetic child resumed and suspended within the callback.
+Both boundary checks passed. Disabling that child blocked its own
+resume, but another level below it could still resume. This follows the
+[kernel's handling of disabled parents](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/base/power/runtime.c#L843-L927).
+The [supplier path](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/base/power/runtime.c#L279-L316)
+also accepts `-EACCES` from a disabled supplier. Do not try to protect a
+live stack by disabling PM on a fixed list. The fixture has a synthetic
+parent chain, with no SCSI device links, transport or silicon. There is
+no evidence that this race caused the handset reset.
+
+**Active device.** A single worker takes a real runtime PM reference
+on a synthetic child and runs the pinned [UFS pause, drain and resume
+functions](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/ufs/core/ufshcd.c#L1180-L1384).
+The SCSI budget bitmap, scan mutex, blk-mq dispatch barriers, scaling
+rwsem and timer are real. The task doorbell, hardware clock hold and
+release, power callbacks and peer are simulated. An independent test
+thread checks both queues and locks before signalling release. The
+same worker resumes dispatch and drops the PM reference.
+
+The active cases cover a paired hold and release, cancellation before
+grant, unknown grant delivery until simulated peer shutdown, a transient
+task, a stuck SCSI budget bit and a stuck task. The last two deliberately
+emit one drain timeout each and grant nothing. The 20 ms parameter
+applies to the drain loop, which sleeps between checks and checks again
+after the deadline. It cannot bound PM, lock acquisition, quiescing,
+release or a wedged worker. Fixture watchdogs fail the test and clean up
+synthetic state. They do not authorize releasing a real hold.
+
+**Reproduction.** In a disposable checkout of the pinned kernel, use
+the same toolchain, VM and config as the owner tests above. Also enable
+`CONFIG_PM=y`, `CONFIG_BLOCK=y` and `CONFIG_SCSI=y`. Keep the hardware
+drivers disabled. From the Tinux checkout, set `src` to the private
+kernel source directory and prepare the extra test before building.
+
+```sh
+python3 -IB tests/ufs_kunit.py "$src" > "$src/lib/kunit/ufs_workqueue.c"
+cp tests/ccci_owner.h "$src/lib/kunit/"
+echo 'obj-y += ufs_workqueue.o' >> "$src/lib/kunit/Makefile"
+```
+
+The [generator](../tests/ufs_kunit.py) verifies the UFS core hash.
+Keep its output private. Boot with `kunit.filter_glob=tinux-ufs-guard`.
+All twelve cases passed on both one and four ARM64 virtual CPUs with
+lockdep and atomic sleep debugging. The separate four owner cases
+passed again on both. Five further boots per CPU count repeated the
+UFS suite without failures. The synthetic kernel has no hardware backend.
+It does not validate clock stability, WLUN removal, a real RPC or
+power loss. Keep the installed kernel passive.
+
+**Topology check.** With permission on the running probe, use
+`python3 -IB tools/ufs_pm.py` as an ordinary user. The
+[reader](../tools/ufs_pm.py) checks the six expected units, the controller
+and device WLUN drivers, both directions of each sysfs device link and
+its runtime PM flag. Expect three disk consumers and check the two other
+units separately. A missing link or a zero flag reduces the count. A
+partial link, extra unit or unknown status stops the report. Only
+aggregates and known PM states are printed. Do not infer residency or
+continuous protection from this non-atomic snapshot.
+
 #### Separating modem boot from registration
 
 Retain Debian Stable, systemd and NetworkManager. The [Serlk init
@@ -725,8 +816,8 @@ waits for the filesystem and RPC helpers before the FSM reaches READY.
 Keep the diagnostic endpoint separate from enabling service.
 
 1. Require a verified UFS calibration hold and release path with timeout
-   handling before any live start. The RAM power window covers one
-   synchronous transition. It cannot service asynchronous calibration.
+   handling before any live start. Keep the RAM guard diagnostic-only.
+   It cannot exclude a child resume or service asynchronous calibration.
 2. Validate the same-handset NVRAM copy and writable overlay. Verify
    actual FS and RPC readiness, including the required calibration data.
    Unit ordering alone cannot verify either endpoint. Prevent automatic

@@ -31,6 +31,37 @@ class WindowTest(unittest.TestCase):
                             '-'], input=code.encode(), check=True)
             subprocess.run([binary], check=True, timeout=5)
 
+    def test_kunit_source_boundary(self):
+        from hashlib import sha256
+        from unittest.mock import patch
+
+        import ufs_kunit
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            core = root / ufs_kunit.CORE
+            core.parent.mkdir(parents=True)
+            body = 'static u32 ufshcd_pending_cmds(void) { return 0; }\n'
+            fixture = ('OUTSIDE_FRAGMENT\n' + body +
+                       '/**\n * ufshcd_scale_gear - OUTSIDE_FRAGMENT\n').encode()
+            core.write_bytes(fixture)
+            with self.assertRaisesRegex(ValueError, 'unrecognized UFS core'):
+                ufs_kunit.source(root)
+            with patch.object(ufs_kunit, 'PIN', sha256(fixture).hexdigest()):
+                unit = ufs_kunit.source(root)
+                link = core.with_suffix('.source')
+                core.rename(link)
+                core.symlink_to(link)
+                with self.assertRaisesRegex(ValueError, 'pinned UFS core'):
+                    ufs_kunit.source(root)
+
+        self.assertEqual(unit.count(body), 1)
+        self.assertEqual(unit.count('static int tinux_guard('), 1)
+        self.assertNotIn('OUTSIDE_FRAGMENT', unit)
+        self.assertNotIn('int tinux_ufs_idle_window(', unit)
+        self.assertNotIn('TINUX_DRAIN', unit)
+        self.assertNotIn('TINUX_GUARD', unit)
+
     def test_isolation(self):
         from ram_window import add_entry, program
         from titan2_gpu import installed_menu
@@ -102,6 +133,69 @@ class WindowTest(unittest.TestCase):
             self.assertNotIn(b'echo freeze', script)
             self.assertNotIn(b'open_target', script)
             subprocess.run(['sh', '-n'], input=script, check=True)
+
+
+class PowerTopologyTest(unittest.TestCase):
+    def setUp(self):
+        import ufs_pm as pm
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.pm = pm
+        hba = self.root / 'devices/platform/ufs'
+        entry = self.root / pm.HBA
+        entry.parent.mkdir(parents=True)
+        entry.symlink_to(hba)
+        host = hba / 'host9'
+        target = host / 'target9:0:0'
+        self.units = {i: target / f'9:0:0:{i}' for i in pm.UNITS}
+        for node in (hba, host, target, *self.units.values()):
+            (node / 'power').mkdir(parents=True)
+            (node / 'power/runtime_status').write_text('suspended\n')
+        supplier = self.units[pm.DEVICE]
+        for node, name in [(hba, 'ufshcd-mtk'), (supplier, 'ufs_device_wlun'),
+                           *((self.units[i], 'sd') for i in pm.DATA)]:
+            folder = self.root / name
+            folder.mkdir(exist_ok=True)
+            (node / 'driver').symlink_to(folder)
+        for i, node in self.units.items():
+            if node == supplier:
+                continue
+            link = self.root / str(i)
+            link.mkdir()
+            (node / f'supplier:scsi:{supplier.name}').symlink_to(link)
+            (supplier / f'consumer:scsi:{node.name}').symlink_to(link)
+            (link / 'consumer').symlink_to(node)
+            (link / 'supplier').symlink_to(supplier)
+            (link / 'runtime_pm').write_text('1\n')
+
+    def test_counts(self):
+        result = self.pm.report(self.root)
+        self.assertEqual(result['disk_drivers'], 3)
+        self.assertEqual(result['disk_pm_links'], 3)
+        self.assertEqual(result['other_pm_links'], 2)
+        self.assertEqual(result['consumer_states'], {'suspended': 5})
+        self.assertNotIn('9:0:0', str(result))
+        (self.root / '1/runtime_pm').write_text('0\n')
+        self.assertEqual(self.pm.report(self.root)['disk_pm_links'], 2)
+
+    def test_mismatched_endpoints(self):
+        edge = self.root / '0/consumer'
+        edge.unlink()
+        edge.symlink_to(self.units[1])
+        with self.assertRaises(ValueError):
+            self.pm.report(self.root)
+
+    def test_unknown_node(self):
+        (self.units[0].parent / '9:0:0:11').mkdir()
+        with self.assertRaises(ValueError):
+            self.pm.report(self.root)
+
+    def test_unexpected_status(self):
+        (self.units[0] / 'power/runtime_status').write_text('unexpected')
+        with self.assertRaises(ValueError):
+            self.pm.report(self.root)
 
 
 class LowPowerReportTest(unittest.TestCase):
