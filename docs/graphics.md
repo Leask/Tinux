@@ -795,8 +795,8 @@ The [FS199x driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04e
 initializes it at 959 and does not specify a dB curve. Another Titan 2
 port [reports 896 and about 0.094 dB per step](https://github.com/npushkarev/titan2-linux/blob/104fd4346d5b31b258988df12ab636ed8cc77c67/platform-driver/native-audio/README.md#L41-L56).
 Its [actual loader](https://github.com/npushkarev/titan2-linux/blob/104fd4346d5b31b258988df12ab636ed8cc77c67/ansible/roles/titan2_native_audio/files/audio-load#L34-L36)
-overrides both limits to 1023 on a different driver. That setting was
-not tested here. None of those figures establishes a safe acoustic limit.
+overrides both limits to 1023 on a different driver. None of those
+figures establishes a safe acoustic limit.
 
 The owner found 768 quiet. With the system slider at 50% and one active
 Chrome stream, we briefly stepped the speaker control from 768 to 896 in
@@ -810,6 +810,29 @@ ALSA control and the amplifier read back 896 during playback. Returning
 to 768 requires only the previous `HiFi.conf` and a WirePlumber restart
 with playback paused and the output muted. This round tested service
 restarts. The next cold boot and a new login still need checking.
+
+A separate short comparison reached the driver's maximum code of 1023.
+The desktop volume changed from the specified 30% during the last
+step. The check stopped the trial and restored 896, confirmed by the
+ALSA control. A later desktop reading was 100% and was reset to 30%.
+There was no reported amplifier fault. This was an interrupted test,
+with no reliable comparison at constant software volume. It did not
+qualify 1023 for daily use.
+
+The owner subsequently selected 1023 for the installed system. With all
+playback paused and the sink muted, we applied that profile. After a
+WirePlumber restart the ALSA control read 1023 and GNOME retained the
+30% muted setting. The chip still held the earlier value in standby.
+A stream of digital zeros through the muted PipeWire speaker caused the
+driver to apply the new setting. The chip volume field read back 1023
+during the stream. All six PCM directions closed afterwards and the
+amplifier returned to standby. This verified programming only.
+
+1023 is the full hardware volume code. The GNOME slider still controls
+software volume. Direct ALSA clients can change the hardware control
+independently.
+Keep the 896 profile for rollback. Pause all streams and mute the output
+before replacing the HiFi file and restarting WirePlumber.
 
 #### Rebuild the speaker profiles offline
 
@@ -825,9 +848,10 @@ python3 -I -B tools/titan2_speaker.py "$UCM_SOURCE" "$WORK/quiet" --level 768
 python3 -I -B tools/titan2_speaker.py "$UCM_SOURCE" "$WORK/trial" --level 896
 ```
 
-All three variants reproduce the profiles used in the lab. The two
-files from the 896 build matched the installation byte for byte.
-Keep these generated GPL-2.0-or-later files outside the project.
-Always begin new board testing with discovery and verify the physical
-outputs separately. Never assume the 896 trial is safe on another
-device.
+The tool also accepts an explicit `--level 1023` to reproduce the
+owner's final configuration. The 896 and 1023 profiles matched the
+respective installations byte for byte. The default remains discovery
+with the speaker off. Keep the generated GPL-2.0-or-later files outside
+the project. Start new boards with discovery and test outputs separately.
+Full gain with loud material could damage the speaker or hearing.
+No acoustic calibration or sustained full-volume test was performed.

@@ -20,7 +20,7 @@ class SpeakerTests(unittest.TestCase):
                 speaker.render(source, 0)
 
     def test_unknown_level(self):
-        for level in (-1, 1, 959, 1023):
+        for level in (-1, 1, 959, 1024, 2023):
             with self.subTest(level=level), self.assertRaisesRegex(
                     ValueError, 'profile'):
                 speaker.render(Path('.'), level)
@@ -34,7 +34,7 @@ class SpeakerTests(unittest.TestCase):
         media = [*links(1), 'SectionDevice."Speaker" {',
                  'PlaybackPCM "hw:test,1"', '}',
                  'SectionDevice."Mic" {', 'CapturePCM "hw:test,2"', '}']
-        for level in (0, 768, 896):
+        for level in (0, 768, 896, 1023):
             with self.subTest(level=level), patch.object(
                     speaker, 'pinned', side_effect=[master, media]):
                 files = speaker.render(Path('.'), level)

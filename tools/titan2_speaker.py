@@ -12,7 +12,7 @@ SOURCES = {
     'HiFi.conf':
         '164c167e5a8bbb9e50aa91e2859d021715a9b17d411bd74a6d5d1807f5fc2d1b',
 }
-LEVELS = (0, 768, 896)
+LEVELS = (0, 768, 896, 1023)
 
 
 def pinned(source: Path, name: str) -> list[str]:
@@ -99,7 +99,7 @@ def main() -> None:
     parser.add_argument('source', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--level', type=int, choices=LEVELS, default=0,
-                        help='raw volume code, default 0 for discovery only')
+                        help='0 for discovery (default), 1023 is full gain')
     args = parser.parse_args()
     profiles = render(args.source, args.level)
     args.output.mkdir(mode=0o700)
