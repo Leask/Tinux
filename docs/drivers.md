@@ -44,6 +44,44 @@ turn it off, repeat after a cold boot and check idle power. Record only
 sanitized observations. Keep firmware, device identities, calibration,
 recordings, locations, pairing keys and biometric data private.
 
+### Interpreting the disk unlock screen
+
+The [initramfs](../tools/crypt_init.sh) calls the [storage guard](../tools/ufs_guard.c)
+twice. The first pass sets devices read-only and the second checks the
+result. Two `TINUX_UFS_OK` lines are expected. After `TINUX_GPT_MATCH`,
+the normal boot path checks the LUKS identity and allows writes to
+`userdata` before asking for the passphrase. `TINUX_USERDATA_RW` alone
+does not indicate decryption or formatting.
+
+We compared 21 retained kernel journals. To match console timestamps
+use `_SOURCE_MONOTONIC_TIMESTAMP` in `journalctl -k -o json`. The
+journal receipt time can be much later. All three error timestamps
+matched a single boot that reached the desktop and SSH.
+
+| Error before unlock | Evidence on the matching boot | What to recheck |
+| --- | --- | --- |
+| T-PHY reported two `0x180` links to `11200000.xhci0` | MTU3 reported successful xHCI registration 1.9 ms after the second message. All 12 journals with that xHCI marker had both messages. | Inspect actual driver binding, deferred probes, [role changes and VBUS](power.md#handset-power-and-usb-results). Registration alone cannot verify OTG. |
+| MMSYS could not parse `mboxes` | Native DRM initialized 3.0 ms later and the framebuffer appeared after 48 ms. All six native boots had this message, a MediaTek framebuffer and Panthor initialization. | Check the [display and render nodes](graphics.md#verified-native-display-boot) separately. |
+
+The [link flags](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/include/linux/device.h)
+mean inferred and sync-state-only. The [driver core](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/base/core.c)
+can request this link through a parent on behalf of a child, then
+reject it if the parent has already probed. The observed sequence fits
+that path. The [PHY driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/phy/mediatek/phy-mtk-tphy.c)
+uses the endpoints for role selection. Preserve them and keep
+`fw_devlink` active. On the recovered boot the PHY had both MTU3 and
+charger consumers. No device was waiting for a deferred probe.
+
+The live MMSYS node omits the optional display mailbox. The driver
+falls back to CPU register writes. An [upstream proposal](https://lkml.iu.edu/2612.1/16487.html)
+specifically covers this case and keeps malformed entries at error
+level. Recheck its status when updating the kernel. Do not invent a
+mailbox channel or lower the global console log level.
+
+These messages predate the [SCP trial](#sensor-preflight). There was
+no retained journal for that reset. A missing success marker or new
+fault requires a separate investigation.
+
 ## 1. Bluetooth and local controls
 
 - [x] [Bluetooth with Wi-Fi](network.md#bluetooth-on-the-native-display-build).

@@ -981,9 +981,13 @@ Both channels had signal (−65.1 and −68.5 dBFS AC RMS) and zero clipped
 samples. The test retained no audio. It muted the source again on exit.
 After idle suspension all six PCM directions were closed. ASoC showed
 the two microphones and speaker powered off. This mute applies to the
-desktop source. It does not prevent direct ALSA access. Check persistence
-again at the next login before relying on the setting.
+desktop source. It does not prevent direct ALSA access. On the next boot
+the source remained muted after GNOME login.
 
 The boot log contained an earlier DL0 missing-backend warning before the
 profile update. This profile routes DL1 and UL0. No new backend warning
-appeared during the capture test. Check DL0 separately for the receiver.
+appeared during the capture test. On the recovered boot we saw one DL0
+warning during desktop audio startup, after unlock. The active desktop
+profile still exposed the expected source and sink. Check the codec
+playback path separately before testing the receiver. Do not enable a
+speaker or microphone route to work around a DL0 probe.
