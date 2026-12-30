@@ -90,11 +90,42 @@ def installed(source: bytes) -> bytes:
     return code.encode()
 
 
+def display(source: bytes) -> bytes:
+    """Allow only the three-entry native display and fallback menu."""
+    code = installed(source).decode()
+    start = code.index('        && timeout_us == 3000000')
+    end = code.index(';', start)
+    guard = """        && timeout_us == 3000000 && conf.ufs == 0 && conf.n == 3
+        && android < 0 && def == 0 && !strcmp(conf.def, "debian")
+        && !strcmp(conf.entry[0].label, "debian")
+        && !strcmp(conf.entry[0].title, "Debian 13 (DRM)")
+        && !strcmp(conf.entry[0].kernel, "/debian/Image.gz")
+        && !strcmp(conf.entry[0].fdt, "/debian/gauge.dtb")
+        && !strcmp(conf.entry[0].initrd, "/linux/initramfs")
+        && !strcmp(conf.entry[1].label, "rescue")
+        && !strcmp(conf.entry[1].title, "USB Rescue")
+        && !strcmp(conf.entry[1].kernel, "/rescue/Image.gz")
+        && !strcmp(conf.entry[1].fdt, "/linux/board.dtb")
+        && !strcmp(conf.entry[1].initrd, "/linux/initramfs")
+        && !strcmp(conf.entry[2].label, "simple")
+        && !strcmp(conf.entry[2].title, "Debian 13 (simpledrm)")
+        && !strcmp(conf.entry[2].kernel, "/debian/Image.gz")
+        && !strcmp(conf.entry[2].fdt, "/debian/simple.dtb")
+        && !strcmp(conf.entry[2].initrd, "/linux/initramfs")
+        && !strcmp(conf.entry[0].append, conf.entry[2].append)"""
+    return (code[:start] + guard + code[end:]).encode()
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('main', type=Path)
-    parser.add_argument('--installed', action='store_true',
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument('--installed', action='store_true',
                         help='build the three-second installed menu')
+    variant.add_argument('--display', action='store_true',
+                         help='build the installed native and fallback menu')
     args = parser.parse_args()
     change = installed if args.installed else patch
+    if args.display:
+        change = display
     args.main.write_bytes(change(args.main.read_bytes()))

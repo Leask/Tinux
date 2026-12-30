@@ -154,8 +154,9 @@ removed all seven duplicate registration errors while retaining both
 consumers and their debugfs files.
 
 [Debian GNOME 48](docs/graphics.md#debian-stable-desktop-preparation)
-is installed on the test handset. GDM was installed for an attended trial
-with text boot retained and automatic login disabled. The volume manager
+is installed on the test handset. [GDM password login](docs/graphics.md#installed-login-and-desktop-policy)
+is the new default. Lock, unlock, logout, text fallback and keyring
+unlock worked on the simpledrm system. The volume manager
 ignores all internal UFS disks and partitions and the root mapping.
 
 In an [isolated Wayland test](docs/graphics.md#wayland-compositor-and-gtk-on-the-handset)

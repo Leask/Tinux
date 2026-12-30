@@ -98,8 +98,11 @@ The [isolated Shell and GTK test](graphics.md#wayland-compositor-and-gtk-on-the-
 passed with a virtual Wayland output on the physical handset. In a
 [local test](graphics.md#physical-panel-results), the owner saw Shell
 and typed on the keyboard. Full redraws cleared the reported black
-specks. GDM was installed with console boot retained. Use an attended
-login, lock, unlock and logout cycle before defaulting to a desktop.
+specks. The [GDM login cycle](graphics.md#installed-login-and-desktop-policy)
+and return to tty1 passed. GDM is now the default. Keep automatic system
+sleep off until wake has been tested. Do not infer suspend from DPMS.
+The [native display menu](graphics.md#native-display-with-a-simpledrm-fallback)
+retains USB Rescue second and adds a third simpledrm entry.
 Review [driver gaps](graphics.md#driver-inventory-after-the-first-trial)
 separately. Keep unsigned builds and device evidence private.
 

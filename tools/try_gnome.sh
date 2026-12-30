@@ -19,11 +19,25 @@ esac
 test "$XDG_RUNTIME_DIR" = "/run/user/$(id -u)"
 test -w "$XDG_RUNTIME_DIR"
 test -z "${WAYLAND_DISPLAY:-}" && test -z "${DISPLAY:-}" || exit 1
-test -c /dev/dri/renderD128 && test -w /dev/dri/renderD128 || {
-    echo 'No local render-node access.'
-    exit 1
-}
-test -w /dev/dri/card0 || { echo 'No KMS access.'; exit 1; }
+# Both drivers can register a primary node. Probe order can change.
+render=no
+for path in /sys/class/drm/renderD*; do
+    node=/dev/dri/${path##*/}
+    if test -c "$node" && test -w "$node" &&
+        test "$(basename "$(readlink "$path/device/driver")")" = panthor; then
+        render=yes
+    fi
+done
+test "$render" = yes || { echo 'No local Panthor access.'; exit 1; }
+kms=no
+for status in /sys/class/drm/card*-*/status; do
+    test -r "$status" && grep -qx connected "$status" || continue
+    name=${status%/status}
+    connector=${name##*/}
+    node=/dev/dri/${connector%%-*}
+    if test -c "$node" && test -w "$node"; then kms=yes; fi
+done
+test "$kms" = yes || { echo 'No connected KMS device.'; exit 1; }
 test "$(systemctl is-active tinux-gnome-awake.service)" = active || {
     echo 'Trial window closed.'
     exit 1

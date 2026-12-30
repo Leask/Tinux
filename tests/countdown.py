@@ -15,8 +15,8 @@ import tempfile
 TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS.parent / 'tools'))
 from crypt_menu import menu  # noqa: E402
-from menu_policy import installed  # noqa: E402
-from titan2_gpu import installed_menu  # noqa: E402
+from menu_policy import display, installed  # noqa: E402
+from titan2_gpu import display_menu, installed_menu  # noqa: E402
 
 INPUTS = {
     'conf.c': '65deba6b591913094ceb2e3b85314e7d1b283d0a7d267bdd81c644080e00de25',
@@ -25,13 +25,14 @@ INPUTS = {
 }
 
 
-def compile_loop(src: Path, dest: Path) -> Path:
+def compile_loop(src: Path, dest: Path, native: bool) -> Path:
     for name, digest in INPUTS.items():
         data = (src / name).read_bytes()
         if sha256(data).hexdigest() != digest:
             raise ValueError('unverified loader input ' + name)
         (dest / name).write_bytes(data)
-    code = installed((src / 'main.c').read_bytes()).decode()
+    variant = display if native else installed
+    code = variant((src / 'main.c').read_bytes()).decode()
     text = code[code.index('static void countdown_text'):
                 code.index('static void memory_setup')]
     loop = code[code.index('for (i = 0; i < conf.n; i++) {',
@@ -44,9 +45,10 @@ def compile_loop(src: Path, dest: Path) -> Path:
     return dest / 'test-menu'
 
 
-def replay(program: Path) -> None:
-    normal = installed_menu()
-    automatic = 'RUN Debian 13 3000000'
+def replay(program: Path, native: bool) -> None:
+    normal = display_menu() if native else installed_menu()
+    name = 'Debian 13 (DRM)' if native else 'Debian 13'
+    automatic = f'RUN {name} 3000000'
     cases = [(mode, 'none', normal, automatic if mode in (0, 3) else 'WAIT')
              for mode in (0, 3, 2, 8, 9, 255, -1)]
     for key, expected in (
@@ -54,8 +56,8 @@ def replay(program: Path) -> None:
         ('deadline', 'WAIT'), ('up', 'WAIT'),
         ('rescue', 'RUN USB Rescue 4100000'),
         ('fallback', 'RUN USB Rescue 4100000'),
-        ('confirm-twice', 'RUN Debian 13 4000000'),
-        ('back', 'RUN Debian 13 4200000'),
+        ('confirm-twice', f'RUN {name} 4000000'),
+        ('back', f'RUN {name} 4200000'),
     ):
         cases.append((0, key, normal, expected))
     for changed in (
@@ -67,6 +69,18 @@ def replay(program: Path) -> None:
     ):
         cases.append((0, 'none', changed, 'WAIT'))
 
+    if native:
+        cases.append((0, 'simple', normal, 'RUN Debian 13 (simpledrm) 4100000'))
+        for changed in (
+            installed_menu(),
+            normal.replace(b'LABEL simple', b'LABEL android'),
+            normal.replace(b'/debian/simple.dtb', b'/debian/gauge.dtb'),
+            normal.replace(b'/linux/board.dtb', b'/debian/gauge.dtb'),
+            normal.replace(b'/debian/Image.gz', b'/rescue/Image.gz', 1),
+            normal.replace(b'stage=disk', b'stage=install', 1),
+        ):
+            cases.append((0, 'none', changed, 'WAIT'))
+
     for index, (mode, key, content, expected) in enumerate(cases, 1):
         log = subprocess.check_output([program, str(mode), key],
                                       input=content, timeout=3)
@@ -77,7 +91,7 @@ def replay(program: Path) -> None:
             raise ValueError(f'case {index} missed pause')
         if expected == automatic:
             seconds = [s for s, _ in groupby(lines[:-1])]
-            if seconds != [f'Booting Debian 13 in {n} s - key pauses'
+            if seconds != [f'Booting {name} in {n} s - key pauses'
                            for n in (3, 2, 1)]:
                 raise ValueError(f'case {index} wrong countdown')
     print(f'Passed {len(cases)} simulated boot menu cases.')
@@ -87,5 +101,7 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('checkout', type=Path)
     args = cli.parse_args()
-    with tempfile.TemporaryDirectory() as tmp:
-        replay(compile_loop(args.checkout / 'src', Path(tmp)))
+    for native in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            program = compile_loop(args.checkout / 'src', Path(tmp), native)
+            replay(program, native)

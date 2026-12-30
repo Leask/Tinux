@@ -537,3 +537,76 @@ The combination is unflashed. After a future update, check `/dev/fuse`,
 the portal's user service, the mount under `$XDG_RUNTIME_DIR/doc`
 and a real file chooser before marking this fixed. A graphical login
 alone does not exercise that path.
+
+### Installed login and desktop policy
+
+On the earlier simpledrm kernel the owner confirmed GDM login, locking,
+unlocking and logout. A second connection verified that GNOME's
+`LockedHint` was set, the panel went off and the GPU reached runtime
+suspend while SSH stayed up. After logout, stopping GDM and starting
+`getty@tty1` succeeded. The regular desktop's Shell settings then moved
+to `/etc/systemd/user/org.gnome.Shell@wayland.service.d/70-tinux-mesa.conf`.
+The systemd user manager was reloaded. Starting GDM again worked and
+`systemctl get-default` returned `graphical.target` after selecting it.
+The owner saw a normal pointer on the new login. Automatic login remains
+disabled.
+
+The minimal installation omitted an optional module referenced by
+Debian's GDM password stack. We installed `gnome-keyring` and
+`libpam-gnome-keyring` from Stable. The next login started the daemon,
+reported a successful keyring unlock and logged no missing PAM module.
+No keyring contents were needed. SSH remained key-only with root login off.
+
+For a text boot on an installed machine with working SSH, use
+`sudo systemctl set-default multi-user.target` before rebooting. This
+leaves the current session running. To return to a getty immediately,
+save work, log out of the desktop and verify that only the greeter
+remains on the seat. From SSH, stop `gdm.service` and then start
+`getty@tty1.service`. Confirm that tty1 is active. This route requires
+a working kernel and a successful local disk unlock.
+
+## Native display with a simpledrm fallback
+
+The test port uses the pinned Serlk
+[DSI panel](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-drm.dtsi)
+and [display IOMMU](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-iommu-disp.dtsi)
+includes plus the M4U initialization and MMSYS link from the
+[combined device tree](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-all.dts#L22-L47).
+The IOMMU maps scanout buffers for the display engine. Keep the rest
+of the tested Tinux board profile, including the existing charger limits,
+storage guards and manual USB login. Retain the display power and
+memory settings as a unit. Enabling address translation on only one
+side risks a frozen frame or IOMMU faults.
+
+1. Use a fresh copy of the pinned source with the GPU and Wi-Fi build
+   above. Keep `TINUX_TPHY_DEBUGFS=1`. Set `TINUX_NATIVE_DRM=1`,
+   `TINUX_KEYBOARD_PWM=1` and `TINUX_DESKTOP_FUSE=1`. The MediaTek
+   driver, MIPI PHY, panel and dependencies must be built in to show
+   the local unlock prompt. Build a matching simpledrm tree without
+   the native option. The raw DTB hashes are pinned separately.
+2. Apply `tools/menu_policy.py --display` to the clean bootloader
+   source in place of `--installed`, following the same isolated
+   loader build. Compare two independent builds. Run
+   `python3 -IB tests/countdown.py PATH_TO_CLEAN_LOADER` against a clean
+   source tree. This runs 20 original and 27 display-menu scenarios.
+3. Use `tools/titan2_gpu.py` with the original verified Type-C inputs,
+   the new kernel and config digests, `--desktop`, the native
+   `--gpu-dtb`, the raw GPU fallback as `--simple-dtb` and this
+   variant's `--installed-loader`. Keep installer inputs and virtual
+   loaders out of the image. Check both DTBs and compare the unpacked
+   contents against the last installed boot image before signing.
+4. Retain the signed previous boot and a second verified copy. Confirm
+   the hardware Fastboot path. Any write requires separate approval.
+
+The default is `Debian 13 (DRM)`. The second entry is still USB Rescue.
+Press a volume key during the three-second countdown to pause. Select
+`Debian 13 (simpledrm)` for the third entry. It uses the previous
+display tree, sharing the new kernel, encrypted root and initramfs with
+the primary entry. A kernel regression can break both. Keep Fastboot
+recovery available. Never type a secret into a blank or stale screen.
+
+The build produced matching loader binaries twice. The fallback DTB
+matched the previous installed display tree byte for byte. The rescue
+kernel and DTB matched, and the only change within the shared initramfs
+was the disk kernel config digest. All nine synthetic encrypted guest
+cases passed. The guest tests do not exercise the physical display.

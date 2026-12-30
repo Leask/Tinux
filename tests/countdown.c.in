@@ -48,7 +48,7 @@ int key_power(void)
         return -1;
     return (test("power-held") && tick >= 500000 && tick < 4000000)
         || (test("confirm-twice") && (tick == 500000 || tick == 4000000))
-        || (test("rescue") && tick == 4100000)
+        || ((test("simple") || test("rescue")) && tick == 4100000)
         || (test("back") && tick == 4200000);
 }
 
@@ -57,6 +57,7 @@ int key_vol_down(void)
     return (test("volume-late") && tick == 2990000)
         || (test("deadline") && tick == 3000000)
         || (test("fallback") && tick == 4100000)
+        || (test("simple") && (tick == 500000 || tick == 1500000))
         || ((test("rescue") || test("back")) && tick == 1000000);
 }
 
@@ -125,6 +126,7 @@ int main(int argc, char **argv)
     mode = atoi(argv[1]);
     scenario = argv[2];
     conf_init(&conf);
-    if (conf_parse(&conf, text, bytes, NULL) != 2)
+    int parsed = conf_parse(&conf, text, bytes, NULL);
+    if (parsed != 2 && parsed != 3)
         abort();
     /* The test driver appends the patched selection loop and closing brace. */

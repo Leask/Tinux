@@ -32,7 +32,7 @@
 
 實機已完成 [GNOME 套件和儲存規則設定](graphics.md#debian-stable-desktop-preparation)，保留文字登入和 SSH。啟動桌面前核對本機登入狀態和 UDisks 的 81 個內部裝置提示。
 
-實機已完成 [GNOME Shell 與 GTK 4 的虛擬螢幕測試](graphics.md#wayland-compositor-and-gtk-on-the-handset)，[實體面板](graphics.md#physical-panel-results)能顯示桌面，實體鍵盤可用。實機改成完整重繪後，游標經過的黑點已消失。GDM 已安裝供測試，先保留文字登入和 SSH，確認圖形登入、鎖定、解鎖、登出及復原流程後再切換預設值。另見[待補驅動](graphics.md#driver-inventory-after-the-first-trial)。
+實機已完成 [GNOME Shell 與 GTK 4 的虛擬螢幕測試](graphics.md#wayland-compositor-and-gtk-on-the-handset)，[實體面板](graphics.md#physical-panel-results)能顯示桌面，實體鍵盤可用。實機改成完整重繪後，游標經過的黑點已消失。GDM 已通過登入、鎖定、解鎖、登出和文字回退測試，並設為預設密碼登入。SSH 可用。自動休眠暫停，未驗證整機喚醒。[新選單](graphics.md#native-display-with-a-simpledrm-fallback)第二項保留 USB Rescue，第三項可選 simpledrm。另見[待補驅動](graphics.md#driver-inventory-after-the-first-trial)。
 
 ## 證據和限制
 

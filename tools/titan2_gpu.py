@@ -11,11 +11,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from boot_ram import check_file, extend  # noqa: E402
 from crypt_menu import extension  # noqa: E402
-from menu_lab import GAUGE_NAMES, audit, v4  # noqa: E402
+from menu_lab import DISPLAY_NAMES, GAUGE_NAMES, audit, v4  # noqa: E402
 from preflight_menu import pack  # noqa: E402
 from titan2_gauge import check_disk, gauge_menu, read_property  # noqa: E402
 from titan2_port import (  # noqa: E402
     change, check_delta, check_drivers, check_wiring, inspect_menu,
+    properties,
 )
 from titan2_wifi import validate_kernel, wifi_tree  # noqa: E402
 from ufs_inventory import require  # noqa: E402
@@ -31,14 +32,29 @@ FREQ = '/soc@0/power-controller@13c3fd1c'
 MAILBOX = '/soc@0/mailbox@13c3fd80'
 ZONE = '/thermal-zones/gpu-thermal'
 MODULES = ('DRM_EXEC', 'DRM_GPUVM', 'DRM_SCHED', 'DRM_PANTHOR')
+DESKTOP = ('FUSE_FS', 'PWM_MEDIATEK')
+DISPLAY = ('DRM_MEDIATEK', 'DRM_PANEL_UNIHERTZ_TITAN2_MAIN',
+           'PHY_MTK_MIPI_DSI', 'DRM_DISPLAY_HELPER', 'DRM_GEM_DMA_HELPER',
+           'CEC_CORE')
+DISPLAY_LOADER = '2cd06d207d00d5e5422c45855862b27fb98a6172888775fe72e2710b16380158'
+NATIVE = '2ac7ddf5b23ae6e4414018315b32d6aef93595775aafe03df9bca6a1b1c06d43'
 
 
-def check_config(old: bytes, new: bytes) -> None:
+def check_config(old: bytes, new: bytes, *, desktop: bool = False,
+                 native: bool = False) -> None:
     """Keep the tested kernel profile, including its module lock prerequisites."""
     before = set(old.splitlines())
     after = set(new.splitlines())
-    removed = {f'CONFIG_{name}=m'.encode() for name in MODULES}
-    added = {f'CONFIG_{name}=y'.encode() for name in MODULES}
+    drivers = MODULES
+    if desktop:
+        drivers += DESKTOP
+    if native:
+        drivers += DISPLAY
+    removed = {f'CONFIG_{name}=m'.encode() for name in drivers}
+    added = {f'CONFIG_{name}=y'.encode() for name in drivers}
+    if native:
+        # This option disappears when CEC and RC core linkage differ.
+        removed.add(b'# CONFIG_MEDIA_CEC_RC is not set')
     removed.add(b'CONFIG_EXTRA_FIRMWARE=""')
     added.update({
         b'CONFIG_EXTRA_FIRMWARE="arm/mali/arch11.8/mali_csffw.bin"',
@@ -73,10 +89,10 @@ def check_gpu(path: Path) -> None:
                 'incorrect GPU wiring: ' + prop)
 
 
-def gpu_tree(source: Path, target: Path) -> bytes:
+def gpu_tree(source: Path, target: Path, *, native: bool = False) -> bytes:
     # The GPU trip and cooling phandles renumber later nodes. Start with
     # the pinned compiled tree, then replay both already tested edits.
-    check_file(source, REFERENCE)
+    check_file(source, NATIVE if native else REFERENCE)
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         wifi = Path(tmp) / 'wifi.dtb'
         with target.open('xb') as stream:
@@ -85,6 +101,8 @@ def gpu_tree(source: Path, target: Path) -> bytes:
         check_delta(wifi, target)
     check_wiring(target)
     check_gpu(target)
+    if native:
+        check_display(target)
     return target.read_bytes()
 
 
@@ -99,22 +117,74 @@ def installed_menu() -> bytes:
     return original.replace(old, b'\nTIMEOUT 30\nDEFAULT debian\n')
 
 
+def check_display(path: Path) -> None:
+    """Reject a mixed framebuffer/native path or a partial IOMMU setup."""
+    soc = '/soc@0/'
+    dsi = soc + 'dsi@1401a000'
+    panel = dsi + '/panel@0'
+    mmsys = soc + 'syscon@14000000'
+    m4u = soc + 'iommu@1e802000'
+    ovl = soc + 'ovl@14002000'
+    for node in ('/chosen/simplefb@fe04f000', soc + 'display-trigger@14001000'):
+        require(read_property(path, node, 'status') == 'disabled', node)
+    for node in (mmsys, m4u, dsi, ovl, soc + 'dsi-phy@11e50000',
+                 soc + 'mutex@14001000', soc + 'smi@1401e000',
+                 soc + 'smi@1e801000'):
+        require(read_property(path, node, 'status') == 'okay', node)
+    require(read_property(path, panel, 'compatible') ==
+            'unihertz,titan2-main-panel', 'wrong display panel')
+    require(read_property(path, '/chosen', 'bootargs') ==
+            'clk_ignore_unused pd_ignore_unused cma=128M', 'display bootargs')
+    require({'mediatek,secure-bank', 'mediatek,secure-bank-init-only'}
+            <= properties(path, m4u), 'missing display M4U initialization')
+    link = read_property(path, m4u, 'phandle', 'x')
+    require(link not in ('0', 'ffffffff') and
+            read_property(path, mmsys, 'mediatek,disp-va-iommu', 'x') == link,
+            'missing display VA setup')
+    require(read_property(path, ovl, 'iommus', 'x').split() ==
+            [link, '2', link, '1'], 'wrong display ports')
+    a = dsi + '/port/endpoint'
+    b = panel + '/port/endpoint'
+    for src, dst in ((a, b), (b, a)):
+        require(read_property(path, src, 'remote-endpoint', 'x') ==
+                read_property(path, dst, 'phandle', 'x'), 'panel endpoint')
+
+
+def display_menu() -> bytes:
+    """Use one disk kernel, two display descriptions and independent rescue."""
+    menu = installed_menu()
+    disk, rescue = menu.split(b'\nLABEL rescue\n')
+    header, entry = disk.split(b'\nLABEL debian\n')
+    label = b'  MENU LABEL Debian 13\n'
+    dtb = b'  FDT /debian/gauge.dtb\n'
+    require(entry.count(label) == entry.count(dtb) == 1, 'disk entry')
+    primary = entry.replace(label, b'  MENU LABEL Debian 13 (DRM)\n')
+    fallback = entry.replace(label, b'  MENU LABEL Debian 13 (simpledrm)\n')
+    fallback = fallback.replace(dtb, b'  FDT /debian/simple.dtb\n')
+    return (header + b'\nLABEL debian\n' + primary + b'\nLABEL rescue\n'
+            + rescue.rstrip(b'\n') + b'\nLABEL simple\n' + fallback + b'\n')
+
+
 def build(args: argparse.Namespace) -> None:
     out = args.out.resolve()
     for parent in (ROOT, args.source_disk.resolve(), args.pair.resolve()):
         require(parent not in (out, *out.parents), 'use a private directory')
     expected = inspect_menu(args, powered=True)
     board = argparse.Namespace(**vars(args))
+    native = getattr(args, 'simple_dtb', None) is not None
+    if native:
+        require(args.installed_loader is not None, 'need display loader')
     if args.installed_loader is not None:
-        check_file(args.installed_loader, INSTALLED)
+        check_file(args.installed_loader, DISPLAY_LOADER if native else INSTALLED)
         board.loader = args.installed_loader
-        expected[GAUGE_NAMES[0]] = installed_menu()
+        expected[GAUGE_NAMES[0]] = display_menu() if native else installed_menu()
     for key in ('gpu_kernel', 'gpu_config'):
         check_file(getattr(args, key), getattr(args, key + '_sha256'))
     check_file(args.firmware, FIRMWARE)
     config = args.gpu_config.read_bytes()
     image = args.gpu_kernel.read_bytes()
-    check_config(args.disk_config.read_bytes(), config)
+    check_config(args.disk_config.read_bytes(), config,
+                 desktop=getattr(args, 'desktop', False), native=native)
     validate_kernel(config, image)
     check_drivers(config)
     require(gzip.decompress(image).count(args.firmware.read_bytes()) == 1,
@@ -126,7 +196,11 @@ def build(args: argparse.Namespace) -> None:
     check_disk(files, config)
     out.mkdir(mode=0o700)
     target = out / 'gauge.dtb'
-    expected[GAUGE_NAMES[-1]] = gpu_tree(args.gpu_dtb, target)
+    expected[GAUGE_NAMES[-1]] = gpu_tree(args.gpu_dtb, target, native=native)
+    simple = None
+    if native:
+        simple = out / 'simple.dtb'
+        expected[DISPLAY_NAMES[-1]] = gpu_tree(args.simple_dtb, simple)
     expected['debian/Image.gz'] = image
     initrd = out / 'initrd'
     extend(base, initrd, files)
@@ -134,7 +208,8 @@ def build(args: argparse.Namespace) -> None:
     require(extension(original, initrd.read_bytes()) == files,
             'changed rescue or disk payload')
     board.disk_kernel = args.gpu_kernel
-    pack(board, out, initrd, expected[GAUGE_NAMES[0]], False, gauge=target)
+    pack(board, out, initrd, expected[GAUGE_NAMES[0]], False,
+         gauge=target, simple=simple)
     _, version = v4(args.stock.read_bytes())
     audit((out / 'menu.img').read_bytes(), board.loader.read_bytes(),
           expected, version, 0x40000000)
@@ -145,6 +220,10 @@ if __name__ == '__main__':
     os.umask(0o077)
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('out', type=Path)
+    cli.add_argument('--desktop', action='store_true',
+                     help='require the built-in keyboard PWM and FUSE drivers')
+    cli.add_argument('--simple-dtb', type=Path,
+                     help='use native --gpu-dtb plus this simpledrm fallback')
     cli.add_argument('--installed-loader', type=Path,
                      help='use the three-second loader for the installed system')
     for key in ('loader', 'packer', 'pair', 'source-disk', 'stock', 'dtb',

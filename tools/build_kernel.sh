@@ -62,6 +62,33 @@ if [ "${TINUX_GPU:-0}" = 1 ]; then
     printf '#include "%s"\n' "$include" >> "$dts/$board.dts"
 fi
 
+case "${TINUX_NATIVE_DRM:-0}" in
+    0) ;;
+    1)
+        test "${TINUX_GPU:-0}" = 1
+        # Keep the display pair from the pinned board, without importing
+        # its unrelated charger limits, audio, sleep and radio branches.
+        display=mt6878-unihertz-titan2-drm.dtsi
+        iommu=mt6878-unihertz-titan2-iommu-disp.dtsi
+        ds=1b5b392fb1063e100a9c1e5b728a4d4bf705c8b9b61e176231595d5dd79e03e3
+        is=1c05d00ad73784c836705b257b966f6c6ae996b870fed119ffb11df7738fa15c
+        printf '%s  %s\n' "$ds" "$dts/$display" "$is" "$dts/$iommu" |
+            sha256sum -c -
+        cat >> "$dts/$board.dts" <<EOF
+#include "$display"
+#include "$iommu"
+&m4u {
+    mediatek,secure-bank;
+    mediatek,secure-bank-init-only;
+};
+&mmsys {
+    mediatek,disp-va-iommu = <&m4u>;
+};
+EOF
+        ;;
+    *) echo 'Invalid TINUX_NATIVE_DRM' >&2; exit 2 ;;
+esac
+
 if [ "${TINUX_TPHY_DEBUGFS:-0}" = 1 ]; then
     test "$target" = encrypted
     tphy=$tools/titan2_tphy.py
@@ -140,6 +167,19 @@ case "${TINUX_DESKTOP_FUSE:-0}" in
         ;;
     *) echo 'Invalid TINUX_DESKTOP_FUSE' >&2; exit 2 ;;
 esac
+if [ "${TINUX_NATIVE_DRM:-0}" = 1 ]; then
+    # The local LUKS prompt needs the panel before the root is mounted.
+    cat >> "$fragment" <<'EOF'
+CONFIG_DRM_MEDIATEK=y
+CONFIG_DRM_PANEL_UNIHERTZ_TITAN2_MAIN=y
+CONFIG_PHY_MTK_MIPI_DSI=y
+CONFIG_MTK_IOMMU=y
+CONFIG_MTK_SMI=y
+CONFIG_DRM_CLIENT_DEFAULT_FBDEV=y
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+EOF
+fi
 kbuild defconfig
 scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" \
     "$mainline" "$fragment"
@@ -198,6 +238,15 @@ if [ "${TINUX_KEYBOARD_PWM:-0}" = 1 ]; then
     test "$(fdtget -t s "$blob" "$pwm" status)" = okay
     controller=$(fdtget -t u "$blob" "$pwm" phandle)
     test "$(fdtget -t u "$blob" "$led" pwms)" = "$controller 2 50000"
+fi
+if [ "${TINUX_NATIVE_DRM:-0}" = 1 ]; then
+    for node in /chosen/simplefb@fe04f000 /soc@0/display-trigger@14001000; do
+        test "$(fdtget -t s "$blob" "$node" status)" = disabled
+    done
+    for node in dsi-phy@11e50000 syscon@14000000 mutex@14001000 ovl@14002000 \
+        dsi@1401a000 smi@1401e000 smi@1e801000 iommu@1e802000; do
+        test "$(fdtget -t s "$blob" "/soc@0/$node" status)" = okay
+    done
 fi
 echo TINUX_DTB_CHECKED
 kbuild Image.gz

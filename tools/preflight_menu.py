@@ -9,8 +9,8 @@ TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 from boot_ram import check_file, extend  # noqa: E402
 from menu_lab import (  # noqa: E402
-    GAUGE_NAMES, LINUX_NAMES, PACKER, PARTITION, UFS_FLAGS, audit, v4,
-    virt_board,
+    DISPLAY_NAMES, GAUGE_NAMES, LINUX_NAMES, PACKER, PARTITION, UFS_FLAGS,
+    audit, v4, virt_board,
 )
 from titan2_dtb import verify_board  # noqa: E402
 from ufs_inventory import Inputs, SECTOR, require, verified_gpt  # noqa: E402
@@ -86,7 +86,8 @@ def assemble(args: argparse.Namespace, *, virtual: bool) -> list[str]:
 
 def pack(args: argparse.Namespace, out: Path, initrd: Path, content: bytes,
          virtual: bool, stem: str = 'menu', *,
-         gauge: Path | None = None) -> list[str]:
+         gauge: Path | None = None,
+         simple: Path | None = None) -> list[str]:
     conf = out / 'extlinux.conf'
     conf.write_bytes(content)
     image = out / (stem + '.img')
@@ -110,6 +111,10 @@ def pack(args: argparse.Namespace, out: Path, initrd: Path, content: bytes,
         require(not virtual, 'board gauge in a virtual menu')
         paths.append(gauge)
         names = GAUGE_NAMES
+    if simple is not None:
+        require(gauge is not None and not virtual, 'missing native display')
+        paths.append(simple)
+        names = DISPLAY_NAMES
     for name, path in zip(names[1:], paths[1:], strict=True):
         pack.extend(['--file', f'{name}={path}'])
     expected = {k: p.read_bytes()

@@ -80,7 +80,7 @@ sh tools/check.sh
 
 [顯示與輸入實測](docs/graphics.md)已確認主螢幕雙指觸控、鍵盤觸控板事件與背光調節。現有終端使用 simpledrm。Mesa 26.3.3 在取得繪圖裝置權限後，已用 Mali-G615 完成繪圖和像素讀回。預設 Mesa 25.0.7 使用軟體繪圖。
 
-實機已安裝 [Debian Stable GNOME 48](docs/graphics.md#debian-stable-desktop-preparation)，已加裝 GDM 供測試，暫時保留文字開機，未開啟自動登入。UDisks 已確認略過所有內部 UFS 磁碟、分區及解密後的根裝置。
+實機已安裝 [Debian Stable GNOME 48](docs/graphics.md#debian-stable-desktop-preparation)，預設使用 [GDM 密碼登入](docs/graphics.md#installed-login-and-desktop-policy)，已在 simpledrm 版驗證鎖定、解鎖、登出、切回文字終端和鑰匙圈解鎖。UDisks 已確認略過所有內部 UFS 磁碟、分區及解密後的根裝置。
 
 在手機上以 [1440 × 1440 虛擬螢幕](docs/graphics.md#wayland-compositor-and-gtk-on-the-handset)啟動 GNOME Shell，Mutter 已開啟 Panthor，GTK 4 視窗完成 32 次畫面回呼並確認使用 Mali-G615。之後在[實體面板試跑](docs/graphics.md#physical-panel-results)時已看到桌面，實體鍵盤可以輸入。改成完整重繪後，游標經過留下的黑點消失。該次 GNOME Shell 開啟了 Panthor 並載入 Mesa 26.3.3。
 
