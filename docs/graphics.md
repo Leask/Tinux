@@ -991,3 +991,32 @@ warning during desktop audio startup, after unlock. The active desktop
 profile still exposed the expected source and sink. Check the codec
 playback path separately before testing the receiver. Do not enable a
 speaker or microphone route to work around a DL0 probe.
+
+### Titan 2 PCM probing
+
+The speaker uses DL1 and the microphone uses UL0. Codec playback on
+PCM 0 (DL0) has no active backend in this profile. [PipeWire 1.4.2](https://github.com/PipeWire/pipewire/blob/1.4.2/spa/plugins/alsa/acp/acp.c)
+also probed devices for a Pro Audio profile. That was a plausible cause
+of a DL0 error during login. [PipeWire 1.6.9](https://github.com/PipeWire/pipewire/blob/1.6.9/spa/plugins/alsa/acp/acp.c)
+can skip that extra probe. The [WirePlumber rule](../configs/80-tinux-speaker.conf)
+applies to the Titan2 ALSA card only. Keep UCM and software mixing enabled.
+
+For the tested ARM64 Debian 13 combination, review any existing backports
+preferences before installing [the pin](../configs/tinux-pipewire.pref)
+under `/etc/apt/preferences.d/` and [the source](../configs/tinux-pipewire.sources)
+under `/etc/apt/sources.list.d/`. The wildcard pin blocks all other
+trixie-backports packages, so merge it with any local exceptions. Refresh
+the signed indexes and simulate the transaction first. Include
+`gstreamer1.0-pipewire` with the other nine packages in the pin. With
+that bridge omitted APT proposed removing GNOME Shell and GDM.
+Use `--no-remove --no-install-recommends` and stop if unrelated changes
+appear. On this device ten packages moved together from 1.4.2-1 to
+1.6.9-2~bpo13+1, with nine dependencies from Stable.
+
+Stop playback and recording before restarting the user services.
+On the running handset, `EnumProfile` changed to `off` and `HiFi`.
+The stereo sink and source used `hw:Titan2,1` and `hw:Titan2,2`.
+The speaker control stayed at 1023, software volume returned to 28%
+and the source remained muted. Do not copy these volume
+settings to another speaker. ASoC uses `dev_err_once` here.
+Check for `DL0_FE` again after a fresh kernel boot and desktop login.

@@ -50,6 +50,7 @@ BLUETOOTH = ('BT', 'BT_MTK', 'BT_MTKBGF', 'CRYPTO_ECC', 'CRYPTO_ECDH',
              'CRYPTO_KPP', 'CRYPTO_KPP2')
 # IKCONFIG alone cannot distinguish an early probe from the guarded build.
 GUARDED_BGF = 'e2ef4afbcac2150e52d1acc839c5c45e5b264e7e9ccc8d62db169c0a3aa7173a'
+BOOT_PROBES = '184aca66f91ab52635943f9be6f66db1e9fbd1df8f2063e518256af7b5bc41de'
 
 
 def check_config(old: bytes, new: bytes, *, desktop: bool = False,
@@ -262,6 +263,13 @@ def menu_profile(args: argparse.Namespace) -> tuple[bool, bool, str, bytes]:
     return single, False, INSTALLED, installed_menu()
 
 
+def check_bluetooth_kernel(path: Path, bluetooth: bool, probes: bool) -> None:
+    """Require the exact selected kernel. Exclude sensor images."""
+    require(not probes or bluetooth, 'boot probes require Bluetooth build')
+    if bluetooth:
+        check_file(path, BOOT_PROBES if probes else GUARDED_BGF)
+
+
 def build(args: argparse.Namespace) -> None:
     out = args.out.resolve()
     for parent in (ROOT, args.source_disk.resolve(), args.pair.resolve()):
@@ -279,8 +287,8 @@ def build(args: argparse.Namespace) -> None:
     for key in ('gpu_kernel', 'gpu_config'):
         check_file(getattr(args, key), getattr(args, key + '_sha256'))
     bluetooth = getattr(args, 'bluetooth', False)
-    if bluetooth:
-        check_file(args.gpu_kernel, GUARDED_BGF)
+    check_bluetooth_kernel(args.gpu_kernel, bluetooth,
+                           getattr(args, 'boot_probes', False))
     check_file(args.firmware, FIRMWARE)
     config = args.gpu_config.read_bytes()
     image = args.gpu_kernel.read_bytes()
@@ -332,6 +340,8 @@ if __name__ == '__main__':
                      help='require the built-in keyboard PWM and FUSE drivers')
     cli.add_argument('--bluetooth', action='store_true',
                      help='allow manual Bluetooth binding on native Debian')
+    cli.add_argument('--boot-probes', action='store_true',
+                     help='require the pinned Bluetooth kernel with probe fixes')
     cli.add_argument('--speaker-firmware', type=Path,
                      help='private frsm-spk1.bin for the native audio build')
     layout = cli.add_mutually_exclusive_group()

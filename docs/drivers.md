@@ -82,6 +82,43 @@ These messages predate the [SCP trial](#sensor-preflight). There was
 no retained journal for that reset. A missing success marker or new
 fault requires a separate investigation.
 
+### Select the guarded probe build
+
+Use the same encrypted two-entry Bluetooth build and set
+`TINUX_BOOT_PROBES=1`. Include [the source helper](../tools/titan2_boot_probes.py)
+next to `build_kernel.sh` or with the staged configs. For the
+[offline menu builder](../tools/titan2_gpu.py), add `--boot-probes` to
+the existing `--bluetooth --native` options. The original and updated
+kernels have separate digest checks. Neither allows a sensor experiment.
+
+The source helper checks all three pinned files before changing any of
+them in the disposable build guest.
+
+- **USB**. After dependency cycle detection, skip a proxy request only
+  when its parent has already bound. Check the status under the device
+  link write lock. The normal driver core already declines sync-only
+  links at that stage. Retain direct links, unbound and probing
+  consumers, real errors and the USB role graph. Revisit this local
+  change when updating the [driver core](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/base/core.c).
+- **Display**. Use debug level for a missing optional mailbox only when
+  the lookup returns `-ENOENT` and the property is absent. Preserve the
+  original return value and all diagnostics for present but invalid
+  entries. This is narrower than the [upstream proposal](https://lkml.iu.edu/2612.1/16487.html).
+- **Arm Realm**. The [pinned build](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/kernel/Makefile)
+  includes the Realm guest probe unconditionally. This physical board
+  consistently reported an unsupported version with an implausible
+  upper bound. Skip that specific guest call only when both Titan 2 and
+  MT6878 root compatibles match. Keep PSCI, the other firmware calls
+  and version checks on other machines unchanged. This exception is
+  for native boot only. It does not repair vendor firmware.
+
+The [host checks](../tests/test_boot_probes.py) exercise the branches
+with synthetic inputs. The encrypted ARM64 guest exercises the boot
+path without the handset's peripherals. Compare the actual build ID,
+USB consumers, native display, render node, temperature and journal on
+hardware. Check the [PipeWire profile](graphics.md#titan-2-pcm-probing)
+after a fresh desktop login.
+
 ## 1. Bluetooth and local controls
 
 - [x] [Bluetooth with Wi-Fi](network.md#bluetooth-on-the-native-display-build).

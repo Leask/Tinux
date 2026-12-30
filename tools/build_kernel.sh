@@ -124,6 +124,19 @@ if [ "${TINUX_TPHY_DEBUGFS:-0}" = 1 ]; then
     python3 -IB "$tphy" "$src"
 fi
 
+case "${TINUX_BOOT_PROBES:-0}" in
+    0) ;;
+    1)
+        test "$target" = encrypted
+        test "${TINUX_BLUETOOTH:-0}" = 1
+        test "${TINUX_SENSORS:-0}" = 0
+        probes=$tools/titan2_boot_probes.py
+        test -f "$probes" || probes=$cfg/titan2_boot_probes.py
+        python3 -IB "$probes" "$src"
+        ;;
+    *) echo 'Invalid TINUX_BOOT_PROBES' >&2; exit 2 ;;
+esac
+
 kbuild() {
     make ARCH=arm64 LLVM=-21 O="$out" -j"${JOBS:-4}" "$@"
 }

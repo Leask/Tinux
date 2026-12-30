@@ -18,6 +18,8 @@
 
 !/configs/
 !/configs/80-tinux-speaker.conf
+!/configs/tinux-pipewire.pref
+!/configs/tinux-pipewire.sources
 !/configs/titan2_wifi.config
 !/configs/titan2_bluetooth.config
 !/configs/titan2_gpu.config
@@ -63,6 +65,7 @@
 !/tests/sensor_order.sh
 !/tests/test_wifi.py
 !/tests/test_bluetooth.py
+!/tests/test_boot_probes.py
 !/tests/test_sensors.py
 !/tests/test_gpu.py
 !/tests/test_tphy.py
@@ -112,6 +115,7 @@
 !/tools/titan2_wifi.py
 !/tools/bind_bluetooth.py
 !/tools/titan2_bluetooth.py
+!/tools/titan2_boot_probes.py
 !/tools/titan2_sensors.py
 !/tools/titan2_gpu.py
 !/tools/titan2_tphy.py
