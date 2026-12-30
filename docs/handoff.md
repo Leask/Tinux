@@ -110,10 +110,11 @@ default redraw behavior on this path. Preserve both signed builds.
 Review [driver gaps](graphics.md#driver-inventory-after-the-first-trial)
 separately. Keep unsigned builds and device evidence private.
 
-The [optional audio image](graphics.md#audio-on-the-native-display-build)
-passed offline checks. Preserve the known-good native image. Isolate
-desktop audio before the first hardware probe. A volume slider may
-control a virtual sink even when no sound card has registered.
+The [first audio boot](graphics.md#first-audio-boot) registered the card.
+Check the WirePlumber profile before testing desktop audio. The probe
+used video-only mode and left the GNOME mixer on a virtual output.
+Check active playback streams before changing profiles. Preserve the
+prior native image and the new bootable audio image separately.
 
 ## Evidence and limits
 

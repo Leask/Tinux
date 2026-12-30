@@ -34,7 +34,7 @@
 
 實機已完成 [GNOME Shell 與 GTK 4 的虛擬螢幕測試](graphics.md#wayland-compositor-and-gtk-on-the-handset)，[實體面板](graphics.md#physical-panel-results)能顯示桌面，實體鍵盤可用。早期的 simpledrm 版本改用完整重繪後，游標經過的黑點消失。GDM 已通過登入、鎖定、解鎖、登出和文字回退測試，並設為預設密碼登入。SSH 可用。自動休眠暫停，未驗證整機喚醒。[新選單](graphics.md#native-display-with-a-simpledrm-fallback)第二項保留 USB Rescue，第三項可選 simpledrm。[原生顯示版](graphics.md#verified-native-display-boot)保留四項 Mesa 設定，已移除 `CLUTTER_PAINT`。重新登入後確認游標正常，沿用 GNOME 預設重繪方式。請保留兩版回退映像。另見[待補驅動](graphics.md#driver-inventory-after-the-first-trial)。
 
-[音訊版](graphics.md#audio-on-the-native-display-build)已通過離線核驗。第一次實機探測前，保留原生顯示版回退映像，暫停桌面接管音效卡。音量滑桿也可能只控制虛擬輸出，請先核對 ALSA。
+[音訊版首次開機](graphics.md#first-audio-boot)已辨識音效卡。首輪測試使用 WirePlumber 的 video-only 設定，桌面僅有虛擬輸出。切換設定前先確認所有播放都已暫停。保留原生顯示版及音訊版兩套映像。
 
 ## 證據和限制
 

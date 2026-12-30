@@ -151,9 +151,9 @@ and Panthor open in Shell. After a fresh login with GNOME's default
 redraw settings, the owner confirmed the pointer left no black specks.
 The third menu entry retains simpledrm.
 
-The optional [audio build](docs/graphics.md#audio-on-the-native-display-build)
-passed offline checks. Desktop volume controls alone do not verify
-speaker output.
+The [audio build](docs/graphics.md#first-audio-boot) registered the Titan2
+ALSA card and five PCM devices. The first test kept desktop audio isolated.
+It checked registration and routing without playback or capture.
 
 The [installed menu](docs/graphics.md#installed-boot-menu) starts Debian
 after three seconds. Press a volume key during the countdown to stop it

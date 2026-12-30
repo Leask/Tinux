@@ -424,7 +424,7 @@ standalone Shell nor a successful desktop login verifies suspend and wake.
 | Subsystem | Installed kernel observation | Next check |
 | --- | --- | --- |
 | Keyboard light | The single deferred probe was `keyboard-backlight`. LCD brightness control works separately. | Test the general PWM controller below. |
-| Audio | No ALSA card. The machine driver is built in. The board's separate audio include is absent. | Review the codec, amplifier firmware and routing before powering outputs. |
+| Audio | The initial display build had no sound card. | See the [first audio boot](#first-audio-boot) for the later probe. |
 | Sensors | Only the MT6375 ADC registered on IIO. The sensor hub and IIO bridge are modules. | Review the SCP boot requirements before enabling motion and light sensors. |
 | Bluetooth | No HCI controller. The MediaTek BGF driver is modular. | Check firmware and coexistence with the working Wi-Fi connection. |
 | Other peripherals | No V4L2, WWAN, NFC or GNSS class device was observed. | Check each subsystem independently. Class counts alone cannot establish hardware support. |
@@ -693,3 +693,37 @@ configuration comparison showing only the two FourSemi drivers and
 the firmware list changed. The signed menu retained its loader,
 simpledrm DTB and rescue payload. All nine synthetic encrypted guest
 scenarios passed. They do not exercise the physical sound hardware.
+
+### First audio boot
+
+The V01.00.14 handset booted the signed audio build after a Fastboot
+update to `boot_a` only. The running build ID and configuration matched.
+The previous image and an additional verified copy remain available.
+The normal DRM tree enables the four audio nodes. The simpledrm tree
+leaves them disabled. The fallback did not run during this check.
+
+We used WirePlumber's `video-only` profile for GDM and the user so that
+desktop clients could not automatically start the new device. GNOME
+showed Dummy Output. A browser could keep playing into that virtual sink.
+Pause existing streams before making a real output available.
+
+- The FS199x driver detected the amplifier and loaded the private
+  4,882-byte model file. The MTKAIF interface calibration succeeded.
+- ALSA reported Titan2 as its card driver, ID and name. The platform
+  driver was `mt6878-titan2`. Verify the ALSA driver string for UCM
+  lookup before using the directory suggested in the upstream notes.
+- PCM numbers 0 through 4 reported codec playback, speaker playback,
+  microphone capture, I2SIN4 capture and bidirectional voice respectively.
+  All six playback and capture directions were closed. The 34 controls
+  referenced by the master and HiFi profiles were readable. The DAPM
+  endpoints were off despite enabled pin switches.
+- The amplifier reported dummy regulators for PVDD and DVDD. The codec
+  reported an unset DMA mask. The card registered with no deferred probes.
+  The speaker volume control read 959 out of 1023. This raw value does
+  not establish sound pressure. Speaker protection programming occurs
+  in the driver's playback path and was outside the registration check.
+
+The separate Debian arm64 guest parsed a media-only UCM test profile
+against libasound 1.2.14 with a placeholder card ID. This established
+the PCM mappings only. Keep the original GPL license on derivative
+profiles and verify target discovery on the phone.
