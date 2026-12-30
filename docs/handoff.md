@@ -273,3 +273,11 @@ Expect Debian 13, hostname `Tinux`, the first account (UID 1000 in the guest), l
 `127.0.1.1` resolution, Btrfs `/@` and `/@swap`, and one active
 `/swap/swapfile`. The swap header occupies one 4096-byte page of the
 8 GiB file. Investigate failed units before expanding hardware scope.
+
+## RAM power tests awaiting hardware validation
+
+The installed two-entry CCCI probe remains the recovery baseline. The
+[RAM guard and separate MD shutdown comparison](ram-window.md) are
+experimental. Never infer an actual MD transition from a VM result.
+Current work covers only offline tests. Confirm the control independently
+before any shutdown attempt. Do not enable modem startup.

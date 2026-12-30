@@ -46,6 +46,7 @@
 !/docs/inspection.md
 !/docs/persistence.md
 !/docs/power.md
+!/docs/ram-window.md
 !/docs/graphics.md
 !/docs/network.md
 !/docs/preflight.md
@@ -63,6 +64,9 @@
 !/tests/
 !/tests/modem_arm64.sh
 !/tests/ccci_ufs.sh
+!/tests/ram_window.c
+!/tests/test_ram_window.py
+!/tests/ram_window_qemu.py
 !/tests/peripherals_arm64.sh
 !/tests/radio_replay.sh
 !/tests/sensor_modules.py
@@ -134,6 +138,11 @@
 !/tools/titan2_ir.py
 !/tools/titan2_sspm.py
 !/tools/titan2_ccci.py
+!/tools/titan2_md_lab.py
+!/tools/ram_window.py
+!/tools/ram_window.sh
+!/tools/ccci_window.c
+!/tools/ufs_window.c
 !/tools/titan2_ufs.py
 !/tools/ufs_retention.sh
 !/tools/titan2_mbox.py

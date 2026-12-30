@@ -16,6 +16,7 @@ TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS.parent / 'tools'))
 from crypt_menu import menu  # noqa: E402
 from menu_policy import display, installed  # noqa: E402
+from ram_window import add_entry  # noqa: E402
 from titan2_gpu import display_menu, installed_menu  # noqa: E402
 
 INPUTS = {
@@ -81,13 +82,27 @@ def replay(program: Path, native: bool) -> None:
         ):
             cases.append((0, 'none', changed, 'WAIT'))
 
+    if not native:
+        for variant, title in (('guard', 'RAM UFS guard'),
+                               ('off', 'RAM MD power off')):
+            lab = add_entry(normal, variant)
+            for boot_mode in (0, 3, 2):
+                cases.append((boot_mode, 'none', lab, 'WAIT'))
+            # These input traces select the first, second and third entries.
+            for key, entry, tick in (('confirm-twice', name, 500000),
+                                     ('rescue', 'USB Rescue', 4100000),
+                                     ('simple', title, 4100000)):
+                cases.append((0, key, lab, f'RUN {entry} {tick}'))
+
     for index, (mode, key, content, expected) in enumerate(cases, 1):
         log = subprocess.check_output([program, str(mode), key],
                                       input=content, timeout=3)
         lines = log.decode().splitlines()
         if not lines or lines[-1] != expected:
             raise ValueError(f'case {index} expected {expected}, saw {lines}')
-        if key != 'none' and lines.count('Countdown stopped') != 1:
+        manual = b'LABEL ram\n' in content
+        pauses = int(key != 'none' and not manual)
+        if lines.count('Countdown stopped') != pauses:
             raise ValueError(f'case {index} missed pause')
         if expected == automatic:
             seconds = [s for s, _ in groupby(lines[:-1])]

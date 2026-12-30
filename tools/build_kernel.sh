@@ -280,6 +280,16 @@ case "${TINUX_MCUPM:-0}" in
         ;;
     *) echo 'Invalid TINUX_MCUPM' >&2; exit 2 ;;
 esac
+case "${TINUX_MD_LAB:-0}" in
+    0) ;;
+    1)
+        test "${TINUX_MCUPM:-0}" = 1
+        lab=$tools/titan2_md_lab.py
+        test -f "$lab" || lab=$cfg/titan2_md_lab.py
+        python3 -IB "$lab" "$src"
+        ;;
+    *) echo 'Invalid TINUX_MD_LAB' >&2; exit 2 ;;
+esac
 case "${TINUX_SENSORS:-0}" in
     0) ;;
     1|provider)
@@ -354,6 +364,11 @@ if [ "${TINUX_MCUPM:-0}" = 1 ]; then
     for symbol in MTK_SCP MTK_TINYSYS_SCP_SUPPORT MTK_SENSOR_SUPPORT \
             MTK_SENSORHUB MTK_SENSORHUB_IIO; do
         grep -Fxq "CONFIG_${symbol}=m" "$out/.config"
+    done
+fi
+if [ "${TINUX_MD_LAB:-0}" = 1 ]; then
+    for symbol in SCSI_UFSHCD SCSI_UFS_MEDIATEK MTK_CCCI PM_GENERIC_DOMAINS; do
+        grep -Fxq "CONFIG_${symbol}=y" "$out/.config"
     done
 fi
 echo TINUX_CONFIG_CHECKED

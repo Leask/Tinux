@@ -12,8 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from boot_ram import check_file, extend  # noqa: E402
 from crypt_menu import extension  # noqa: E402
-from menu_lab import DISPLAY_NAMES, GAUGE_NAMES, audit, v4  # noqa: E402
+from menu_lab import DISPLAY_NAMES, GAUGE_NAMES, RAM_NAMES, audit, v4  # noqa: E402
 from preflight_menu import pack  # noqa: E402
+import ram_window  # noqa: E402
 from titan2_ccci import MODEM, enable as enable_ccci  # noqa: E402
 import titan2_gauge as gauge  # noqa: E402
 from titan2_gauge import check_disk, gauge_menu, read_property  # noqa: E402
@@ -310,14 +311,17 @@ def check_bluetooth_kernel(path: Path, bluetooth: bool, probes: bool,
                            handover: bool = False,
                            infrared: bool = False,
                            pmic_keys: bool = False, *,
-                           mcupm: bool = False) -> None:
+                           mcupm: bool = False, lab: bool = False) -> None:
     """Require the exact selected kernel. Exclude sensor images."""
     require(not probes or bluetooth, 'boot probes require Bluetooth build')
     require(not handover or probes, 'OTG builds require boot probes')
     require(not infrared or handover, 'IR builds require OTG handover')
     require(not pmic_keys or infrared, 'PMIC keys require IR profile')
     require(not mcupm or pmic_keys, 'MCUPM requires PMIC interrupts')
-    if pmic_keys:
+    if lab:
+        require(mcupm, 'RAM trial requires MCUPM')
+        check_file(path, ram_window.KERNEL)
+    elif pmic_keys:
         check_file(path, MCUPM_KERNEL if mcupm else PMIC_KEYS)
     elif infrared:
         check_file(path, INFRARED)
@@ -350,6 +354,10 @@ def build(args: argparse.Namespace) -> None:
     mcupm = getattr(args, 'mcupm', False)
     retention = getattr(args, 'ufs_retention', False)
     probe = getattr(args, 'ccci_probe', False)
+    window = getattr(args, 'ram_window', None)
+    if window is not None:
+        require(native and not fallback and probe, 'need passive native board')
+        expected[GAUGE_NAMES[0]] = ram_window.add_entry(content, window)
     require(not probe or retention, 'CCCI probe requires guarded UFS')
     require(not retention or mcupm, 'UFS retention requires MCUPM')
     require(not mcupm or sspm, 'MCUPM requires the SSPM profile')
@@ -359,7 +367,7 @@ def build(args: argparse.Namespace) -> None:
     check_bluetooth_kernel(args.gpu_kernel, bluetooth,
                            getattr(args, 'boot_probes', False),
                            getattr(args, 'otg_handover', False), infrared,
-                           pmic_keys, mcupm=mcupm)
+                           pmic_keys, mcupm=mcupm, lab=window is not None)
     check_file(args.firmware, FIRMWARE)
     config = args.gpu_config.read_bytes()
     image = args.gpu_kernel.read_bytes()
@@ -402,6 +410,10 @@ def build(args: argparse.Namespace) -> None:
     if fallback:
         simple = out / 'simple.dtb'
         expected[DISPLAY_NAMES[-1]] = gpu_tree(args.simple_dtb, simple)
+    ram = None
+    if window is not None:
+        ram = ram_window.prepare(files, target, window)
+        expected[RAM_NAMES[-1]] = ram.read_bytes()
     expected['debian/Image.gz'] = image
     initrd = out / 'initrd'
     extend(base, initrd, files)
@@ -410,7 +422,7 @@ def build(args: argparse.Namespace) -> None:
             'changed rescue or disk payload')
     board.disk_kernel = args.gpu_kernel
     pack(board, out, initrd, expected[GAUGE_NAMES[0]], False,
-         gauge=target, simple=simple)
+         gauge=target, simple=simple, ram=ram)
     _, version = v4(args.stock.read_bytes())
     audit((out / 'menu.img').read_bytes(), board.loader.read_bytes(),
           expected, version, 0x40000000)
@@ -435,6 +447,8 @@ if __name__ == '__main__':
                      help='enable the SSPM client and its SCMI transport')
     cli.add_argument('--mcupm', action='store_true',
                      help='enable the MCUPM time base on the SSPM profile')
+    cli.add_argument('--ram-window', choices=('guard', 'off'),
+                     help='add one manual RAM trial, use the lab kernel')
     cli.add_argument('--ccci-probe', action='store_true',
                      help='check LK modem handoff without Linux power control')
     cli.add_argument('--ufs-retention', action='store_true',

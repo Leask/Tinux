@@ -559,3 +559,11 @@ Evaluate that dependency separately from the native Debian base.
 The [camera project](https://github.com/Serlk/titan2-camera) has its own
 kernel and image processing requirements. Neither is a prerequisite
 for a Bluetooth keyboard or cellular data.
+
+## Modem power experiment
+
+Two [offline RAM test profiles](ram-window.md) now exercise the storage
+boundary ahead of a possible LK modem shutdown. The normal CCCI profile
+remains passive. Neither test enables RPC, CCIF transport, SIM access,
+a data channel or network registration. The RAM window is synchronous
+and cannot be held across a pair of calibration RPCs.

@@ -22,6 +22,7 @@ from install_qemu import (  # noqa: E402
 from install_wire import transfer  # noqa: E402
 from preflight_qemu import dispatch  # noqa: E402
 from rescue_qemu import evidence  # noqa: E402
+from ram_window_qemu import CASES, prepare_window, verify_window  # noqa: E402
 from retention_qemu import FAULTS, prepare_retention, verify_probe  # noqa: E402
 from ufs_inventory import require  # noqa: E402
 from usb_wire import sha, transfer as rescue_transfer  # noqa: E402
@@ -117,10 +118,12 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
     out = args.out
     prepare = phase.startswith('prepare-')
     boot = prepare or phase in ('first', 'second', 'wrong-key', 'login')
-    boot = boot or phase in FAULTS
+    boot = boot or phase in FAULTS or phase in CASES
     rescue = phase in ('rescue', 'final-rescue', 'view-rescue')
     folder = out / ('disk' if boot or phase == 'final-rescue' else 'install')
-    if args.retention and boot:
+    if phase in CASES:
+        folder, base = prepare_window(args, phase)
+    elif args.retention and boot:
         folder, base = prepare_retention(args, phase)
     if prepare:
         base = prepare_fault(args, phase)
@@ -169,7 +172,7 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
                 if rescue:
                     rescue_transfer(tx.fileno(), args.wire.read_bytes(),
                                     args.root_sha256)
-                elif phase in FAULTS:
+                elif phase in FAULTS or phase in CASES:
                     pass  # No input to a guard rejection.
                 elif phase == 'view-foreign':
                     # No USB frame or credential is sent for a foreign disk.
@@ -248,9 +251,11 @@ def cycle(args: argparse.Namespace, base: list[str], disks: list[Path],
         return
     require(b'Kernel panic' not in report and b'Power down' in report,
             'incomplete shutdown')
-    if args.retention and boot:
+    if phase in CASES:
+        verify_window(phase, report)
+    elif args.retention and boot:
         verify_probe(phase, report)
-    if phase in FAULTS:
+    if phase in FAULTS or phase in CASES:
         require(writes(trace.read_text(), False) == 0, 'unexpected writes')
         print(f'PASS {phase} written=0', flush=True)
         return
@@ -320,6 +325,8 @@ def run(args: argparse.Namespace) -> None:
     require(len(guest_credential) == 6, 'test credential length')
     phases = ('bad-permit', 'mismatch', 'install', 'repeat', 'rescue',
               'wrong-key', 'first', 'second', 'final-rescue')
+    if args.ram_window:
+        phases = ('install', *CASES, 'final-rescue')
     if args.retention:
         phases = phases[:5] + tuple(FAULTS) + phases[5:]
     if args.console:
@@ -351,11 +358,11 @@ def run(args: argparse.Namespace) -> None:
                     os.path.samestat(path.stat(), before) and
                     path.stat().st_size == before.st_size, 'fixture changed')
         print('Booting', phase, flush=True)
-        if phase.startswith('view-'):
+        if phase.startswith('view-') or phase in CASES:
             before_hash = disk_hash(disks[2])
         cycle(args, base, disks, phase, guest_credential)
         require(original == protected(disks), 'changed protected bytes')
-        if phase.startswith('view-'):
+        if phase.startswith('view-') or phase in CASES:
             require(before_hash == disk_hash(disks[2]), 'user LUN changed')
             print('Entire user LUN matched', flush=True)
 
@@ -376,6 +383,8 @@ if __name__ == '__main__':
                        help='simulate an unfinished root in a separate VM')
     group.add_argument('--early', action='store_true',
                        help='reject a wrong UUID and damaged USB payload')
+    group.add_argument('--ram-window', action='store_true',
+                       help='exercise the RAM-only UFS and modem comparison')
     group.add_argument('--retention', action='store_true',
                        help='exercise the pre-unlock UFS guard with mock PM')
     cli.add_argument('--inspect', action='store_true')
@@ -384,6 +393,7 @@ if __name__ == '__main__':
     parsed = cli.parse_args()
     if (parsed.faults or parsed.incomplete or parsed.early) and not parsed.inspect:
         cli.error('layout fault tests require --inspect')
-    if parsed.inspect and (parsed.console or parsed.old_root or parsed.retention):
+    if parsed.inspect and (parsed.console or parsed.old_root or
+                           parsed.retention or parsed.ram_window):
         cli.error('incompatible inspection mode')
     run(parsed)

@@ -9,7 +9,8 @@ TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 from boot_ram import check_file, extend  # noqa: E402
 from menu_lab import (  # noqa: E402
-    DISPLAY_NAMES, GAUGE_NAMES, LINUX_NAMES, PACKER, PARTITION, UFS_FLAGS,
+    DISPLAY_NAMES, GAUGE_NAMES, LINUX_NAMES, PACKER, PARTITION, RAM_NAMES,
+    UFS_FLAGS,
     audit, v4, virt_board,
 )
 from titan2_dtb import verify_board  # noqa: E402
@@ -87,7 +88,8 @@ def assemble(args: argparse.Namespace, *, virtual: bool) -> list[str]:
 def pack(args: argparse.Namespace, out: Path, initrd: Path, content: bytes,
          virtual: bool, stem: str = 'menu', *,
          gauge: Path | None = None,
-         simple: Path | None = None) -> list[str]:
+         simple: Path | None = None,
+         ram: Path | None = None) -> list[str]:
     conf = out / 'extlinux.conf'
     conf.write_bytes(content)
     image = out / (stem + '.img')
@@ -115,6 +117,11 @@ def pack(args: argparse.Namespace, out: Path, initrd: Path, content: bytes,
         require(gauge is not None and not virtual, 'missing native display')
         paths.append(simple)
         names = DISPLAY_NAMES
+    if ram is not None:
+        require(gauge is not None and simple is None and not virtual,
+                'RAM test needs the native board profile')
+        paths.append(ram)
+        names = RAM_NAMES
     for name, path in zip(names[1:], paths[1:], strict=True):
         pack.extend(['--file', f'{name}={path}'])
     expected = {k: p.read_bytes()

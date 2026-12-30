@@ -757,3 +757,10 @@ buffer. It reports the two teardown times and keeps device names and
 the kernel log on the phone. A missing event, extra cycle or short
 observation fails the check. Confirm the intervening return to the
 computer and the two typing results separately.
+
+## RAM comparison
+
+The [RAM-only UFS and modem protocol](ram-window.md) adds a matched
+battery-only control and a separate MD shutdown trial. Use the passive
+probe as the fallback. The control must pass on hardware before attempting
+the shutdown comparison. Neither is part of the installed power policy.

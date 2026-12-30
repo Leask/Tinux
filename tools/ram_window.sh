@@ -1,0 +1,177 @@
+#!/bin/sh
+# Separate RAM PID 1. No disk mapping, shell, radio startup or disk-backed swap.
+set -eu
+set +x
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+umask 077
+test "$$" = 1
+step=setup
+alarm=
+rtc=/sys/class/rtc/rtc0
+md=/sys/bus/platform/devices/d180000.mddriver
+mode=@MODE@
+md_expected=@RESULT@
+enabled=no
+opened=no
+install=no
+
+disarm() {
+    if [ -n "$alarm" ] && [ "$(cat "$rtc/wakealarm")" = "$alarm" ]; then
+        echo 0 > "$rtc/wakealarm"
+    fi
+    test -z "$(cat "$rtc/wakealarm")"
+    alarm=
+}
+
+finish() {
+    trap - 0
+    set +e
+    if [ -n "$alarm" ]; then disarm || echo TINUX_RTC_BUSY; fi
+    if [ "$step" = done ]; then
+        echo "TINUX_RAM_OK $mode"
+    else
+        echo "TINUX_REJECT $step"
+    fi
+    sleep 25
+    poweroff -f || echo o > /proc/sysrq-trigger
+    while :; do sleep 1; done
+}
+
+passive() {
+    for flag in power_ctrl runtime_data data wwan_ports ccif_regs \
+            ccb_data_lk ccif_clk_hold; do
+        test "$(cat "/sys/module/mtk_ccci/parameters/$flag")" = N
+    done
+    test ! -L /sys/bus/platform/devices/10014000.dpmaif/driver
+    test -e /sys/bus/platform/drivers/mtk-ccci-md/d180000.mddriver
+    test "$(cat "$md/power/wakeup")" = enabled
+    test ! -e "$md/of_node/power-domains"
+    grep -Fzxq "$mode" "$md/of_node/tinux,ram-window"
+    if [ "$mode" = guard ]; then
+        test ! -e "$md/of_node/mediatek,modem-power-domain"
+    else
+        test "$mode" = off
+        test -e "$md/of_node/mediatek,modem-power-domain"
+    fi
+}
+
+battery() {
+    test "$(cat /sys/class/usb_role/*/role)" = none
+    test "$(cat /sys/class/power_supply/mt6375*/online)" = 0
+    test "$(cat /sys/class/power_supply/sh366100-*/status)" = Discharging
+    test "$(cat /sys/class/power_supply/sh366100-*/capacity)" -gt 25
+    t=$(cat /sys/class/power_supply/sh366100-*/temp)
+    test "$t" -gt 150
+    test "$t" -lt 400
+}
+
+confirm() {
+    passive
+    read -r result < "$md/tinux_window"
+    test "$result" = "$md_expected"
+}
+
+trap finish 0
+mkdir -p /proc /sys /dev /run
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs -o size=32m,nodev,nosuid,mode=0755 tmpfs /run
+exec </dev/tty1 >/dev/tty1 2>&1
+echo 1 > /proc/sys/kernel/modules_disabled
+step=profile
+grep -Eq '(^| )tinux\.stage=ram( |$)' /proc/cmdline
+grep -qw noresume /proc/cmdline
+test ! -e /tinux-virtual
+test ! -e /tinux-permit
+test ! -e /tinux-format
+test ! -e /tinux-stage
+test ! -e /dev/mapper/tinux
+read -r header < /proc/swaps
+test -n "$header"
+if grep -q ^/ /proc/swaps; then exit 1; fi
+gzip -dc /proc/config.gz > /run/config
+actual=$(sha256sum /run/config)
+test "${actual%% *}" = "$(cat /tinux-config)"
+step=lock
+for retry in 1 2 3 4 5 6 7 8; do
+    if /tinux-window lock /tinux-layout; then break; fi
+    test "$retry" != 8
+    sleep 1
+done
+sleep 1
+/tinux-window check /tinux-layout
+step=identity
+. /tinux-device
+test "$kind" = board
+cryptsetup isLuks --type luks2 "$target"
+test "$(cryptsetup luksUUID "$target")" = "$(cat /tinux-luks)"
+step=handoff
+passive
+test -w "$md/tinux_window"
+step=battery
+echo 'TINUX RAM @MODE@ - unplug USB now'
+for retry in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    if [ "$(cat /sys/class/usb_role/*/role)" = none ]; then break; fi
+    sleep 2
+done
+sleep 3
+battery
+step=rtc
+test "$(cat /sys/power/mem_sleep)" = '[s2idle]'
+test "$(cat /sys/module/mtk_lpm/parameters/sleep_pll_abort)" = Y
+test "$(cat /sys/module/mtk_lpm/parameters/sleep_pll_force)" = N
+test "$(cat "$rtc/device/power/wakeup")" = enabled
+test -z "$(cat "$rtc/wakealarm")"
+test "$(cat /sys/power/suspend_stats/success)" = 0
+test "$(cat /sys/power/suspend_stats/fail)" = 0
+lpm=/sys/bus/platform/devices/1c001000.syscon:low-power-manager
+test "$(cat "$lpm/suspends")" = 0
+test -r "$lpm/last_wake"
+
+@IDLE@
+step=window
+echo "$mode" > "$md/tinux_window"
+confirm
+echo "TINUX_WINDOW_OK $mode"
+@READBACK@
+
+step=alarm
+battery
+confirm
+test -z "$(cat "$rtc/wakealarm")"
+now=$(cat "$rtc/since_epoch")
+deadline=$((now + 20))
+alarm=$deadline
+echo "$alarm" > "$rtc/wakealarm"
+test "$(cat "$rtc/wakealarm")" = "$alarm"
+test "$((alarm - $(cat "$rtc/since_epoch")))" -ge 18
+step=suspend
+echo TINUX_RAM_SLEEP
+read -r events < /sys/power/wakeup_count
+test "$((deadline - $(cat "$rtc/since_epoch")))" -ge 15
+echo "$events" > /sys/power/wakeup_count
+echo freeze > /sys/power/state
+step=wake
+disarm
+confirm
+test "$(cat /sys/power/suspend_stats/success)" = 1
+test "$(cat /sys/power/suspend_stats/fail)" = 0
+test "$(cat "$lpm/suspends")" = 1
+cat "$lpm/last_wake" > /run/wake
+grep -Fxq 'seq 1' /run/wake
+grep -Fxq 'abort_reason 0' /run/wake
+grep -E '^sources ' /run/wake
+grep -E '^requests ' /run/wake
+for key in slept_ms 26m_off_ticks vcore_off_ticks deepest; do
+    grep -Eq "^$key [0-9]+$" /run/wake
+    grep "^$key " /run/wake
+done
+elapsed=$(cat "$rtc/since_epoch")
+test "$elapsed" -ge "$deadline"
+test "$elapsed" -le "$((deadline + 5))"
+step=post-wake
+battery
+. /tinux-retention
+confirm
+step=done
