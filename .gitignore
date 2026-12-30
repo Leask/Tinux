@@ -67,6 +67,7 @@
 !/tests/test_bluetooth.py
 !/tests/test_boot_probes.py
 !/tests/test_otg.py
+!/tests/otg_cycle.py
 !/tests/test_sensors.py
 !/tests/test_gpu.py
 !/tests/test_tphy.py

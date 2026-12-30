@@ -130,7 +130,9 @@ The encrypted root and swap mounts, 8 GiB swap, Wi-Fi, SSH and time sync
 were up with no failed system units. The owner saw a clean unlock screen.
 
 The later keyboard test reproduced an older [host disconnect failure](power.md#usb-host-disconnect).
-Treat boot, keyboard input, detach and the next attachment as separate checks.
+The [handover trial](power.md#two-keyboard-cycles-on-the-handset) passed
+two keyboard cycles and both delayed error checks. Treat boot, keyboard
+input, detach and the next attachment as separate checks.
 
 ## 1. Bluetooth and local controls
 
@@ -282,7 +284,7 @@ Bluetooth configuration and raw board tree. The combined and isolated
 experiments must have identical DTBs. Require the SCP disabled marker
 in the virt guest and reject any client initcall or attempted sensor
 IPI registration. The isolated guest passed. Its DTB matched the
-combined experiment byte for byte. Both Bluetooth menu profiles
+combined experiment byte for byte. All three guarded menu profiles
 rejected all three sensor kernels. This checks isolation with no
 physical SCP.
 
@@ -294,7 +296,11 @@ does not prove that a device probe succeeded. Track each prerequisite
 separately and require a firmware ready event before starting clients.
 The observed reset has no confirmed cause.
 
-Before another hardware trial, establish an early log channel.
+The working handset registered ramoops at about 34 ms with a 256 KiB
+console and 4 KiB records. After a subsequent Fastboot update the
+archive still contained only an older console and no evidence of the
+sensor reset. Registration alone does not demonstrate retention across
+a reset. Before another hardware trial, establish an early log channel.
 Initialization order alone cannot guarantee that the firmware is ready.
 
 On a future supervised boot verify `/dev/hf_manager`, then look

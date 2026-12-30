@@ -451,3 +451,37 @@ device and sink roles with the computer attached, and no new endpoint
 timeouts or host controller faults. A missing xHCI child is expected
 between host sessions after the first removal. Confirm actual typing
 locally. Avoid collecting input events and device identities.
+
+#### Two keyboard cycles on the handset
+
+The signed trial kept both menu entries, USB Rescue, the Debian
+initramfs, DTB and kernel configuration unchanged. After a fresh
+login the live build ID matched. The operator typed successfully
+on both attachments, with a return to the computer between them.
+Each time the phone became host and source, one keyboard interface
+bound to USB HID, and the measured bus voltage was about 5.06 V.
+
+The USB bus was removed 354 ms and 295 ms after the corresponding
+disconnect messages. On the second connection a fresh xHCI child
+bound and registered a new bus. After each keyboard removal we
+observed the computer connection for over 20 seconds. The phone
+reported sink and device roles with boost disabled. No endpoint
+timeouts, dead controllers, kernel errors or failed units appeared.
+Wi-Fi and SSH stayed available. These checks did not enable the
+serial login gadget or repeat the 9 V PD negotiation.
+
+There are still dummy regulator warnings. The live board has a
+`vusb33-supply` on MTU3 and the TCPC points to the charger boost
+regulator. The xHCI child has no independent supplies. A fresh
+probe asks for both `vbus` and `vusb33` again. Keep the observed
+topology and verify actual boost state on both sides of a role
+change. Do not add a second VBUS controller to silence the warning.
+
+For a repeat test, start from a fresh boot, keep the phone awake,
+and perform the two cycles above. Run [the post-check](../tests/otg_cycle.py)
+on the phone via an established SSH session with `python3 -IB -` and
+the script on standard input. It needs read access to the kernel ring
+buffer. It reports the two teardown times and keeps device names and
+the kernel log on the phone. A missing event, extra cycle or short
+observation fails the check. Confirm the intervening return to the
+computer and the two typing results separately.

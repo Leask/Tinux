@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+sys.path.insert(0, str(ROOT / 'tests'))
 import titan2_otg as otg  # noqa: E402
 
 
@@ -54,6 +55,38 @@ class HandoverTest(unittest.TestCase):
                         self.assertIn(new, (root / name).read_text())
                 with self.assertRaises(ValueError):
                     otg.prepare(root)
+
+    def test_two_keyboard_cycles(self):
+        from otg_cycle import check
+
+        host = 'xhci-mtk 11200000.xhci0: '
+        charger = 'mt6375-charger test: OTG boost '
+        events = [
+            (1, host + 'new USB bus registered'),
+            (2, charger + 'on'),
+            (3, 'USB HID v1 Keyboard on usb-11200000.xhci0-1/input0'),
+            (4, 'usb 1-1: USB disconnect,'),
+            (4.1, charger + 'off'),
+            (4.3, host + 'USB bus 1 deregistered'),
+        ]
+
+        def render(seq, start=0):
+            return ''.join(f'[{start + t:9.3f}] {s}\n' for t, s in seq)
+
+        first = render(events)
+        second = render(events, 20)
+        both = first + second
+        self.assertEqual(check(both, 40), [300, 300])
+        for bad in (first, first + render(events, 5), both + second,
+                    both.replace('OTG boost off', 'unrecognized'),
+                    both.replace('Keyboard', 'Mouse'),
+                    both + '[29.0] xHCI host not responding',
+                    both + '[30.0] HC died; cleaning up',
+                    both + '[31.0] could not register xHCI'):
+            with self.assertRaises(ValueError):
+                check(bad, 60)
+        with self.assertRaisesRegex(ValueError, 'wait ten seconds'):
+            check(both, 29)
 
     def test_controller_lifetime(self):
         program = r'''

@@ -1023,7 +1023,9 @@ Check for `DL0_FE` again after a fresh kernel boot and desktop login.
 
 On the next kernel boot, a fresh GNOME login showed no DL0 error.
 The same two stereo endpoints were present and the microphone stayed
-muted. Debian Stable's `rtkit` service was active with 14 real-time
-threads reported during the check. The previous RTKit warnings were
+muted. Debian Stable's `rtkit` service was active. Its journal for
+that boot recorded eight real-time priority grants and eight nice
+adjustments. These are requests granted over the boot, not a count
+of simultaneous real-time threads. The previous RTKit warnings were
 absent. This check used service and route state only. It did not play
 or capture audio.
