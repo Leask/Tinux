@@ -157,9 +157,12 @@ Func1 to left and Func2 to right. Preserve the IR image from before
 the remap. The first pointer image only delivered right clicks.
 The [MT6363 interrupt fix](graphics.md#mt6363-key-interrupts) completes
 the RCS handoff once both press and release IRQ pairs are enabled.
-Keep a verified copy of the polling kernel for recovery. It has the
-same button mapping. Restore touchpad tapping before reverting to
-the IR kernel with the original keycodes. Keep automatic sleep disabled.
+The handset booted the IRQ-only build via Fastboot. Func1 and power
+delivered paired interrupts without polling. Keep the signed diagnostic
+image with polling and the same button mapping for recovery. Check
+both keys again after the next cold start. Restore touchpad tapping
+before reverting to the IR kernel with the original keycodes. Keep
+automatic sleep disabled.
 
 ## Evidence and limits
 

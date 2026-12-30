@@ -42,7 +42,7 @@
 
 [紅外線版](drivers.md#infrared-transmitter)已在實機開機，保留前一版兩項選單的 USB 修正版以便回退。已讀取發射能力，沒有發射。[感測器模組](drivers.md#testing-module-loading-without-a-device)、[數據機模擬測試](drivers.md#offline-modem-replay)與[相機及定位編譯](drivers.md#camera-and-gnss-compile-check)僅有離線結果。NFC 和背面螢幕可能共用 GPIO35，須先[辨識實際元件和電路](drivers.md#board-identification-before-powering-peripherals)。
 
-[側鍵版](graphics.md#physical-pointer-buttons)將上方 Func1 對應為左鍵，下方 Func2 對應為右鍵。保留原來的紅外線版。只改裝置樹的版本只能用右鍵。[MT6363 按鍵中斷修正](graphics.md#mt6363-key-interrupts)在兩組按下和放開中斷就緒後完成一次 RCS 通知。保留已核驗、鍵位相同的輪詢版以便回退。若要還原成原始鍵碼，請先恢復觸控板點按。維持關閉自動休眠。
+[側鍵版](graphics.md#physical-pointer-buttons)將上方 Func1 對應為左鍵，下方 Func2 對應為右鍵。保留原來的紅外線版。只改裝置樹的版本只能用右鍵。[MT6363 按鍵中斷修正](graphics.md#mt6363-key-interrupts)在兩組按下和放開中斷就緒後完成一次 RCS 通知。實機從 Fastboot 重啟後，無輪詢版已收到 Func1 和電源鍵成對的按下及放開中斷。保留已核驗、鍵位相同的診斷版以便回退，下次冷啟動再核對兩鍵。若要還原成原始鍵碼，請先恢復觸控板點按。維持關閉自動休眠。
 
 用[完整驗收清單](drivers.md)追蹤標準版 Titan 2，這一輪排除 DisplayLink。保留已實測的三項藍牙版作為回退映像。每次只改一組可回退的功能，記下測試條件、實際結果與缺口。編譯通過、實機辨認、應用程式可用分開記錄。
 

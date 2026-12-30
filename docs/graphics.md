@@ -605,13 +605,21 @@ partial enables, repeated synchronizations and a failed write. QEMU
 checks encrypted boot and recovery with simulated storage. Physical
 key interrupts and wake from suspend require separate handset tests.
 
-The IRQ-only candidate passed 201 host tests and nine encrypted
-QEMU scenarios. Its kernel configuration and device tree matched
-the polling and diagnostic builds. Its paired initramfs, menu and
-USB Rescue contents were preserved. The last verified handset boot
-was the diagnostic build with polling still present. Verify an
-IRQ-only boot, then repeat from power off before claiming reliable
-startup across different boot paths.
+The IRQ-only build passed 201 host tests and nine encrypted QEMU
+scenarios. Its kernel configuration and device tree matched the polling
+and diagnostic builds. It preserved the paired initramfs, menu and USB
+Rescue. Only `boot_a` was flashed on the standard Titan 2. After a
+Fastboot reboot the live kernel build ID matched the IRQ-only image.
+The sole `mtk-pmic-keys` input device had no `poll` attribute.
+
+The first SSH sample already included one complete Func1 press.
+During subsequent desktop use, IRQs 49 and 52 each increased by 29,
+48 and 51 each increased by two, and SID 4 increased by 62. These
+counts stayed stable for 32 seconds. The operator confirmed primary
+click, drag and release, right click and a short power press. Func2
+also showed independent GPIO activity on a follow-up check. There
+were no kernel errors or failed units at the check. A cold start,
+idle power and wake from suspend still need separate verification.
 
 The installed drop-in matched the repository file. The active desktop,
 `gdm` and `Debian-gdm` all returned false for the three tapping options.
