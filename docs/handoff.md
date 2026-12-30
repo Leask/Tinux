@@ -104,8 +104,9 @@ sleep off until wake has been tested. Do not infer suspend from DPMS.
 The [native display menu](graphics.md#native-display-with-a-simpledrm-fallback)
 retains USB Rescue second and adds a third simpledrm entry.
 The [native entry](graphics.md#verified-native-display-boot) reached the
-desktop. Preserve both signed builds. Check partial redraws in a fresh
-session before deciding whether to drop the Shell workaround.
+desktop. A fresh login confirmed normal pointer rendering with the
+four Mesa settings intact and no `CLUTTER_PAINT` override. Keep GNOME's
+default redraw behavior on this path. Preserve both signed builds.
 Review [driver gaps](graphics.md#driver-inventory-after-the-first-trial)
 separately. Keep unsigned builds and device evidence private.
 

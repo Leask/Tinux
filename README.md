@@ -147,8 +147,9 @@ Mesa 25.0.7 used llvmpipe.
 
 The [native display boot](docs/graphics.md#verified-native-display-boot)
 reached the GNOME Wayland desktop with MediaTek DRM driving the panel
-and Panthor open in Shell. The owner reported a normal pointer with full
-redraws still enabled. The third menu entry retains simpledrm.
+and Panthor open in Shell. After a fresh login with GNOME's default
+redraw settings, the owner confirmed the pointer left no black specks.
+The third menu entry retains simpledrm.
 
 The [installed menu](docs/graphics.md#installed-boot-menu) starts Debian
 after three seconds. Press a volume key during the countdown to stop it
@@ -168,8 +169,9 @@ In an [isolated Wayland test](docs/graphics.md#wayland-compositor-and-gtk-on-the
 on the handset, Mutter opened Panthor and a GTK 4 window reported
 Mali-G615 on a virtual 1440 × 1440 monitor. A [local Shell trial](docs/graphics.md#physical-panel-results)
 then showed the desktop on the built-in screen. The owner confirmed
-typing. With full redraws the pointer stopped leaving black specks. The
-compositor opened Panthor and loaded Mesa 26.3.3 on the physical seat.
+typing. On that earlier simpledrm build, forcing full redraws cleared
+black specks left by the pointer. The compositor opened Panthor and
+loaded Mesa 26.3.3 on the physical seat.
 
 Tinux follows Debian Stable, including security updates. We aim to keep
 board support small and rebuild individual packages only when we can

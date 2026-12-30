@@ -485,12 +485,13 @@ Environment=LD_LIBRARY_PATH=/opt/tinux/mesa-26.3.3/lib
 Environment=LIBGL_DRIVERS_PATH=/opt/tinux/mesa-26.3.3/lib/dri
 Environment=__EGL_VENDOR_LIBRARY_FILENAMES=/opt/tinux/mesa-26.3.3/share/glvnd/egl_vendor.d/50_mesa.json
 Environment=VK_DRIVER_FILES=/opt/tinux/mesa-26.3.3/share/vulkan/icd.d/panfrost_icd.aarch64.json
-Environment=CLUTTER_PAINT=disable-clipped-redraws
 ```
 
-The greeter used Debian's Mesa 25.0.7. The authenticated Wayland session
-started on tty2 with the private Mesa libraries and Panthor. The regular
-Shell process had the redraw workaround in its environment. Independently
+Keep GNOME's default redraw behavior on the
+[verified native display](#verified-native-display-boot). The earlier
+simpledrm trial also forced full redraws in Shell. During that trial
+the greeter used Debian's Mesa 25.0.7 and the authenticated Wayland
+session on tty2 used the private Mesa libraries and Panthor. Independently
 started applications can still use Debian's graphics libraries. Verify
 their rendering separately.
 
@@ -626,13 +627,22 @@ alone cannot identify the selected entry. The following live checks did.
   configured mode. No frame-rate benchmark was run. Shell held the
   MediaTek card and the Panthor render node and mapped Mesa 26.3.3.
   In this boot Panthor registered as card0 and the display as card1.
-- The owner reported a normal pointer. The live Shell process still had
-  `CLUTTER_PAINT=disable-clipped-redraws`. Compare a fresh session without
-  that setting before attributing the result to the new display driver.
+- The pointer looked normal on the first login with
+  `CLUTTER_PAINT=disable-clipped-redraws` still set.
 - The missing `mboxes` property caused a mailbox request error.
   [The pinned CRTC driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/gpu/drm/mediatek/mtk_crtc.c#L1215-L1228)
   handles this by writing display registers from the CPU. This concerns
   display programming. Check the renderer separately.
+
+On the same boot we removed the forced redraw setting from the installed
+Shell drop-in, kept all four Mesa settings and ran
+`systemctl --user daemon-reload` as the desktop user. After logout and
+login through GDM, the new Wayland Shell process had no `CLUTTER_PAINT`
+variable. It still mapped Mesa 26.3.3 and held the MediaTek display and
+Panthor render nodes open. The owner confirmed normal pointer movement
+without black specks. No new kernel errors appeared during the check.
+This result covers the native display path. The simpledrm fallback
+still needs a separate test with these settings.
 
 The document portal was active with a `fuse.portal` mount. Neither the
 system nor user manager reported failed units. The keyboard PWM driver
