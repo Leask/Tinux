@@ -446,3 +446,94 @@ The offline build met both comparisons and the nine synthetic encrypted
 guest scenarios passed. The candidate has not been flashed. Verify a
 bound controller, the LED class device, visible brightness changes and
 a return to the original brightness before claiming hardware support.
+
+### GDM trial on Debian 13
+
+The full desktop adds the session manager, settings daemon, password
+greeter and lock screen to the earlier Shell test. Use a second SSH
+connection independent of the display and save work on tty1. The Debian
+GDM unit conflicts with that getty. On this installation the original
+target was graphical even though there was no display manager. Before
+adding GDM we set `multi-user.target` as the next boot default and
+temporarily masked `gdm.service` and its alias at runtime during the
+installation. Check for pre-existing masks and overrides first. Keep
+the original target in the private recovery notes. Never isolate the
+graphical target from a running desktop to test a new login.
+
+We reviewed `apt-get -s --no-install-recommends --no-remove install gdm3`
+on the handset. Stable supplied GDM 48.0-2 and nine dependencies without
+upgrades or removals. Check the plan on each release. Unmask only the
+runtime units masked for installation. Verify the display-manager link
+and the running SSH connection, then end the local text session before
+running `sudo systemctl start gdm.service`. Keep the user password prompt.
+LUKS unlock remains a separate step.
+
+#### Compositor selection
+
+The regular Wayland desktop launches Shell as a systemd user service.
+It does not pass through the manual Mesa wrapper. For a one-boot test use
+`/run/systemd/user/org.gnome.Shell@wayland.service.d/70-tinux-mesa.conf`
+owned by root with mode 0644. The example below requires the complete
+private package described above. Keep the paths in step with the wrapper.
+Check parent directories, ownership, permissions and labels. Reload the
+affected user manager before logging in. A new Shell process must start
+to pick up the settings.
+
+```ini
+[Service]
+Environment=LD_LIBRARY_PATH=/opt/tinux/mesa-26.3.3/lib
+Environment=LIBGL_DRIVERS_PATH=/opt/tinux/mesa-26.3.3/lib/dri
+Environment=__EGL_VENDOR_LIBRARY_FILENAMES=/opt/tinux/mesa-26.3.3/share/glvnd/egl_vendor.d/50_mesa.json
+Environment=VK_DRIVER_FILES=/opt/tinux/mesa-26.3.3/share/vulkan/icd.d/panfrost_icd.aarch64.json
+Environment=CLUTTER_PAINT=disable-clipped-redraws
+```
+
+The greeter used Debian's Mesa 25.0.7. The authenticated Wayland session
+started on tty2 with the private Mesa libraries and Panthor. The regular
+Shell process had the redraw workaround in its environment. Independently
+started applications can still use Debian's graphics libraries. Verify
+their rendering separately.
+
+#### Idle and lock defaults
+
+During attended tests we used the temporary sleep inhibitor above.
+For the installed desktop, put the following defaults into the previously
+absent `/etc/dconf/db/tinux.d/10-power`. They apply to GNOME while
+suspend and wake remain unverified. This costs some battery life.
+Users can override defaults.
+
+```ini
+[org/gnome/settings-daemon/plugins/power]
+sleep-inactive-ac-type='nothing'
+sleep-inactive-battery-type='nothing'
+power-button-action='interactive'
+```
+
+In `/etc/dconf/profile/user`, put `user-db:user` first and
+`system-db:tinux` next. The corresponding `gdm` profile retains
+`file-db:/var/lib/gdm3/greeter-dconf-defaults` as the last line.
+On this release `Debian-gdm` points to the `gdm` profile.
+Preserve any existing site settings. Use `dconf update` and check all
+three profiles. Verify the actual logged-in user's settings too. The
+screen should blank after five minutes with password locking enabled
+and no extra lock delay. Short power presses request an interactive
+dialog. These settings do not disable manual system sleep.
+
+### Document portal on the installed desktop
+
+The first regular GNOME login exposed a failed
+`xdg-document-portal.service` in the **user** manager. The system
+manager reported zero failures. The log named a missing FUSE device
+when mounting the per-user document portal. The installed kernel has
+`CONFIG_FUSE_FS=m` and module loading is disabled. The Debian helper
+`fusermount3` was already present. This limits document exchange with
+sandboxed apps. Do not disable the portal or unlock module loading.
+
+Use `TINUX_DESKTOP_FUSE=1` for an optional encrypted disk kernel build.
+We combined this with `TINUX_KEYBOARD_PWM=1`. The resulting config
+changed only the two drivers from modules to built-ins. The DTB was
+identical. All nine synthetic encrypted guest scenarios passed again.
+The combination is unflashed. After a future update, check `/dev/fuse`,
+the portal's user service, the mount under `$XDG_RUNTIME_DIR/doc`
+and a real file chooser before marking this fixed. A graphical login
+alone does not exercise that path.

@@ -131,6 +131,15 @@ case "${TINUX_KEYBOARD_PWM:-0}" in
         ;;
     *) echo 'Invalid TINUX_KEYBOARD_PWM' >&2; exit 2 ;;
 esac
+# The desktop document portal uses /dev/fuse after disk unlock.
+case "${TINUX_DESKTOP_FUSE:-0}" in
+    0) ;;
+    1)
+        test "$target" = encrypted
+        printf '%s\n' CONFIG_FUSE_FS=y >> "$fragment"
+        ;;
+    *) echo 'Invalid TINUX_DESKTOP_FUSE' >&2; exit 2 ;;
+esac
 kbuild defconfig
 scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" \
     "$mainline" "$fragment"
