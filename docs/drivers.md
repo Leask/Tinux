@@ -67,7 +67,8 @@ recordings, locations, pairing keys and biometric data private.
   Both ALSA channels had a signal. All route settings were restored.
 - [x] [Desktop input](graphics.md#optional-desktop-input). Checked UCM,
   PipeWire stereo capture, digital silence when muted and idle power-down.
-- [ ] Verify fresh login, the physical microphone mapping and receiver.
+- [x] A fresh login kept input muted and the speaker at its prior level.
+- [ ] Verify the physical microphone mapping and receiver.
   Verify routing, mute, idle amplifier shutdown and return to media.
   Record only with consent. Check digital USB audio and headset buttons
   separately from any analog accessory mode. Test USB data and charging
@@ -92,8 +93,11 @@ The old `/scp` and new `/scp@1c400000` matched byte for byte on
 `scp-protect`, `scp-mem-tbl` and `memorydump`.
 
 Before the update, the live tree showed one non-reusable, page-aligned
-`no-map` SCP region of 18,644,992 bytes. The 12 table entries accounted
-for 3,676,928 bytes before alignment. The GICv3 parent used four cells.
+`no-map` SCP region of 18,644,992 bytes. The 12 table entries totalled
+3,676,928 bytes. Substituting the 14,843,904-byte secure dump for entry
+zero brings the total to 18,520,832 bytes without SAP. All table
+alignment fields were zero. The region fit in the SCP remap window.
+This calculation checks the layout only. The GICv3 parent used four cells.
 None of the 53 parsed GIC interrupt records on enabled nodes used SPI
 516 through 522. This checks the device tree only. Firmware behavior
 and runtime interrupt delivery need separate verification.
@@ -121,10 +125,65 @@ on `boot_a`. No calibration settings or other partitions were targeted.
 The public menu builder accepts only the working Bluetooth kernel and DTB
 for that profile. The failed sensor profile is excluded.
 
-Determine the reset stage before a new test. Inspect any retained crash
-evidence, audit startup ordering and separate the mailbox, SCP core and
-IIO bridge. Built-in init ordering, the SCP release and power state are
-unresolved. Keep the sensor drivers modular on the working system.
+The menu counted down on each attempt. The owner saw the reset before
+the first `UFS_OK` marker. That observation does not identify the failing
+driver. There was no intervening system journal boot or new pstore dump.
+The older console record cannot establish a watchdog reset in this trial.
+
+After recovery the live GNU build ID matched the previous Bluetooth
+kernel and excluded the experimental kernel. The original SCP node,
+module lock, encrypted root, 8 GiB swap, panel, Wi-Fi, SSH, audio card
+and desktop login were verified. The failed unit list was empty.
+Microphone mute persisted across the reboot. Keep the sensor drivers
+modular on the working system.
+
+#### Checking initialization order offline
+
+The pinned [transceiver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/sensorhub/sensorhub/transceiver.c)
+uses `module_init`, which runs at level 6 for built-ins. The
+[SCP provider](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/scp/scp_helper.c)
+uses `device_initcall_sync` at level 6s. The consumer can run first.
+[The IPI implementation](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk_tinysys_ipi.c)
+rejects registration when the provider has not initialized. The
+[consumer](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/sensorhub/sensorhub/ipi_comm.c)
+logs those errors and still returns success.
+
+The failed image reproduced this ordering in a diskless QEMU ARM64
+guest. Both IPI 30 and 32 registrations returned −1, the transceiver
+returned 0, and the IIO bridge ran before SCP initialization. A missing
+ready acknowledgement can schedule an SCP watchdog action after five
+seconds in [ready.c](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/sensorhub/sensorhub/ready.c).
+The experiment cannot link this coprocessor action to the phone reset.
+
+Use [the order test](../tests/sensor_init.py) with a private ARM64 kernel
+and the expected SHA-256 from its verified build log. The invocation
+`python3 -IB tests/sensor_init.py Image.gz "$DIGEST" --accel hvf` uses
+Apple's hypervisor. Use `kvm` on a compatible Linux host or `tcg` for
+software emulation. The VM has no devices from the phone, network, disk
+or initramfs. It intentionally stops at the root mount attempt, after
+driver initialization. The test checks for that exact stop, earlier
+errors, initialization order and the missing-provider return code.
+The failed combined kernel must fail this test.
+
+For the controlled comparison, in an unprivileged, disposable ARM64
+guest run `sh tests/sensor_order.sh "$SOURCE"` once on the unmodified
+pinned kernel sources before the sensor experiment build. The [experiment](../tests/sensor_order.sh)
+only adjusts two pinned files. It delays the transceiver and IIO bridge
+until after SCP initialization and checks for an initialized provider
+before allocating transceiver resources. Never flash either test image.
+
+Both builds produced identical board DTBs and kernel configurations.
+QEMU supplied its own virt device tree at runtime. The order test
+rejected the original kernel and passed the comparison kernel.
+In the latter, SCP reported that it was disabled, the transceiver
+returned `-ENODEV` without trying to register either IPI and the IIO
+bridge initialized last. No handset image was packaged for this build.
+This result covers only the missing-provider path.
+
+Before another hardware trial, establish an early log channel. Separate
+the mailbox and SCP core from their consumers. Verify that the real
+provider signals readiness before starting sensor communication.
+Initialization order alone cannot guarantee that the firmware is ready.
 
 On a future supervised boot verify `/dev/hf_manager`, then look
 for `hub-accel`, `hub-gyro`, `hub-magn`, `hub-light` and `hub-prox`

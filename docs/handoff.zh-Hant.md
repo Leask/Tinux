@@ -34,7 +34,7 @@
 
 實機已完成 [GNOME Shell 與 GTK 4 的虛擬螢幕測試](graphics.md#wayland-compositor-and-gtk-on-the-handset)，[實體面板](graphics.md#physical-panel-results)能顯示桌面，實體鍵盤可用。早期的 simpledrm 版本改用完整重繪後，游標經過的黑點消失。GDM 已通過登入、鎖定、解鎖、登出和文字回退測試，並設為預設密碼登入。SSH 可用。自動休眠暫停，未驗證整機喚醒。[舊版三項選單](graphics.md#native-display-with-a-simpledrm-fallback)保存在主機，實機選單已移除第三項 simpledrm。[原生顯示版](graphics.md#verified-native-display-boot)保留四項 Mesa 設定，已移除 `CLUTTER_PAINT`。重新登入後確認游標正常，沿用 GNOME 預設重繪方式。請保留兩版回退映像。另見[待補驅動](graphics.md#driver-inventory-after-the-first-trial)。
 
-[音訊版首次開機](graphics.md#first-audio-boot)後，實機已確認 Chrome 可以透過[內建喇叭](graphics.md#built-in-speaker-on-debian-13)播放。暫時的 WirePlumber video-only 設定已移除。調整增益前核對 Titan2 UCM、軟體混音器、應用程式和系統各自的靜音狀態。切換設定前先暫停播放。保留原生顯示版及音訊版兩套映像。ALSA 和 [PipeWire](graphics.md#optional-desktop-input) 都已測得雙聲道收音，桌面輸入目前靜音。重新登入、語音清晰度與通話尚待驗證。
+[音訊版首次開機](graphics.md#first-audio-boot)後，實機已確認 Chrome 可以透過[內建喇叭](graphics.md#built-in-speaker-on-debian-13)播放。暫時的 WirePlumber video-only 設定已移除。調整增益前核對 Titan2 UCM、軟體混音器、應用程式和系統各自的靜音狀態。切換設定前先暫停播放。保留原生顯示版及音訊版兩套映像。ALSA 和 [PipeWire](graphics.md#optional-desktop-input) 都已測得雙聲道收音，桌面輸入目前靜音。重新啟動並登入後，麥克風保持靜音，喇叭音量如前。尚未驗證語音清晰度與通話。
 
 實機和後續加密根映像共用[主螢幕設定](graphics.md#native-panel-scale)。已從 GDM 登入畫面和返回後的使用者桌面分別讀到 200%。日後驗證請啟動真正的 GDM 登入畫面，鎖定桌面只會測到使用者設定。
 
@@ -43,7 +43,7 @@
 用[完整驗收清單](drivers.md)追蹤標準版 Titan 2，這一輪排除 DisplayLink。保留已實測的三項藍牙版作為回退映像。每次只改一組可回退的功能，記下測試條件、實際結果與缺口。編譯通過、實機辨認、應用程式可用分開記錄。
 
 1. **藍牙與操作體驗**。[藍牙](network.md#bluetooth-on-the-native-display-build)已完成手動綁定、同機地址比對、低功耗和傳統藍牙掃描，Wi-Fi 與 SSH 共存通過。已確認鍵盤背光及短震動。配對、重連和藍牙耳機測試延後，側鍵與完整鍵盤對照仍待驗證。
-2. **收音和感測器**。[麥克風實測](graphics.md#internal-microphone-probe)包括五秒 ALSA 及獨立的桌面靜音和收音驗證。下一步驗證聽筒與 USB 音訊。[感測器實驗版](drivers.md#sensor-preflight)雖通過離線與加密虛擬機檢查，實機會反覆重啟，已用原廠 Fastboot 寫回前一版。保留模組設定，禁止重刷該實驗映像。先定位重啟階段，再分開檢查信箱、SCP 核心與 IIO。
+2. **收音和感測器**。[麥克風實測](graphics.md#internal-microphone-probe)包括五秒 ALSA 及獨立的桌面靜音和收音驗證。下一步驗證聽筒與 USB 音訊。[感測器實驗版](drivers.md#sensor-preflight)雖通過離線與加密虛擬機檢查，實機會反覆重啟，已用原廠 Fastboot 寫回前一版。保留模組設定，禁止重刷該實驗映像。重啟發生在選單倒數之後、首個 `UFS_OK` 之前。已核對回退核心與桌面。虛擬機重現驅動初始化順序問題，尚不能確定整機重啟的原因。[離線對照](drivers.md#checking-initialization-order-offline)確認調整後的驅動在缺少 SCP 時會停止註冊，未打包成手機映像。先建立早期日誌，再分開驗證信箱、SCP 就緒訊號和感測器。
 3. **蜂窩與定位**。配套的 [ModemManager 與外掛](network.md#arm64-plugin-baseline)已在 Debian 13 ARM64 隔離環境通過 10 組測試。套件安裝、升級與移除尚待測試。實機先測 SIM1 LTE，再測簡訊、雙卡、VoLTE 與 5G。GNSS 獨立評估。禁止撥打緊急電話測試。
 4. **待機與網路**。先測耗電和短時間喚醒，再測各無線裝置的重連、熱點、Wi-Fi Direct、無線投影與 USB 網路分享。尚未通過前維持自動休眠關閉。
 5. **相機和其餘硬體**。三顆鏡頭、影音編解碼、副螢幕、NFC、紅外線、FM、指紋分項處理。先核對通知燈是否為獨立元件。定位與指紋涉及原廠服務，先審查依賴與授權，維持磁碟解鎖方式。

@@ -120,8 +120,8 @@ changing profiles. Keep both the native display and audio boot images.
 The [direct ALSA probe](graphics.md#internal-microphone-probe) measured
 two input channels. The [optional desktop profile](graphics.md#optional-desktop-input)
 also passed PipeWire mute and stereo capture checks. The speaker resumed
-its previous software volume. Input was muted after testing. A fresh
-desktop login, voice quality, duplex echo and telephony remain untested.
+its previous software volume. The mute persisted through a reboot and
+desktop login. Voice quality, duplex echo and telephony remain untested.
 
 The [native panel profile](graphics.md#native-panel-scale) is installed
 on the phone and included in new encrypted root builds. Both the real
@@ -134,8 +134,11 @@ The controller was powered down afterwards. The two-entry kernel
 workaround removed both optional codec query warnings. See the
 [failed sensor trial](drivers.md#sensor-preflight) before changing
 the SCP configuration. The combined built-in profile caused repeated
-reboots. Keep it out of handset builds. Preserve the three-entry image
-and its matching rescue material on the host. Pairing needs a known
+reboots after the menu countdown and before the first `UFS_OK`.
+The [offline test](drivers.md#checking-initialization-order-offline)
+caught an initialization order error. We have no evidence tying that
+error to the reset. Keep both experiments off the phone. Preserve the
+three-entry image and its matching rescue material on the host. Pairing needs a known
 accessory and separate consent. The [modem plugin baseline](network.md#arm64-plugin-baseline)
 passed ten suites on a separate ARM64 guest. Cellular hardware stays
 disabled on the phone.

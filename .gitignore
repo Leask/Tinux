@@ -59,6 +59,8 @@
 
 !/tests/
 !/tests/modem_arm64.sh
+!/tests/sensor_init.py
+!/tests/sensor_order.sh
 !/tests/test_wifi.py
 !/tests/test_bluetooth.py
 !/tests/test_sensors.py

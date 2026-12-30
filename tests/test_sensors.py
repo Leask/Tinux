@@ -6,11 +6,38 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+import sensor_init  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools'))
 import titan2_sensors as sensors  # noqa: E402
 
 
 class SensorTests(unittest.TestCase):
+    def test_initcall_trace(self):
+        def call(name, result):
+            return (b'calling  ' + name + b'+0x0/0x20 @ 1\n'
+                    b'initcall ' + name + b'+0x0/0x20 returned ' +
+                    result + b' after 5 usecs\n')
+
+        manager = call(b'hf_manager_init', b'0')
+        disabled = b'[SCP] scp disabled!!\n'
+        provider = call(b'scp_init', b'0').replace(
+            b'\ninitcall', b'\n' + disabled + b'initcall')
+        client = call(b'transceiver_init', b'-19')
+        bridge = call(b'hf_iio_init', b'0')
+        stop = b'Kernel panic - not syncing: VFS: Unable to mount root fs'
+        good = manager + provider + client + bridge + stop
+        sensor_init.check(good)
+        for invalid in (
+            manager + client + bridge + provider + stop,
+            good.replace(b'-19', b'0'), good.replace(provider, b''),
+            good.replace(stop, b''), b'ipi_comm register ipi 30 fail -1' + good,
+            good.replace(disabled, b''), b'WARNING: CPU: 1' + good,
+            good + stop, manager + good, b'Internal error: ' + good,
+        ):
+            with self.assertRaises(ValueError):
+                sensor_init.check(invalid)
+
     def test_config(self):
         base = [b'CONFIG_IIO=y', b'CONFIG_OF_RESERVED_MEM=y',
                 b'CONFIG_HAVE_ARM_SMCCC=y']
