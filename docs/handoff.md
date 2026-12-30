@@ -110,6 +110,11 @@ default redraw behavior on this path. Preserve both signed builds.
 Review [driver gaps](graphics.md#driver-inventory-after-the-first-trial)
 separately. Keep unsigned builds and device evidence private.
 
+The [optional audio image](graphics.md#audio-on-the-native-display-build)
+passed offline checks. Preserve the known-good native image. Isolate
+desktop audio before the first hardware probe. A volume slider may
+control a virtual sink even when no sound card has registered.
+
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |

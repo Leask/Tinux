@@ -89,6 +89,21 @@ EOF
     *) echo 'Invalid TINUX_NATIVE_DRM' >&2; exit 2 ;;
 esac
 
+# Private stock speaker model required at ASoC probe, before disk unlock.
+case "${TINUX_AUDIO:-0}" in
+    0) ;;
+    1)
+        test "${TINUX_NATIVE_DRM:-0}" = 1
+        audio=mt6878-unihertz-titan2-audio.dtsi
+        tree=4c3358a7fe1fe3414ba12490674d85a13456ace0b7cd738cbedc6e874e3a8893
+        model=0a15dae1890e08a2948e691b4c4567555267cfa88c4bb340eafb4418335b4f81
+        printf '%s  %s\n' "$tree" "$dts/$audio" | sha256sum -c -
+        printf '%s  %s\n' "$model" tinux-firmware/frsm-spk1.bin | sha256sum -c -
+        printf '#include "%s"\n' "$audio" >> "$dts/$board.dts"
+        ;;
+    *) echo 'Invalid TINUX_AUDIO' >&2; exit 2 ;;
+esac
+
 if [ "${TINUX_TPHY_DEBUGFS:-0}" = 1 ]; then
     test "$target" = encrypted
     tphy=$tools/titan2_tphy.py
@@ -180,10 +195,20 @@ CONFIG_DRM_FBDEV_EMULATION=y
 CONFIG_FRAMEBUFFER_CONSOLE=y
 EOF
 fi
+if [ "${TINUX_AUDIO:-0}" = 1 ]; then
+    sed -i '/^CONFIG_EXTRA_FIRMWARE=/d' "$fragment"
+    printf '%s\n' CONFIG_SND_SOC_FS199X=y CONFIG_SND_SOC_FS_AMP_LIB=y \
+        CONFIG_SND_SOC_MT6878=y CONFIG_SND_SOC_MT6878_TITAN2=y \
+        CONFIG_SND_SOC_MT6369=y >> "$fragment"
+    printf 'CONFIG_EXTRA_FIRMWARE="%s frsm-spk1.bin"\n' "$fw" >> "$fragment"
+fi
 kbuild defconfig
 scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" \
     "$mainline" "$fragment"
 kbuild olddefconfig
+if [ "${TINUX_AUDIO:-0}" = 1 ]; then
+    grep -Fxq "CONFIG_EXTRA_FIRMWARE=\"$fw frsm-spk1.bin\"" "$out/.config"
+fi
 # Check resolved Kconfig dependencies, including silent re-enablement.
 while IFS= read -r line; do
     case "$line" in

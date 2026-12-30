@@ -80,6 +80,8 @@ sh tools/check.sh
 
 [顯示與輸入實測](docs/graphics.md)已確認主螢幕雙指觸控、鍵盤觸控板事件與背光調節。首次測試使用 simpledrm。[原生顯示版](docs/graphics.md#verified-native-display-boot)已登入 GNOME Wayland，主螢幕由 MediaTek DRM 驅動，Shell 已開啟 Panthor。移除強制完整重繪設定並重新登入後，已確認游標正常，沒有留下黑點。Mesa 26.3.3 在取得繪圖裝置權限後，已用 Mali-G615 完成繪圖和像素讀回。預設 Mesa 25.0.7 使用軟體繪圖。
 
+[選用音訊版](docs/graphics.md#audio-on-the-native-display-build)已通過離線核驗。桌面音量控制可能只對應虛擬輸出，實體喇叭仍待驗證。
+
 實機已安裝 [Debian Stable GNOME 48](docs/graphics.md#debian-stable-desktop-preparation)，預設使用 [GDM 密碼登入](docs/graphics.md#installed-login-and-desktop-policy)，已在 simpledrm 版驗證鎖定、解鎖、登出、切回文字終端和鑰匙圈解鎖。UDisks 已確認略過所有內部 UFS 磁碟、分區及解密後的根裝置。
 
 在手機上以 [1440 × 1440 虛擬螢幕](docs/graphics.md#wayland-compositor-and-gtk-on-the-handset)啟動 GNOME Shell，Mutter 已開啟 Panthor，GTK 4 視窗完成 32 次畫面回呼並確認使用 Mali-G615。之後在[實體面板試跑](docs/graphics.md#physical-panel-results)時已看到桌面，實體鍵盤可以輸入。在當時的 simpledrm 版本上，強制完整重繪後，游標經過留下的黑點消失。該次 GNOME Shell 開啟了 Panthor 並載入 Mesa 26.3.3。

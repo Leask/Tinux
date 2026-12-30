@@ -650,3 +650,46 @@ bound, the LED appeared at brightness 0 of 100 and the deferred probe
 list was empty. Verify visible keyboard lighting and file chooser behavior
 separately. The earlier lock and wake observations were on simpledrm.
 The third menu entry and system suspend still need physical tests.
+
+### Audio on the native display build
+
+The original GNOME desktop sometimes showed a volume slider. During a
+later login the mixer had no output. Restarting the idle user's
+`pipewire-pulse` restored only `auto_null` (Dummy Output). The stock
+Tinux profile still reported no ALSA cards. Check `/proc/asound/cards`,
+`/proc/asound/pcm` and `wpctl status` before drawing conclusions from
+the panel.
+
+For an offline audio build use the native display recipe above with
+`TINUX_AUDIO=1`. Keep the same simpledrm DTB and USB Rescue. Use the
+matching verified V01.00.14 vendor image offline. Extract only
+`firmware/frsm-spk1.bin` from the read-only filesystem into the private
+kernel tree under `tinux-firmware/`. Keep the firmware, kernel and
+resulting images private. Supply the same file to `tools/titan2_gpu.py`
+with `--speaker-firmware`. The build pins both the speaker file and
+[the audio include](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-audio.dtsi).
+The packer checks the compiled tree, the two codec links and the
+presence of both private firmware files in the kernel.
+
+The [FS199x driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/sound/soc/codecs/fs199x.c)
+requests its speaker model at probe time. The driver and helper are
+built in because module loading is locked. Keep the calibration behavior
+and the board's factory resistance fallback. The register's dB scale
+is undocumented. For the first boot keep desktop audio away from the
+card and leave playback and capture closed. Check the AFE, MT6369,
+FS199x and Titan2 card, kernel diagnostics, and mixer routes first.
+Do not infer output safety from successful card registration.
+
+The separate GPL-2.0-or-later [Serlk UCM profiles](https://github.com/Serlk/titan2-tools/tree/d3f83853e8f01f7ab197faa5756c0a5945d2cd7a/tools/ucm/Titan2)
+describe PCM 0 for the receiver, PCM 1 for the speaker and PCM 2 for
+the internal microphones. Check the live mapping before use. The
+HiFi profile prioritizes the speaker and sets its volume when selected.
+Review it against the installed PipeWire and WirePlumber before deployment.
+Defer voice calls and analog USB-C routing to separate tests.
+
+Offline evidence on the V01.00.14 build included the verified private
+model, a raw DTB comparison showing only four status changes and a
+configuration comparison showing only the two FourSemi drivers and
+the firmware list changed. The signed menu retained its loader,
+simpledrm DTB and rescue payload. All nine synthetic encrypted guest
+scenarios passed. They do not exercise the physical sound hardware.

@@ -179,3 +179,65 @@ class DisplayTests(unittest.TestCase):
                     patch.object(gpu, 'read_property', side_effect=broken), \
                     self.assertRaises(ValueError):
                 gpu.check_display(Path('fixture'))
+
+
+class AudioTests(unittest.TestCase):
+    def test_native_audio_requires_both_drivers_and_firmware(self):
+        common = ['MTK_GPUEB_MBOX', 'MTK_MFG_PM_DOMAIN', 'DEVFREQ_THERMAL',
+                  'DRM_SIMPLEDRM', 'SND_SOC_MT6878', 'SND_SOC_MT6878_TITAN2',
+                  'SND_SOC_MT6369']
+        base = [f'CONFIG_{name}=y' for name in common]
+        modules = MODULES + gpu.DESKTOP + gpu.DISPLAY + gpu.AUDIO
+        old = base + [f'CONFIG_{name}=m' for name in modules]
+        old += ['# CONFIG_MEDIA_CEC_RC is not set', 'CONFIG_EXTRA_FIRMWARE=""']
+        before = '\n'.join(old).encode()
+        new = base + [f'CONFIG_{name}=y' for name in modules]
+        new += ['CONFIG_EXTRA_FIRMWARE_DIR="tinux-firmware"',
+                'CONFIG_EXTRA_FIRMWARE="arm/mali/arch11.8/mali_csffw.bin frsm-spk1.bin"']
+        after = '\n'.join(new).encode()
+        check_config(before, after, native=True, desktop=True, audio=True)
+        for broken in (
+            after.replace(b'FS199X=y', b'FS199X=m'),
+            after.replace(b'FS_AMP_LIB=y', b'FS_AMP_LIB=m'),
+            after.replace(b' frsm-spk1.bin', b''),
+            after.replace(b'frsm-spk1.bin', b'wrong.bin'),
+            after.replace(b'MT6369=y', b'MT6369=m'),
+        ):
+            with self.assertRaises(ValueError):
+                check_config(before, broken, native=True, desktop=True, audio=True)
+        with self.assertRaises(ValueError):
+            check_config(before, after, native=True, desktop=True)
+        with self.assertRaises(ValueError):
+            check_config(before, after, native=False, desktop=True, audio=True)
+
+    def test_amp_model_and_both_card_links(self):
+        def read(path, node, key, fmt='s'):
+            group = node.split('/')[-1]
+            props = {
+                'audio-controller@11050000': ('mediatek,mt6878-afe', 'a'),
+                'audio-codec': ('mediatek,mt6369-sound', 'b'),
+                'audio-amplifier@34': ('foursemi,fs199x', 'c'),
+                'sound': ('unihertz,titan2-sound', ''),
+            }
+            if key in ('compatible', 'phandle'):
+                return props[group][key == 'phandle']
+            return {
+                'status': 'okay', 'firmware-name': 'frsm-spk1.bin',
+                'foursemi,speaker-re': '67fd', 'reg': '34',
+                'mediatek,platform': 'a',
+                'sound-dai': 'b' if 'dai-link-0' in node else 'c',
+            }[key]
+
+        board = Path('synthetic')
+        with patch.object(gpu, 'read_property', side_effect=read):
+            gpu.check_audio(board)
+        for key in ('compatible', 'status', 'firmware-name', 'reg',
+                    'foursemi,speaker-re', 'mediatek,platform', 'sound-dai',
+                    'phandle'):
+            def broken(path, node, prop, fmt='s'):
+                return '0' if prop == key else read(path, node, prop, fmt)
+
+            with self.subTest(key=key), \
+                    patch.object(gpu, 'read_property', side_effect=broken), \
+                    self.assertRaises(ValueError):
+                gpu.check_audio(board)

@@ -38,10 +38,13 @@ DISPLAY = ('DRM_MEDIATEK', 'DRM_PANEL_UNIHERTZ_TITAN2_MAIN',
            'CEC_CORE')
 DISPLAY_LOADER = '2cd06d207d00d5e5422c45855862b27fb98a6172888775fe72e2710b16380158'
 NATIVE = '2ac7ddf5b23ae6e4414018315b32d6aef93595775aafe03df9bca6a1b1c06d43'
+AUDIO_TREE = '1f554fc51e6fc1f1fabf2e385a8b3a9d48084b3407ef7fb0e7cb42915f6d6712'
+SPEAKER_MODEL = '0a15dae1890e08a2948e691b4c4567555267cfa88c4bb340eafb4418335b4f81'
+AUDIO = ('SND_SOC_FS199X', 'SND_SOC_FS_AMP_LIB')
 
 
 def check_config(old: bytes, new: bytes, *, desktop: bool = False,
-                 native: bool = False) -> None:
+                 native: bool = False, audio: bool = False) -> None:
     """Keep the tested kernel profile, including its module lock prerequisites."""
     before = set(old.splitlines())
     after = set(new.splitlines())
@@ -50,6 +53,14 @@ def check_config(old: bytes, new: bytes, *, desktop: bool = False,
         drivers += DESKTOP
     if native:
         drivers += DISPLAY
+    firmware = 'arm/mali/arch11.8/mali_csffw.bin'
+    if audio:
+        require(native, 'audio requires the native display profile')
+        drivers += AUDIO
+        firmware += ' frsm-spk1.bin'
+        for name in ('MT6878', 'MT6878_TITAN2', 'MT6369'):
+            require(f'CONFIG_SND_SOC_{name}=y'.encode() in after,
+                    'missing audio driver: ' + name)
     removed = {f'CONFIG_{name}=m'.encode() for name in drivers}
     added = {f'CONFIG_{name}=y'.encode() for name in drivers}
     if native:
@@ -57,7 +68,7 @@ def check_config(old: bytes, new: bytes, *, desktop: bool = False,
         removed.add(b'# CONFIG_MEDIA_CEC_RC is not set')
     removed.add(b'CONFIG_EXTRA_FIRMWARE=""')
     added.update({
-        b'CONFIG_EXTRA_FIRMWARE="arm/mali/arch11.8/mali_csffw.bin"',
+        f'CONFIG_EXTRA_FIRMWARE="{firmware}"'.encode(),
         b'CONFIG_EXTRA_FIRMWARE_DIR="tinux-firmware"',
     })
     require(before - after == removed and after - before == added,
@@ -89,10 +100,40 @@ def check_gpu(path: Path) -> None:
                 'incorrect GPU wiring: ' + prop)
 
 
-def gpu_tree(source: Path, target: Path, *, native: bool = False) -> bytes:
+def check_audio(path: Path) -> None:
+    """Require both back ends of the pinned Titan2 sound card."""
+    afe = '/soc@0/audio-controller@11050000'
+    codec = '/soc@0/spmi@1cc04000/pmic@5/audio-codec'
+    amp = '/soc@0/i2c@11e01000/audio-amplifier@34'
+    for node, compatible in (
+        (afe, 'mediatek,mt6878-afe'), (codec, 'mediatek,mt6369-sound'),
+        (amp, 'foursemi,fs199x'), ('/sound', 'unihertz,titan2-sound'),
+    ):
+        require(read_property(path, node, 'status') == 'okay' and
+                read_property(path, node, 'compatible') == compatible,
+                'wrong audio device: ' + node)
+    require(read_property(path, amp, 'firmware-name') == 'frsm-spk1.bin'
+            and read_property(path, amp, 'foursemi,speaker-re', 'x') == '67fd'
+            and read_property(path, amp, 'reg', 'x') == '34',
+            'unexpected amplifier configuration')
+    for node, prop, destination in (
+        ('/sound', 'mediatek,platform', afe),
+        ('/sound/dai-link-0/codec', 'sound-dai', codec),
+        ('/sound/dai-link-1/codec', 'sound-dai', amp),
+    ):
+        ref = read_property(path, destination, 'phandle', 'x')
+        require(ref not in ('0', 'ffffffff') and
+                read_property(path, node, prop, 'x') == ref,
+                'incorrect audio link: ' + destination)
+
+
+def gpu_tree(source: Path, target: Path, *, native: bool = False,
+             audio: bool = False) -> bytes:
     # The GPU trip and cooling phandles renumber later nodes. Start with
     # the pinned compiled tree, then replay both already tested edits.
-    check_file(source, NATIVE if native else REFERENCE)
+    require(not audio or native, 'unsupported audio tree')
+    reference = NATIVE if native else REFERENCE
+    check_file(source, AUDIO_TREE if audio else reference)
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         wifi = Path(tmp) / 'wifi.dtb'
         with target.open('xb') as stream:
@@ -103,6 +144,8 @@ def gpu_tree(source: Path, target: Path, *, native: bool = False) -> bytes:
     check_gpu(target)
     if native:
         check_display(target)
+    if audio:
+        check_audio(target)
     return target.read_bytes()
 
 
@@ -172,6 +215,7 @@ def build(args: argparse.Namespace) -> None:
     expected = inspect_menu(args, powered=True)
     board = argparse.Namespace(**vars(args))
     native = getattr(args, 'simple_dtb', None) is not None
+    audio = getattr(args, 'speaker_firmware', None) is not None
     if native:
         require(args.installed_loader is not None, 'need display loader')
     if args.installed_loader is not None:
@@ -184,11 +228,16 @@ def build(args: argparse.Namespace) -> None:
     config = args.gpu_config.read_bytes()
     image = args.gpu_kernel.read_bytes()
     check_config(args.disk_config.read_bytes(), config,
-                 desktop=getattr(args, 'desktop', False), native=native)
+                 desktop=getattr(args, 'desktop', False), native=native, audio=audio)
     validate_kernel(config, image)
     check_drivers(config)
-    require(gzip.decompress(image).count(args.firmware.read_bytes()) == 1,
+    kernel = gzip.decompress(image)
+    require(kernel.count(args.firmware.read_bytes()) == 1,
             'missing or duplicate CSF firmware')
+    if audio:
+        check_file(args.speaker_firmware, SPEAKER_MODEL)
+        require(kernel.count(args.speaker_firmware.read_bytes()) == 1,
+                'missing or duplicate speaker firmware')
     base = args.pair / 'rescue/receiver.img'
     original = base.read_bytes()
     files = extension(original, expected['linux/initramfs'])
@@ -196,7 +245,8 @@ def build(args: argparse.Namespace) -> None:
     check_disk(files, config)
     out.mkdir(mode=0o700)
     target = out / 'gauge.dtb'
-    expected[GAUGE_NAMES[-1]] = gpu_tree(args.gpu_dtb, target, native=native)
+    expected[GAUGE_NAMES[-1]] = gpu_tree(
+        args.gpu_dtb, target, native=native, audio=audio)
     simple = None
     if native:
         simple = out / 'simple.dtb'
@@ -222,6 +272,8 @@ if __name__ == '__main__':
     cli.add_argument('out', type=Path)
     cli.add_argument('--desktop', action='store_true',
                      help='require the built-in keyboard PWM and FUSE drivers')
+    cli.add_argument('--speaker-firmware', type=Path,
+                     help='private frsm-spk1.bin for the native audio build')
     cli.add_argument('--simple-dtb', type=Path,
                      help='use native --gpu-dtb plus this simpledrm fallback')
     cli.add_argument('--installed-loader', type=Path,
