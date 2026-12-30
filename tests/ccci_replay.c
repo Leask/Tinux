@@ -31,6 +31,11 @@ typedef uint32_t u32;
 
 struct arm_smccc_res { int a0; };
 struct mtk_ccci {
+#if RECOVER
+    bool tinux_observe, tinux_clock_unknown, md_domain, hif_on, irqs_on;
+    int fsm_lock, topckgen, irq_ccif[2], ccif_pending, poll_work, rx_work;
+    struct device *dev;
+#endif
     bool clks_on, ccif_clk_req, lk_modem_gone, md_domain_held;
     bool hs1_valid, exception;
     int state, ex_channels, rt_len;
@@ -44,14 +49,20 @@ enum fault {
     NONE, CLOCK_REQUEST, BULK, NO_RING, SHORT_RING, NO_EXP, SHORT_EXP,
     NO_RUNTIME, IRQ, BROM_LATE, BROM_TIMEOUT, GET, PUT, STILL_ON,
     UNKNOWN_ACK, FLIGHT, GATE, GATE_READ, PARTIAL, RETURNED,
-    NO_ACK, LATE_LOSS, RESUMING, BUSY, BAD_H8, INTERRUPTED, LATE_IO
+    NO_ACK, LATE_LOSS, RESUMING, BUSY, BAD_H8, INTERRUPTED, LATE_IO,
+    RELEASE, BAD_PM, PM_PENDING, PM_HELD, PM_POSITIVE, RX_WORK, RX_LATE,
+    EXP_RX, NEW_IRQ, CHANNEL, EXCEPTION, LATE_RELEASE, INVALID_OWNER,
+    IRQ_SECOND, MISSING_IRQ, OWNER_BUSY, LATE_PM, UNFINISHED, MD_RESUMED,
+    WAKE_DISABLED, OOB_WAKE, POWER_CONTROL
 };
 
 static struct mtk_ccci md;
 static enum fault fault;
 static u32 normal[738304 / 4], exception[123904 / 4], runtime[4096 / 4];
 static u32 minimum, exp_min;
+#if !RECOVER
 static jmp_buf boundary;
+#endif
 static unsigned polls, resets, flags, references, samples;
 /*
  * Trace legend in first-start order
@@ -111,6 +122,14 @@ static void mtk_ccci_sip(struct mtk_ccci *m, int cmd, int op, int arg,
         res->a0 = fault == CLOCK_REQUEST;
         break;
     case CCCI_SIP_CCIF_CLK_RELEASE:
+#if RECOVER
+        assert(md.ccif_clk_req && !md.ccism && !md.ccism_exp && !md.rt_data);
+        assert(!md.hif_on && !md.irqs_on && !md.poll_work && !md.rx_work);
+        assert(disk.disabled && scsi.tag_set && hba.clk_scaling_lock);
+        res->a0 = fault == RELEASE || fault == LATE_RELEASE;
+        if (fault == LATE_IO || fault == LATE_RELEASE)
+            hba.outstanding_reqs++;
+#endif
         record('L');
         break;
     case CCCI_SIP_MD_POWER_CONFIG:
@@ -144,15 +163,34 @@ static int get_domain(void)
     assert(!references);
     if (fault == GET)
         return -EIO;
+#if RECOVER
+    assert(!md.hif_on && !md.irqs_on && !md.poll_work && !md.rx_work);
+    md.dev->suspended = 0;
+    md.dev->power.usage_count++;
+#endif
     references++;
     return 0;
 }
+
+#if RECOVER
+static void write_index(struct mtk_ccci_ring *ring);
+#endif
 
 static int put_domain(void)
 {
     record('P');
     assert(references == 1);
     references--;
+#if RECOVER
+    md.dev->suspended = fault != PM_PENDING && fault != PUT;
+    md.dev->power.usage_count = fault == PM_HELD;
+    if (fault == RX_LATE)
+        write_index(&md.ring[0]);
+    if (fault == LATE_PM)
+        disk.power.usage_count = 1;
+    if (fault == PM_POSITIVE)
+        return 1;
+#endif
 #if GUARDED
     if (fault == INTERRUPTED)
         hba.outstanding_tasks++;
@@ -189,8 +227,14 @@ static int read_gates(unsigned int *out)
 #define memset_io clear_ring
 #define clk_bulk_prepare_enable(n, clks) (record('c'), fault == BULK ? -EIO : 0)
 #define mtk_ccci_ccif_reset(m) (resets++, record('R'))
+#if RECOVER
+#include "ccci_faults.h"
+#else
 #define mtk_ccci_hif_start(m) record('H')
 #define mtk_ccci_ccif_irq_start(m) (record('I'), fault == IRQ ? -EIO : 0)
+#define mtk_ccci_hif_stop(m) ((void)0)
+#define mtk_ccci_ccif_irq_stop(m) ((void)0)
+#endif
 #define mtk_ccci_wdt_irq_stop(m) record('W')
 #define pm_runtime_resume_and_get(dev) get_domain()
 #define pm_runtime_put_sync(dev) put_domain()
@@ -198,14 +242,16 @@ static int read_gates(unsigned int *out)
 #define mtk_ccci_topckgen_md_clk(m, on) mock_gate(on)
 #define mtk_ccci_query_boot_status(m) record('Q')
 #define mtk_ccci_ee_reset(m) ((void)0)
-#define mtk_ccci_hif_stop(m) ((void)0)
-#define mtk_ccci_ccif_irq_stop(m) ((void)0)
 #define mtk_ccci_dpmaif_stop(m) ((void)0)
 #define mtk_ccci_dpmaif_pre_stop(m) ((void)0)
 #define mtk_ccci_ee_report(m) abort()
 
 /* Stop the real FSM here, before any CCB setup or restart. */
+#if RECOVER
+#define mtk_ccci_ccb_init(m) (abort(), 0)
+#else
 #define mtk_ccci_ccb_init(m) (longjmp(boundary, 1), 0)
+#endif
 #define mtk_ccci_dpmaif_start(m) (abort(), 0)
 #define mtk_ccci_power_on(m) (abort(), 0)
 #define mtk_ccci_wait_hs1(m) (abort(), 0)
@@ -224,6 +270,14 @@ void mtk_ccci_ccif_stop(struct mtk_ccci *m);
 
 /* PINNED_CODE */
 
+#if RECOVER
+static void write_index(struct mtk_ccci_ring *ring)
+{
+    writel(1, ring->ctl + RB_RX_WRITE);
+}
+#endif
+
+#if !RECOVER
 /* The handoff stops inside the action. Always unwind the UFS window. */
 static int handoff(void *data)
 {
@@ -237,6 +291,7 @@ static int handoff(void *data)
 #endif
     return 0;
 }
+#endif
 
 static void replay(enum fault inject, int expected, const char *trace)
 {
@@ -258,13 +313,30 @@ static void replay(enum fault inject, int expected, const char *trace)
     variant = (struct ufs_mtk_host){ .tinux_h8_ack = inject != BAD_H8 };
     h8 = 1;
     resume_pending = inject == RESUMING;
+#if RECOVER
+    int ret = recover_once(inject);
+#else
     int ret = tinux_guard(&hba, handoff, &md);
+#endif
     assert(!disk.disabled && !scsi.scan_mutex && !scsi.tag_set);
     assert(!hba.clk_scaling_lock);
 #else
     int ret = handoff(&md);
 #endif
+    if (ret != expected)
+        fprintf(stderr, "case %d status %d, expected %d\n", inject, ret, expected);
     assert(ret == expected);
+#if RECOVER
+    assert(!md.ccism && !md.ccism_exp && !md.rt_data);
+    assert(!md.hif_on && !md.irqs_on && !md.poll_work && !md.rx_work);
+    assert(md.ccif_clk_req == (inject == RELEASE || inject == LATE_RELEASE));
+    assert(md.tinux_clock_unknown == (inject == CLOCK_REQUEST ||
+                                     md.ccif_clk_req));
+    assert(md.state == (!ret ? MTK_CCCI_FSM_STOPPED :
+           strchr(trace, 'C') ? MTK_CCCI_FSM_FAILED : MTK_CCCI_FSM_LK_OWNED));
+    assert(md.lk_modem_gone == (strstr(trace, "KATVK") && inject != RETURNED));
+    assert(resets <= 1 && !md.fsm_lock);
+#else
     if (ret && md.lk_modem_gone) {
         /* Late storage failure cannot undo an earlier transition. */
         assert(inject == INTERRUPTED || inject == LATE_IO);
@@ -274,6 +346,9 @@ static void replay(enum fault inject, int expected, const char *trace)
         assert(md.state == (inject == NO_ACK || !events[0] ?
                             MTK_CCCI_FSM_LK_OWNED : MTK_CCCI_FSM_FAILED));
     }
+#endif
+    if (strcmp(events, trace))
+        fprintf(stderr, "case %d got %s, expected %s\n", inject, events, trace);
     assert(!references && !md.md_domain_held && !strcmp(events, trace));
     assert(md.clks_on == (strchr(trace, 'c') && inject != BULK));
     assert(!memchr(runtime, 0, sizeof(runtime)));
@@ -284,6 +359,14 @@ static void replay(enum fault inject, int expected, const char *trace)
 
 int main(int argc, char **argv)
 {
+    assert(argc == 4);
+    minimum = (u32)strtoul(argv[1], NULL, 10);
+    exp_min = (u32)strtoul(argv[2], NULL, 10);
+    assert(strtoul(argv[3], NULL, 10) == sizeof(runtime));
+
+#if RECOVER
+    recovery_cases();
+#else
 #if GUARDED
 #define START "K"
 #define TAKEOVER "K"
@@ -296,11 +379,6 @@ int main(int argc, char **argv)
 #define FIRST START "CcNERHIBFQ" TAKEOVER
 #define PUT_DONE FIRST "GWP"
     static const char success[] = PUT_DONE "KAT" CHECK;
-    assert(argc == 4);
-    minimum = (u32)strtoul(argv[1], NULL, 10);
-    exp_min = (u32)strtoul(argv[2], NULL, 10);
-    assert(strtoul(argv[3], NULL, 10) == sizeof(runtime));
-
     replay(NONE, 0, success);
     assert(polls == 1 && resets == 1);
     replay(BULK, -EIO, START "CcQL");
@@ -342,6 +420,7 @@ int main(int argc, char **argv)
     replay(FLIGHT, 0, success);
     replay(GATE, 0, success);
     puts("Upstream matched 17 offline first-start traces.");
+#endif
 #endif
     return 0;
 }

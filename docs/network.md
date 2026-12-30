@@ -556,7 +556,7 @@ actually boot the modem. That is outside this probe.
 Run `python3 -IB tests/ccci_replay.py /path/to/clean/kernel` on a
 development host with a C compiler and AddressSanitizer and
 UndefinedBehaviorSanitizer. Use a private temporary directory. The
-[runner](../tests/ccci_replay.py) verifies the four input hashes from
+[runner](../tests/ccci_replay.py) verifies the five input hashes from
 the pinned GPL-2.0-only [Serlk source](https://github.com/Serlk/titan2-linux/tree/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci).
 It uses the actual FSM first start, boot ROM wait, power-off routine,
 CCIF setup and teardown and queue layout against synthetic buffers.
@@ -596,11 +596,126 @@ and released the simulated locks.
 The late failures left the modem FSM in STARTING with a clock request
 held. A UFS error cannot roll back a modem transition. Do not retry,
 resume normal storage use or treat this as confirmed power loss.
-Specify recovery for that state and the lifetime of asynchronous
-calibration RPCs before a hardware attempt. The harness holds the
+The [follow-up](#partial-handoff-recovery) closes this case in simulation.
+Hardware recovery remains unverified. The harness holds the
 window across simulated waits. It does not exercise real workqueue
 progress, IRQs or lock timing. The candidate stays outside the board
 builder.
+
+#### Partial handoff recovery
+
+The third run of [the replay](../tests/ccci_replay.py) includes the
+[recovery routine](../tests/ccci_recovery.c). It is an offline experiment
+with no callable interface on the phone. In the private kernel copy the
+routine is unregistered. Only the C fixture invokes it. It stops before
+CCB setup and never asks the modem to start.
+
+1. Serialize one attempt under the FSM lock. Require power control and runtime
+   data disabled, an unused runtime PM device, wake support and both IRQ lines.
+   The original bulk clock and ring setup still clears shared memory
+   and resets CCIF. This is a destructive operation on real hardware.
+2. During the boot ROM wait the test copy keeps the
+   [RX worker](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_hif.c#L348-L391)
+   from consuming the IRQ latch or dispatching packets. Stop IRQ producers,
+   then drain polling and RX work before changing power. Reject a pending
+   channel, exception or nonzero RX write index in either ring set.
+   The RAM model assumes no cdev clients. A real integration must rule out
+   [racing enqueues](https://docs.kernel.org/core-api/workqueue.html#c.cancel_work_sync)
+   and independently verify that the modem tolerates this ordering.
+3. Use the candidate's power checks and require the PM state to be
+   suspended with no outstanding reference. A
+   [synchronous put](https://docs.kernel.org/power/runtime_pm.html#c.pm_runtime_put_sync)
+   consumes the reference even on error. Never repeat it. Check the RX
+   indices again after a successful transition. These snapshots cannot
+   exclude a concurrent write around the switch.
+4. Unmap without a second CCIF reset. Request a firmware clock release
+   exactly once after a successful clock request, still inside the UFS
+   guard. Treat nonzero request and release results as unknown. Retain
+   the outstanding flag on a failed release. The existing Linux bulk
+   clocks remain prepared as in the pinned driver.
+5. Publish STOPPED only after the guard returns success and the final
+   modem PM checks pass. A late error produces FAILED after a transition.
+   Refuse another attempt and the ordinary start path in the same trial.
+   No error authorizes disk I/O, suspend or a modem restart.
+
+Both the host and the isolated ARM64 guest passed 49 recovery traces.
+The two earlier late UFS faults now end with no mappings, no RX work
+and one confirmed clock release in the mock. A combined release and
+storage fault leaves the request outstanding and the trial failed.
+These tests use pinned IRQ setup, IRQ teardown and HIF stop code with
+simulated kernel services. They exercise the observer branch, not a real
+scheduler or a complete incoming packet. The modified CCCI directory
+compiled for ARM64 with Clang 21 and the installed configuration.
+No handset image was produced or tested.
+
+#### Calibration request lifetime
+
+Serlk's [Android RPC handler](https://github.com/Serlk/titan2-android/blob/dcfc7cf0996b22ef96334eaa6108b2845ce704ae/modem/src/eccci/port/port_rpc.c#L1182-L1209)
+calls the [serialized UFS handler](https://github.com/Serlk/titan2-android/blob/dcfc7cf0996b22ef96334eaa6108b2845ce704ae/modem/src/eccci/fsm/ccci_fsm.c#L108-L137)
+for the [0x4017 operation](https://github.com/Serlk/titan2-android/blob/dcfc7cf0996b22ef96334eaa6108b2845ce704ae/modem/src/eccci/port/port_rpc.h#L35).
+Its [shutdown path](https://github.com/Serlk/titan2-android/blob/dcfc7cf0996b22ef96334eaa6108b2845ce704ae/modem/src/eccci/fsm/md_sys1_platform.c#L579-L589)
+attempts release after the PM put and before the 4 ms wait.
+[Exception handling](https://github.com/Serlk/titan2-android/blob/dcfc7cf0996b22ef96334eaa6108b2845ce704ae/modem/src/eccci/fsm/ccci_fsm.c#L425-L429)
+also requests release. This agrees with the local factory module call
+sites. It does not tell us when the firmware requests the hold.
+
+The [calibration model](../tests/ccci_calibration.c) is independent of
+the synchronous RAM window. It models a single owner serializing admissions,
+worker completions and replies. Run it with `sh tools/check.sh`. The
+standalone C model also passed under the address and undefined behavior
+sanitizers on the host and in the ARM64 guest.
+
+- Assign an epoch before enqueue and a unique ticket on admission.
+  Reject duplicate operations, old epochs, late completions and wraparound.
+  Do not open another epoch before confirmed shutdown and worker completion.
+- Model a PM reference, blocked dispatch, drained commands and stable clocks
+  before granting a hold. Unwind partial acquisitions in reverse order.
+  The [downstream example](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/29f8208febe62c2cab173a149fb1bb5cce16db19/drivers/ufs/ufs-mediatek-dbg.c#L1672-L1719)
+  can report a drain timeout after taking a reference and blocking requests.
+- After a granted hold or uncertain reply delivery, a timeout alone
+  cannot establish that calibration ended. Stop admission, suppress stale
+  replies and keep protection until a confirmed shutdown. A failed UFS
+  unblock remains stuck even if modem power is off.
+
+The [KUnit suite](../tests/ccci_workqueue.c) uses the same
+[owner model](../tests/ccci_owner.h) on two independent Linux ordered
+workqueues. An RX work item must complete within 500 ms while a mock
+storage worker waits up to one second. The cases cover normal progress,
+shutdown during acquisition, deadline expiry and shutdown during release.
+All four passed in each of two diskless ARM64 QEMU boots with one and
+four virtual CPUs. Lockdep and atomic sleep checks were enabled, with
+no warnings. The deadlines are test parameters. They cannot cancel a
+wedged hardware operation. This model provides no RPC service and
+holds no driver locks. A stuck block on mounted storage could hang the
+system. Do not enable modem control on this evidence.
+
+To reproduce the workqueue checks, use an isolated disposable copy of
+the pinned kernel. Copy only `tests/ccci_workqueue.c` and
+`tests/ccci_owner.h` to `lib/kunit/` and append
+`obj-y += ccci_workqueue.o` to that directory's Makefile. Start from
+ARM64 `tinyconfig`, enable the following options, run `olddefconfig` and
+build `Image` with Clang 21. Check that the final config has no MediaTek
+platform, CCCI or UFS host driver.
+
+```text
+CONFIG_PRINTK=y
+CONFIG_BUG=y
+CONFIG_TTY=y
+CONFIG_SERIAL_AMBA_PL011=y
+CONFIG_SERIAL_AMBA_PL011_CONSOLE=y
+CONFIG_KUNIT=y
+CONFIG_KUNIT_DEFAULT_ENABLED=y
+CONFIG_DEBUG_KERNEL=y
+CONFIG_PROVE_LOCKING=y
+CONFIG_DEBUG_ATOMIC_SLEEP=y
+CONFIG_ARM_GIC_V3=y
+```
+
+Use QEMU's ARM64 `virt` machine with GICv3, 1 GiB RAM, a serial console,
+no storage, no network and no initramfs. Pass
+`console=ttyAMA0 kunit.enable=1 kunit.filter_glob=tinux-ccci-owner kunit_shutdown=poweroff`.
+Require all four KTAP successes, no skips or kernel warnings and a clean
+poweroff on each boot. Keep this kernel separate from all board builds.
 
 #### Separating modem boot from registration
 

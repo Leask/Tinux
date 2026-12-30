@@ -103,4 +103,4 @@
 
 請勿重試失敗映像。建置工具已拒絕產生該實機版本。新版保護測試增加畫面標記，分別核對入睡和喚醒時的請求，尚待另行核准實機驗證。維持數據機供電控制關閉，不啟動數據機、不讀 SIM、不註冊行動網路。
 
-還原後已在實機通過 [CCIF 唯讀檢查](network.md#passive-ccif-preflight)。三區的空間及邊界均符合需求。六組時鐘沒有 Linux 引用，硬體閘門狀態仍未知。原廠模組使用的閒置請求與 Serlk 一致。主機與 ARM64 虛擬機已完成[首次接管模擬](network.md#offline-first-handoff)，原版 17 個情境，候選版 27 個情境。兩個後期故障中，UFS 已回報失敗並釋放鎖，數據機狀態仍停在 STARTING，且仍持有 CCIF 時鐘請求。下一步先處理部分接管後的復原。候選版僅供離線測試，不要直接重試。
+還原後已在實機通過 [CCIF 唯讀檢查](network.md#passive-ccif-preflight)。三區的空間及邊界均符合需求。六組時鐘沒有 Linux 引用，硬體閘門狀態仍未知。原廠模組使用的閒置請求與 Serlk 一致。主機與 ARM64 虛擬機已完成[首次接管模擬](network.md#offline-first-handoff)，原版 17 個情境，候選版 27 個情境。兩個後期故障中，UFS 已回報失敗並釋放鎖，數據機狀態仍停在 STARTING，且仍持有 CCIF 時鐘請求。後續的[復原模擬](network.md#partial-handoff-recovery)在主機和 ARM64 虛擬機通過 49 個情境。先前兩個故障都能結束在 FAILED，釋放一次時鐘請求。若韌體未確認釋放，仍會保留未完成標記。另有獨立的[校準請求測試](network.md#calibration-request-lifetime)，在單核心和四核心 ARM64 虛擬機各通過四個 KUnit 情境，尚未接入實際 UFS 或數據機。下一步核對韌體對時鐘請求的回傳值和實際 UFS 驅動的取消流程。不要在手機重試。

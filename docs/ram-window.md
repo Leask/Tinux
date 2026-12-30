@@ -56,6 +56,8 @@ Do not use this path on a mounted system or for asynchronous calibration
 requests. A live RPC implementation still needs an independently scheduled
 owner, timeout recovery and an authenticated board-specific protocol
 description. Keep unimplemented requests unsupported.
+The [offline model](network.md#calibration-request-lifetime) covers stale
+replies and partial acquisition. It has no real storage backend.
 
 ## Offline build and tests
 

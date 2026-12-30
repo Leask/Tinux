@@ -293,7 +293,12 @@ The [passive CCIF checks](network.md#passive-ccif-preflight) passed on the
 restored phone. Both [first-start replays](network.md#offline-first-handoff)
 ran on the host and in an ARM64 guest. Keep the candidate out of board
 builds. In simulation the UFS guard rejected two late failures after
-the modem state had changed. The next task is recovery for this partial
-handoff, including outstanding CCIF clock ownership. Do not retry the
-transition. The guard markers and paired sleep checks need separate
+the modem state had changed. A [separate recovery test](network.md#partial-handoff-recovery)
+passed 49 traces on the host and ARM64 guest. The two late UFS faults
+terminated in FAILED with a single clock release. A rejected release
+kept the request outstanding. The [calibration owner](network.md#calibration-request-lifetime)
+is a separate model. Its four workqueue tests passed on one and four
+virtual CPUs with lockdep. Next check the unresolved firmware clock
+semantics and cancellation under real UFS driver locks. Do not retry
+the transition. The guard markers and paired sleep checks need separate
 approval for physical validation.

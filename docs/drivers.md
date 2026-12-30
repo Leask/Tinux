@@ -364,8 +364,12 @@ firmware, memory or interrupts. Keep all seven files off the handset.
 - [x] Check the [CCIF buffers and clock references](network.md#passive-ccif-preflight)
   on the restored handset. Replay the [first handoff](network.md#offline-first-handoff)
   on synthetic devices. Only the passive checks ran on the phone.
-- [ ] Define recovery after a late UFS error with CCIF still held. Include
-  the asynchronous calibration request lifetime before any live takeover.
+- [x] Exercise [late UFS failure cleanup](network.md#partial-handoff-recovery)
+  and [calibration request lifetime](network.md#calibration-request-lifetime)
+  offline. The isolated trial cannot acknowledge an RPC or restart the modem.
+- [ ] Establish recovery for an unconfirmed clock request or release and a
+  blocked UFS queue. Verify a bounded drain and independent storage worker
+  under actual driver locks before any live takeover.
 - [ ] Identify the cause of the [unexpected reset](ram-window.md#handset-shutdown-attempt).
   Keep the shutdown profile excluded from board builds.
 - [ ] Prepare an installable version with upgrade and removal tests.

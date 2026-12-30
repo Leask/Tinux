@@ -258,6 +258,42 @@ class ReplayTest(unittest.TestCase):
                 replay.candidate(file.read_text())
             compiler.assert_not_called()
 
+    def test_calibration_owner(self):
+        src = ROOT / 'tests/ccci_calibration.c'
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / 'owner'
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                            src, '-o', binary], check=True, timeout=30)
+            run = subprocess.run([binary], text=True, capture_output=True,
+                                 check=True, timeout=10)
+            self.assertEqual(run.stdout, 'Calibration owner contract passed.\n')
+
+    def test_recovery_requires_guard(self):
+        import ccci_replay as replay
+
+        with self.assertRaisesRegex(ValueError, 'guarded path'):
+            replay.source(ROOT, guarded=False, recover=True)
+
+    def test_observer_pin_checked_before_compiling(self):
+        import ccci_replay as replay
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(replay.subprocess, 'run') as compiler:
+            root = Path(tmp)
+            folder = (root / replay.FSM).parent
+            folder.mkdir(parents=True)
+            for name in replay.HASHES:
+                (folder / name).write_bytes(b'')
+            hashes = dict.fromkeys(replay.HASHES, replay.sha256(b'').hexdigest())
+            with patch.object(replay, 'HASHES', hashes):
+                for name in ('mtk_ccci_hif.c', 'mtk_ccci_ccif.c'):
+                    with self.subTest(name=name):
+                        (folder / name).write_bytes(b'changed')
+                        with self.assertRaisesRegex(ValueError, 'unrecognized'):
+                            replay.run(root, guarded=True, recover=True)
+                        (folder / name).write_bytes(b'')
+            compiler.assert_not_called()
+
     def test_requires_bound(self):
         run = subprocess.run(
             [sys.executable, '-IB', ROOT / 'tools/titan2_ccci.py', '--ccif'],

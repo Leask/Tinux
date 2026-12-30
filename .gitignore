@@ -64,7 +64,12 @@
 !/tests/
 !/tests/modem_arm64.sh
 !/tests/ccci_ufs.sh
+!/tests/ccci_calibration.c
+!/tests/ccci_owner.h
+!/tests/ccci_workqueue.c
 !/tests/ccci_candidate.py
+!/tests/ccci_recovery.c
+!/tests/ccci_faults.h
 !/tests/ccci_replay.c
 !/tests/ccci_replay.py
 !/tests/ufs_fixture.h

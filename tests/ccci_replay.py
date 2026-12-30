@@ -11,10 +11,12 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / 'tools')]
 from ccci_candidate import candidate  # noqa: E402
 from titan2_ccci import REQUIRED  # noqa: E402
-from titan2_md_lab import FSM, PINS  # noqa: E402
+from titan2_md_lab import FSM, PINS, replace  # noqa: E402
 
 HASHES = {
     'mtk_ccci_fsm.c': PINS[FSM],
+    'mtk_ccci_hif.c':
+        '34b59288211bedb2e793978830024e1e7aef256cbe0a6553e9299a97f3ce9c50',
     'mtk_ccci.h':
         'd1dc2b8e51b41aaed9b1e61ac0ee06d190ef830c9e04176ea09eb98b28429d22',
     'mtk_ccci_ring.c':
@@ -24,8 +26,8 @@ HASHES = {
 }
 
 
-def source(root: Path, guarded: bool) -> str:
-    """Use the original control flow, including the error exits."""
+def verified(root: Path) -> dict[str, str]:
+    """Require the unmodified sources before composing any experiment."""
     files = {}
     for name, expected in HASHES.items():
         path = root / Path(FSM).parent / name
@@ -36,7 +38,49 @@ def source(root: Path, guarded: bool) -> str:
             raise ValueError(f'unrecognized source for {name}')
         files[name] = raw.decode()
 
-    if guarded:
+    return files
+
+
+def recovery(root: Path) -> dict[str, str]:
+    """Assemble an unregistered test function for offline type checking."""
+    files = verified(root)
+    field = '\tbool md_domain_held;'
+    files['mtk_ccci.h'] = replace(
+        files['mtk_ccci.h'], field,
+        '\tbool tinux_observe, tinux_clock_unknown;\n' + field)
+    # Preserve the ISR latch and leave packets in the rings. The test
+    # environment has no cdev users, pending TX or other consumers.
+    hook = '\tpending = atomic_xchg(&ccci->ccif_pending, 0);'
+    files['mtk_ccci_hif.c'] = replace(
+        files['mtk_ccci_hif.c'], hook,
+        '\tif (READ_ONCE(ccci->tinux_observe))\n\t\treturn;\n' + hook)
+    reset = 'if (ccci->clks_on && ccci->ccism)'
+    files['mtk_ccci_ccif.c'] = replace(
+        files['mtk_ccci_ccif.c'], reset,
+        'if (!ccci->tinux_observe && ccci->clks_on && ccci->ccism)')
+    fsm = candidate(files['mtk_ccci_fsm.c'])
+    # The observer is terminal even if an operation failed before STARTING.
+    first = '\tif (first && mtk_ccci_md_pwr_ack(ccci) != 1)'
+    fsm = replace(fsm, first,
+                  '\tif (ccci->tinux_observe)\n\t\treturn -EPERM;\n' + first)
+    ack = '\t\tif (mtk_ccci_md_pwr_ack(ccci) != 0)'
+    fsm = replace(fsm, ack, (
+        '\t\tif (!pm_runtime_suspended(ccci->dev) ||\n'
+        '\t\t    atomic_read(&ccci->dev->power.usage_count) ||\n'
+        '\t\t    mtk_ccci_md_pwr_ack(ccci) != 0)'))
+    rx = next(line for line in files['mtk_ccci_ring.c'].splitlines()
+              if line.startswith('#define RB_RX_WRITE'))
+    files['mtk_ccci_fsm.c'] = '\n'.join([
+        fsm, rx.replace('RB_RX_WRITE', 'TINUX_RX_WRITE'),
+        (HERE / 'ccci_recovery.c').read_text()])
+    return files
+
+
+def source(root: Path, guarded: bool, recover: bool = False) -> str:
+    if recover and not guarded:
+        raise ValueError('recovery requires the guarded path')
+    files = recovery(root) if recover else verified(root)
+    if guarded and not recover:
         files['mtk_ccci_fsm.c'] = candidate(files['mtk_ccci_fsm.c'])
 
     def section(name: str, start: str, stop: str) -> str:
@@ -58,6 +102,21 @@ def source(root: Path, guarded: bool) -> str:
         section('_fsm.c', 'static void mtk_ccci_ccif_clk_release(',
                 'static int mtk_ccci_fsm_stop('),
     ]
+    if recover:
+        # Stop on any dispatch past the observer branch. Keep the original
+        # hif_on check and the actual guard from the private worker.
+        worker = section('_hif.c', 'static void mtk_ccci_rx_work(',
+                         'static void mtk_ccci_poll_work(')
+        gate = worker[worker.index('\tif (!READ_ONCE(ccci->hif_on))'):
+                      worker.index('\tpending = atomic_xchg(')]
+        fsm = files['mtk_ccci_fsm.c']
+        functions.extend([
+            section('_ccif.c', 'int mtk_ccci_ccif_irq_start(', '/**'),
+            section('_hif.c', 'void mtk_ccci_hif_stop(', '/**'),
+            'static void dispatch(struct mtk_ccci *ccci) {\n' +
+            gate + '\tabort();\n}',
+            fsm[fsm.index('#define TINUX_RX_WRITE'):],
+        ])
     harness = (HERE / 'ccci_replay.c').read_text()
     host = (HERE.parent / 'tools/ufs_window.c').read_text()
     guard = host[host.index('static bool tinux_idle('):
@@ -67,12 +126,13 @@ def source(root: Path, guarded: bool) -> str:
         '/* PINNED_CODE */', '\n'.join(functions))
 
 
-def run(root: Path, guarded: bool) -> None:
-    program = source(root, guarded)
+def run(root: Path, guarded: bool, recover: bool = False) -> None:
+    program = source(root, guarded, recover)
     with tempfile.TemporaryDirectory() as folder:
         binary = Path(folder) / 'replay'
         subprocess.run([
-            'cc', '-I', HERE, f'-DGUARDED={int(guarded)}', '-std=gnu11',
+            'cc', '-I', HERE, f'-DGUARDED={int(guarded)}',
+            f'-DRECOVER={int(recover)}', '-std=gnu11',
             '-Wall', '-Wextra', '-Werror',
             '-Wno-unused-parameter', '-fsanitize=undefined,address',
             '-fno-sanitize-recover=all', '-fno-omit-frame-pointer',
@@ -88,3 +148,4 @@ if __name__ == '__main__':
     args = cli.parse_args()
     for guarded in (False, True):
         run(args.kernel, guarded)
+    run(args.kernel, True, True)
