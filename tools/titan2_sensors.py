@@ -11,9 +11,10 @@ INCLUDE = 'e25f1ee20cf82f81e734329e3ed8292984a1f297f4af7c93bfeb4a20de57b540'
 COMPAT = b'compatible = "mediatek,scp";'
 KEYS = ('compatible', 'scp-sram-size', 'secure-dump', 'secure-dump-size',
         'scp-protect', 'scp-mem-tbl', 'memorydump')
-OPTIONS = ('MTK_MBOX', 'RPMSG_MTK_MBOX', 'MTK_TINYSYS_IPI',
-           'MTK_TINYSYS_SCP_SUPPORT', 'MTK_SENSOR_SUPPORT',
-           'MTK_SENSORHUB', 'MTK_SENSORHUB_IIO')
+PROVIDER = ('MTK_MBOX', 'RPMSG_MTK_MBOX', 'MTK_TINYSYS_IPI',
+            'MTK_TINYSYS_SCP_SUPPORT')
+CLIENTS = ('MTK_SENSOR_SUPPORT', 'MTK_SENSORHUB', 'MTK_SENSORHUB_IIO')
+OPTIONS = PROVIDER + CLIENTS
 
 
 def inspect_config(config: bytes) -> str:
@@ -44,15 +45,19 @@ def values(dtb: Path, node: str) -> list[bytes]:
     return rows
 
 
-def compare_config(baseline: bytes, candidate: bytes) -> None:
+def compare_config(baseline: bytes, candidate: bytes, *,
+                   provider_only: bool = False) -> None:
     if inspect_config(baseline) != 'modular':
         raise ValueError('expected modular baseline')
-    if inspect_config(candidate) != 'built-in':
+    if not provider_only and inspect_config(candidate) != 'built-in':
         raise ValueError('expected built-in sensor drivers')
     expected = baseline
-    for key in OPTIONS:
-        expected = expected.replace(f'CONFIG_{key}=m\n'.encode(),
-                                    f'CONFIG_{key}=y\n'.encode())
+    selected = PROVIDER if provider_only else OPTIONS
+    for key in selected:
+        old = f'CONFIG_{key}=m\n'.encode()
+        if expected.count(old) != 1:
+            raise ValueError('ambiguous baseline for ' + key)
+        expected = expected.replace(old, f'CONFIG_{key}=y\n'.encode())
     if expected != candidate:
         raise ValueError('unexpected change outside SCP driver settings')
 
@@ -88,12 +93,17 @@ if __name__ == '__main__':
         parser.add_argument(name, type=Path)
     parser.add_argument('--candidate', type=Path, nargs=2,
                         metavar=('DTB', 'CONFIG'))
+    parser.add_argument('--provider-only', action='store_true',
+                        help='require only mailbox, IPI and SCP built in')
     args = parser.parse_args()
+    if args.provider_only and not args.candidate:
+        parser.error('--provider-only needs --candidate')
     mode = inspect_config(args.config.read_bytes())
     candidate = None
     if args.candidate:
         candidate, kernel_config = args.candidate
-        compare_config(args.config.read_bytes(), kernel_config.read_bytes())
-        mode = 'modular to built-in'
+        compare_config(args.config.read_bytes(), kernel_config.read_bytes(),
+                       provider_only=args.provider_only)
+        mode = 'provider only' if args.provider_only else 'modular to built-in'
     check(args.dtb, args.include.read_bytes(), candidate)
     print(f'One SCP node, seven boot properties preserved. Drivers: {mode}.')

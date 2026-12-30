@@ -28,6 +28,11 @@ class SensorTests(unittest.TestCase):
         stop = b'Kernel panic - not syncing: VFS: Unable to mount root fs'
         good = manager + provider + client + bridge + stop
         sensor_init.check(good)
+        sensor_init.check(provider + stop, provider_only=True)
+        for bad in (manager + provider, provider + client,
+                    provider + bridge, provider + provider, b''):
+            with self.assertRaises(ValueError):
+                sensor_init.check(bad + stop, provider_only=True)
         for invalid in (
             manager + client + bridge + provider + stop,
             good.replace(b'-19', b'0'), good.replace(provider, b''),
@@ -59,6 +64,17 @@ class SensorTests(unittest.TestCase):
                                   for key in sensors.OPTIONS)
         new = config.replace(b'=m', b'=y')
         sensors.compare_config(config, new)
+        provider = config.replace(b'=m', b'=y', 4)
+        sensors.compare_config(config, provider, provider_only=True)
+        with self.assertRaisesRegex(ValueError, 'ambiguous'):
+            sensors.compare_config(config + b'CONFIG_MTK_MBOX=m\n',
+                                   provider, provider_only=True)
+        for bad in (new, config, provider + b'CONFIG_OTHER=y\n',
+                    provider.replace(b'=m', b'=y', 1)):
+            with self.assertRaises(ValueError):
+                sensors.compare_config(config, bad, provider_only=True)
+        with self.assertRaises(ValueError):
+            sensors.compare_config(config, provider)
         with self.assertRaisesRegex(ValueError, 'outside'):
             sensors.compare_config(config, new + b'CONFIG_OTHER=y\n')
         with self.assertRaisesRegex(ValueError, 'built-in'):

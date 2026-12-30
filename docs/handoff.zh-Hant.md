@@ -43,7 +43,7 @@
 用[完整驗收清單](drivers.md)追蹤標準版 Titan 2，這一輪排除 DisplayLink。保留已實測的三項藍牙版作為回退映像。每次只改一組可回退的功能，記下測試條件、實際結果與缺口。編譯通過、實機辨認、應用程式可用分開記錄。
 
 1. **藍牙與操作體驗**。[藍牙](network.md#bluetooth-on-the-native-display-build)已完成手動綁定、同機地址比對、低功耗和傳統藍牙掃描，Wi-Fi 與 SSH 共存通過。已確認鍵盤背光及短震動。配對、重連和藍牙耳機測試延後，側鍵與完整鍵盤對照仍待驗證。
-2. **收音和感測器**。[麥克風實測](graphics.md#internal-microphone-probe)包括五秒 ALSA 及獨立的桌面靜音和收音驗證。下一步驗證聽筒與 USB 音訊。[感測器實驗版](drivers.md#sensor-preflight)雖通過離線與加密虛擬機檢查，實機會反覆重啟，已用原廠 Fastboot 寫回前一版。保留模組設定，禁止重刷該實驗映像。重啟發生在選單倒數之後、首個 `UFS_OK` 之前。已核對回退核心與桌面。虛擬機重現驅動初始化順序問題，尚不能確定整機重啟的原因。[離線對照](drivers.md#checking-initialization-order-offline)確認調整後的驅動在缺少 SCP 時會停止註冊，未打包成手機映像。先建立早期日誌，再分開驗證信箱、SCP 就緒訊號和感測器。
+2. **收音和感測器**。[麥克風實測](graphics.md#internal-microphone-probe)包括五秒 ALSA 及獨立的桌面靜音和收音驗證。下一步驗證聽筒與 USB 音訊。[感測器實驗版](drivers.md#sensor-preflight)雖通過離線與加密虛擬機檢查，實機會反覆重啟，已用原廠 Fastboot 寫回前一版。保留模組設定，禁止重刷該實驗映像。重啟發生在選單倒數之後、首個 `UFS_OK` 之前。已核對回退核心與桌面。虛擬機重現驅動初始化順序問題，尚不能確定整機重啟的原因。[離線對照](drivers.md#checking-initialization-order-offline)確認調整後的驅動在缺少 SCP 時會停止註冊，未打包成手機映像。用[獨立的 SCP 測試](drivers.md#isolating-the-sensor-provider)分離驅動。實機再試前須能取得早期日誌，分別確認信箱、記憶體和韌體就緒訊號。
 3. **蜂窩與定位**。配套的 [ModemManager 與外掛](network.md#arm64-plugin-baseline)已在 Debian 13 ARM64 隔離環境通過 10 組測試。套件安裝、升級與移除尚待測試。實機先測 SIM1 LTE，再測簡訊、雙卡、VoLTE 與 5G。GNSS 獨立評估。禁止撥打緊急電話測試。
 4. **待機與網路**。先測耗電和短時間喚醒，再測各無線裝置的重連、熱點、Wi-Fi Direct、無線投影與 USB 網路分享。尚未通過前維持自動休眠關閉。
 5. **相機和其餘硬體**。三顆鏡頭、影音編解碼、副螢幕、NFC、紅外線、FM、指紋分項處理。先核對通知燈是否為獨立元件。定位與指紋涉及原廠服務，先審查依賴與授權，維持磁碟解鎖方式。

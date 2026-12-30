@@ -255,9 +255,33 @@ returned `-ENODEV` without trying to register either IPI and the IIO
 bridge initialized last. No handset image was packaged for this build.
 This result covers only the missing-provider path.
 
-Before another hardware trial, establish an early log channel. Separate
-the mailbox and SCP core from their consumers. Verify that the real
-provider signals readiness before starting sensor communication.
+#### Isolating the sensor provider
+
+Use `TINUX_SENSORS=provider` in the same isolated build with
+`TINUX_BOOT_PROBES=0`. It builds in only the mailbox, RPMsg mailbox,
+IPI and SCP options. The manager, transceiver and IIO bridge remain
+modular. Do not load them. This kernel is for a diskless guest only.
+Never package it as a phone update.
+
+Use `--provider-only` with both the [tree comparison](../tools/titan2_sensors.py)
+and [guest check](../tests/sensor_init.py). Compare against the working
+Bluetooth configuration and raw board tree. The combined and isolated
+experiments must have identical DTBs. Require the SCP disabled marker
+in the virt guest and reject any client initcall or attempted sensor
+IPI registration. The isolated guest passed. Its DTB matched the
+combined experiment byte for byte. Both Bluetooth menu profiles
+rejected all three sensor kernels. This checks isolation with no
+physical SCP.
+
+The pinned [provider](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/scp/scp_helper.c)
+sets `scp_enable` when reading `core-0`, before setting up the
+mailboxes and mapping reserved memory. It can continue after a mailbox
+probe or IPI registration error. Successful platform driver registration
+does not prove that a device probe succeeded. Track each prerequisite
+separately and require a firmware ready event before starting clients.
+The observed reset has no confirmed cause.
+
+Before another hardware trial, establish an early log channel.
 Initialization order alone cannot guarantee that the firmware is ready.
 
 On a future supervised boot verify `/dev/hf_manager`, then look

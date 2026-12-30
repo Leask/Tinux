@@ -9,15 +9,21 @@ import subprocess
 import tempfile
 
 
-def check(log: bytes) -> None:
+def check(log: bytes, *, provider_only: bool = False) -> None:
     """Require the no-SCP path. No physical ready event can occur on virt."""
     previous = -1
-    for name, code in (
+    events = (
         (b'hf_manager_init', 0),
         (b'scp_init', 0),
         (b'transceiver_init', -19),  # -ENODEV, no MediaTek IPI provider.
         (b'hf_iio_init', 0),
-    ):
+    )
+    if provider_only:
+        for name, _ in events:
+            if name != b'scp_init' and name + b'+' in log:
+                raise ValueError('unexpected sensor client ' + name.decode())
+        events = ((b'scp_init', 0),)
+    for name, code in events:
         start = list(re.finditer(rb'calling\s+' + name + rb'\+', log))
         end = list(re.finditer(
             rb'initcall ' + name + rb'\+.*? returned (-?\d+) after', log))
@@ -41,7 +47,8 @@ def check(log: bytes) -> None:
         raise ValueError('unexpected kernel stop')
 
 
-def run(kernel: Path, digest: str, accel: str) -> None:
+def run(kernel: Path, digest: str, accel: str, *,
+        provider_only: bool = False) -> None:
     image = kernel.read_bytes()
     if sha256(image).hexdigest() != digest:
         raise ValueError('kernel digest mismatch')
@@ -59,7 +66,7 @@ def run(kernel: Path, digest: str, accel: str) -> None:
         ]
         result = subprocess.run(cmd, check=True, timeout=90,
                                 stdin=subprocess.DEVNULL, capture_output=True)
-        check(result.stdout)
+        check(result.stdout, provider_only=provider_only)
 
 
 if __name__ == '__main__':
@@ -67,6 +74,8 @@ if __name__ == '__main__':
     parser.add_argument('kernel', type=Path)
     parser.add_argument('sha256')
     parser.add_argument('--accel', choices=('hvf', 'kvm', 'tcg'), default='tcg')
+    parser.add_argument('--provider-only', action='store_true',
+                        help='reject sensor clients in the SCP-only build')
     args = parser.parse_args()
-    run(args.kernel, args.sha256, args.accel)
+    run(args.kernel, args.sha256, args.accel, provider_only=args.provider_only)
     print('SCP init order and no-provider path passed on virt.')

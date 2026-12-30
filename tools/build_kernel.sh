@@ -233,7 +233,7 @@ if [ "${TINUX_BLUETOOTH:-0}" = 1 ]; then
 fi
 case "${TINUX_SENSORS:-0}" in
     0) ;;
-    1)
+    1|provider)
         # The first combined build rebooted repeatedly on the handset.
         echo 'Sensor experiment for offline tests only. Do not flash.' >&2
         test "${TINUX_BLUETOOTH:-0}" = 1
@@ -241,9 +241,12 @@ case "${TINUX_SENSORS:-0}" in
         pin=e25f1ee20cf82f81e734329e3ed8292984a1f297f4af7c93bfeb4a20de57b540
         printf '%s  %s\n' "$pin" "$dts/$sensors" | sha256sum -c -
         printf '#include "%s"\n' "$sensors" >> "$dts/$board.dts"
-        for symbol in MTK_MBOX RPMSG_MTK_MBOX MTK_TINYSYS_IPI \
-            MTK_TINYSYS_SCP_SUPPORT MTK_SENSOR_SUPPORT MTK_SENSORHUB \
-            MTK_SENSORHUB_IIO; do
+        drivers='MTK_MBOX RPMSG_MTK_MBOX MTK_TINYSYS_IPI'
+        drivers="$drivers MTK_TINYSYS_SCP_SUPPORT"
+        if [ "$TINUX_SENSORS" = 1 ]; then
+            drivers="$drivers MTK_SENSOR_SUPPORT MTK_SENSORHUB MTK_SENSORHUB_IIO"
+        fi
+        for symbol in $drivers; do
             printf 'CONFIG_%s=y\n' "$symbol" >> "$fragment"
         done
         ;;
@@ -320,7 +323,12 @@ if [ "${TINUX_NATIVE_DRM:-0}" = 1 ]; then
         test "$(fdtget -t s "$blob" "/soc@0/$node" status)" = okay
     done
 fi
-if [ "${TINUX_SENSORS:-0}" = 1 ]; then
+if [ "${TINUX_SENSORS:-0}" = provider ]; then
+    for symbol in MTK_SENSOR_SUPPORT MTK_SENSORHUB MTK_SENSORHUB_IIO; do
+        grep -Fxq "CONFIG_$symbol=m" "$out/.config"
+    done
+fi
+if [ "${TINUX_SENSORS:-0}" != 0 ]; then
     scp=/scp@1c400000
     test "$(fdtget -t s "$blob" "$scp" compatible)" = mediatek,scp
     test "$(fdtget -t s "$blob" "$scp" status)" = okay
