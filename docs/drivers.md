@@ -309,6 +309,40 @@ individually. The [IIO bridge](https://github.com/Serlk/titan2-linux/blob/fbb73d
 can stop retrying when just one sensor appears. Wait for initialization,
 check each channel's actual samples, and defer writing calibration.
 
+#### Testing module loading without a device
+
+The [reference installation](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/install.d/titan2-sensors.sh)
+loads modules. Tinux locks module insertion before entering Debian.
+Keep that lock. In the offline [IR build](#infrared-transmitter), leave
+`TINUX_SENSORS` unset. Repeat Kbuild with the same source, output
+directory, LLVM 21 and reproducible build environment, using these targets.
+
+```text
+drivers/soc/mediatek/mtk-mbox.ko
+drivers/rpmsg/mtk_rpmsg_mbox.ko
+drivers/soc/mediatek/mtk_tinysys_ipi.ko
+drivers/soc/mediatek/scp/scp.ko
+drivers/soc/mediatek/sensorhub/core/hf_manager.ko
+drivers/soc/mediatek/sensorhub/sensorhub/sensorhub.ko
+drivers/soc/mediatek/sensorhub/iio/mtk-hf-iio.ko
+```
+
+The seven targets compiled. The kernel matched the IR reference byte
+for byte. Place the unstripped files by basename alongside `Image.gz`.
+Use the private synthetic `guest` from the [encrypted QEMU test](encryption.md#reproduce-the-guest-checks).
+
+```sh
+python3 -IB tests/sensor_modules.py "$BUILD" "$GUEST" --accel hvf
+```
+
+The [probe](../tests/sensor_modules.py) verifies the kernel and four module
+digests, uses a virtual initramfs and attaches no storage or network.
+It loaded the first four modules in order, checked sysfs, closed the
+module lock and shut down. The SCP module returned success with
+`[SCP] scp disabled!!` on virt. No clients were loaded. Stop at this
+point on any missing ready event. The test cannot exercise the SCP
+firmware, memory or interrupts. Keep all seven files off the handset.
+
 ## 3. Cellular and positioning
 
 - [x] Build the [matching daemon and plugin](network.md#arm64-plugin-baseline)
@@ -330,6 +364,25 @@ check each channel's actual samples, and defer writing calibration.
   licensing before adopting them. Check time to first fix after a cold
   start, repeated fixes, speed, offline behavior and GeoClue permissions.
   Track GPS, GLONASS, BeiDou and Galileo observations separately.
+
+### Offline modem replay
+
+In the same type of [offline Debian ARM64 guest](network.md#arm64-plugin-baseline),
+use an unprivileged account with `build-essential`, `libasound2-dev` and
+`python3`. Pass the [pinned source archive](https://codeload.github.com/Serlk/titan2-tools/tar.gz/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2)
+to `sh tests/radio_replay.sh "$ARCHIVE"`. The [test](../tests/radio_replay.sh)
+uses synthetic data. AddressSanitizer and UndefinedBehaviorSanitizer
+builds reported zero failures across 6,941 filesystem checks, 810 RPC
+checks and 342 speech checks. No SIM, calibration data, audio device
+or carrier was involved. This does not establish voice service.
+
+The worldwide V01.00.14 vendor boot tree with its DTBO overlay agrees
+with the [modem include](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-modem.dtsi)
+on SIM detection GPIOs 46/47, SIM signals 83–88, band GPIOs 186/187 and
+the two active-low sockets with 10 ms debounce. The modem ADC is
+MT6363 channel `0x313`. The board ID uses `0x317`. Do not substitute
+a reference phone's raw ADC reading for a local measurement. Check
+automatic probing by ModemManager before exposing a live port.
 
 ## 4. Sleep, power and networking
 
@@ -359,6 +412,9 @@ check each channel's actual samples, and defer writing calibration.
   Check blanking, independent updates and idle drain without changing
   the primary panel layout. Confirm whether a separate notification
   light exists before scheduling LED work.
+- [x] Check [onboard IR registration](#infrared-transmitter) and LIRC
+  transmission capabilities without sending a signal.
+
 - [ ] Verify NFC tag reading with an owned test tag, IR transmit with a
   receiver, and FM reception with the appropriate antenna. Establish
   driver and firmware requirements independently. The
@@ -369,6 +425,67 @@ check each channel's actual samples, and defer writing calibration.
   and its vendor TEE dependencies offline. Only with explicit opt-in
   test enrollment, rejection, deletion and password fallback before
   considering desktop integration. Keep LUKS unlock independent.
+
+### Infrared transmitter
+
+Build the [USB handover profile](power.md#usb-host-disconnect) with `TINUX_IR=1` and add
+`--infrared` to the existing `--otg-handover --boot-probes --bluetooth --native`
+menu arguments. RC core and PWM IR TX move from modules to built-ins.
+The compiled board tree is unchanged. The [validator](../tools/titan2_ir.py)
+checks PWM1 on GPIO20 for IR and PWM2 on GPIO21 for the keyboard light.
+Keep shared supply control and device permissions unchanged.
+
+All nine encrypted guest scenarios passed. On the phone only `boot_a`
+changed. The expected kernel booted into the native desktop with the
+two-entry menu, Wi-Fi SSH, module lock and no kernel errors. On this
+build `sudo python3 -IB tools/titan2_ir.py` opened the matching LIRC
+character device read-only and queried [LIRC_GET_FEATURES](https://docs.kernel.org/userspace-api/media/rc/lirc-get-features.html).
+The bound `pwm-ir-tx` driver reported `0x302` for pulse transmission,
+carrier and duty cycle control. No pulses were sent. The [PWM driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/media/rc/pwm-ir-tx.c#L146-L182)
+warns that a sleeping PWM controller can affect timing. Verify actual
+output and timing with a receiver before claiming remote control.
+
+### Camera and GNSS compile check
+
+Use separate disposable copies of the [kernel base](https://github.com/Serlk/titan2-linux/tree/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027).
+Apply the numbered `kernel/patches/*.patch` in order from each pinned
+source. Both individual series and both concatenation orders applied
+cleanly. The two combined trees had the same Git tree ID
+`8afe06f330540a3a6f209174f38f35473959aef0`.
+
+| Series | Patches | Compiled in the combined tree |
+| --- | ---: | --- |
+| [Camera](https://github.com/Serlk/titan2-camera/tree/9ef92f24ab1f402a664c2c0efa86a06c8763099f/kernel) | 35 | CAMSV, SENINF, IMX766, HI847, S5KGD1SP, DW9714, DW9719 |
+| [GNSS](https://github.com/Serlk/titan2-gnss/tree/f61c9d4b55e56aab31e3dd68359baad50bb7e047/kernel) | 3 | MTK GPS data link |
+
+In an offline ARM64 build guest, run the [object test](../tests/peripherals_arm64.sh)
+as an unprivileged user from outside the combined source tree.
+
+```sh
+sh tests/peripherals_arm64.sh "$SOURCE" "$IR_CONFIG" "$FRESH_OUTPUT"
+```
+
+All eleven objects compiled with LLVM 21. The test excludes bundled
+firmware, userspace regulator switches, experimental VCP and RAW replay.
+It does not link a module, select a board DTB, probe hardware, open a
+camera or locate the phone. Review supply sequencing, board-specific
+memory reservations and the GNSS vendor dependencies before integration.
+
+### Board identification before powering peripherals
+
+The .14 vendor tree describes multiple options. It cannot identify
+the fitted parts by itself.
+
+- DSI1 panel candidate `panel21@0` lists reset GPIO30, VCI GPIO77,
+  VDDIO GPIO82 and a 2.8 V enable on GPIO35. The alternative panel
+  description does not identify the controller on this phone.
+- Both THN31 at `0x28` and ST21NFC at `0x08` appear in the tree.
+  Both use IRQ GPIO2. THN31 VEN also references GPIO35. Confirm the
+  fitted controller and supply wiring before driving this pin, probing
+  the I²C bus or attempting to power the secondary display.
+- The FocalTech fingerprint description uses SPI controller
+  `0x11011000`, chip select 0, up to 6 MHz and IRQ GPIO18. This
+  does not establish a working trusted execution environment.
 
 ## Keeping the list current
 

@@ -242,6 +242,17 @@ fi
 if [ "${TINUX_BLUETOOTH:-0}" = 1 ]; then
     cat "$cfg/titan2_bluetooth.config" >> "$fragment"
 fi
+# The pinned board already wires IR to PWM1 and keyboard light to PWM2.
+case "${TINUX_IR:-0}" in
+    0) ;;
+    1)
+        test "${TINUX_OTG_HANDOVER:-0}" = 1
+        test "${TINUX_KEYBOARD_PWM:-0}" = 1
+        printf '%s\n' CONFIG_RC_CORE=y CONFIG_LIRC=y CONFIG_RC_DEVICES=y \
+            CONFIG_IR_PWM_TX=y >> "$fragment"
+        ;;
+    *) echo 'Invalid TINUX_IR' >&2; exit 2 ;;
+esac
 case "${TINUX_SENSORS:-0}" in
     0) ;;
     1|provider)

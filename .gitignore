@@ -61,12 +61,16 @@
 
 !/tests/
 !/tests/modem_arm64.sh
+!/tests/peripherals_arm64.sh
+!/tests/radio_replay.sh
+!/tests/sensor_modules.py
 !/tests/sensor_init.py
 !/tests/sensor_order.sh
 !/tests/test_wifi.py
 !/tests/test_bluetooth.py
 !/tests/test_boot_probes.py
 !/tests/test_otg.py
+!/tests/test_ir.py
 !/tests/otg_cycle.py
 !/tests/test_sensors.py
 !/tests/test_gpu.py
@@ -119,6 +123,7 @@
 !/tools/titan2_bluetooth.py
 !/tools/titan2_boot_probes.py
 !/tools/titan2_otg.py
+!/tools/titan2_ir.py
 !/tools/titan2_sensors.py
 !/tools/titan2_gpu.py
 !/tools/titan2_tphy.py

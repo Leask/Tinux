@@ -143,6 +143,15 @@ accessory and separate consent. The [modem plugin baseline](network.md#arm64-plu
 passed ten suites on a separate ARM64 guest. Cellular hardware stays
 disabled on the phone.
 
+The latest [IR build](drivers.md#infrared-transmitter) booted on the phone.
+Keep the preceding two-entry USB handover image as the immediate fallback.
+Do not infer optical output from LIRC registration. The
+[module test](drivers.md#testing-module-loading-without-a-device),
+[radio replay](drivers.md#offline-modem-replay) and
+[camera and GNSS builds](drivers.md#camera-and-gnss-compile-check)
+are offline results only. Resolve the [possible GPIO35 conflict](drivers.md#board-identification-before-powering-peripherals)
+before attempting NFC or the rear panel.
+
 ## Evidence and limits
 
 | Environment | Last demonstrated result | Open question |

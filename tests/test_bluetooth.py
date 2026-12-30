@@ -68,6 +68,20 @@ class BluetoothBuild(unittest.TestCase):
         after = '\n'.join(new).encode()
         flags = dict(desktop=True, native=True, audio=True, bluetooth=True)
         gpu.check_config(before, after, **flags)
+        rc = b'\nCONFIG_PWM=y\nCONFIG_LIRC=y\nCONFIG_RC_DEVICES=y'
+        plain = before + rc + b'\nCONFIG_RC_CORE=m\nCONFIG_IR_PWM_TX=m'
+        ir = (after + rc + b'\nCONFIG_RC_CORE=y\nCONFIG_IR_PWM_TX=y'
+              b'\n# CONFIG_MEDIA_CEC_RC is not set'
+              b'\n# CONFIG_BPF_LIRC_MODE2 is not set')
+        gpu.check_config(plain, ir, infrared=True, **flags)
+        for broken in (ir.replace(b'LIRC=y', b'LIRC=m'),
+                       ir.replace(b'IR_PWM_TX=y', b'IR_PWM_TX=m'),
+                       ir + b'\nCONFIG_MTK_SENSORHUB=y'):
+            with self.assertRaises(ValueError):
+                gpu.check_config(plain, broken, infrared=True, **flags)
+        with self.assertRaises(ValueError):
+            gpu.check_config(plain, ir, **flags)
+
         # The experimental built-in sensor kernel reset on the phone.
         # Keep its delta out of the supported Bluetooth menu.
         with self.assertRaisesRegex(ValueError, 'config delta'):

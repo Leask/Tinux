@@ -8,11 +8,39 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 import sensor_init  # noqa: E402
+import sensor_modules  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools'))
 import titan2_sensors as sensors  # noqa: E402
 
 
 class SensorTests(unittest.TestCase):
+    def test_no_hardware_module_trace(self):
+        trace = b''.join(b'PROBE BEGIN ' + name + b'\r\nPROBE END '
+                         + name + b'\r\n' for name in
+                         (b'mtk-mbox', b'mtk_rpmsg_mbox',
+                          b'mtk_tinysys_ipi', b'scp'))
+        disabled = b'[SCP] scp disabled!!\n'
+        stop = b'PROBE LOCKED\nreboot: Power down\n'
+        good = trace + disabled + stop
+        sensor_modules.check(good)
+        for invalid in (
+            trace + stop, good + disabled, good + good, good[:-4],
+            good.replace(b'BEGIN scp', b'END scp'),
+            good.replace(b'PROBE LOCKED', b''), b'BUG: bad\n' + good,
+            b'ipi_comm register ipi 30\n' + good, b'Kernel panic\n' + good,
+        ):
+            with self.assertRaises(ValueError):
+                sensor_modules.check(invalid)
+
+    def test_exclude_board_and_wrong_modules(self):
+        for files in ({}, {'tinux-virtual': b'pci\n'},
+                      {'tinux-virtual': b'board\n', 'tinux-check': b''}):
+            with patch.object(sensor_modules, 'extension', return_value=files):
+                with self.assertRaisesRegex(ValueError, 'synthetic'):
+                    sensor_modules.probe_files(ROOT, b'', b'')
+        with self.assertRaisesRegex(ValueError, 'digest'):
+            sensor_modules.pinned(Path(__file__), '0' * 64)
+
     def test_initcall_trace(self):
         def call(name, result):
             return (b'calling  ' + name + b'+0x0/0x20 @ 1\n'

@@ -139,6 +139,11 @@ cellular modem remains disabled on the handset. The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.
 
+The [infrared driver](docs/drivers.md#infrared-transmitter) reported
+pulse, carrier and duty cycle support on the phone. Emission and timing
+remain untested. [Camera and GNSS](docs/drivers.md#camera-and-gnss-compile-check)
+have only been checked offline.
+
 The [Type-C trial](docs/power.md#handset-power-and-usb-results) enabled
 Linux charger control on the Debian entry. The phone accepted 5 V from
 a computer and negotiated 9 V from a PD adapter. It powered a working

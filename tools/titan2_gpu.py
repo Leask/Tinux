@@ -16,6 +16,7 @@ from menu_lab import DISPLAY_NAMES, GAUGE_NAMES, audit, v4  # noqa: E402
 from preflight_menu import pack  # noqa: E402
 import titan2_gauge as gauge  # noqa: E402
 from titan2_gauge import check_disk, gauge_menu, read_property  # noqa: E402
+from titan2_ir import check_tree as check_ir  # noqa: E402
 from titan2_port import (  # noqa: E402
     change, check_delta, check_drivers, check_wiring, inspect_menu,
     properties,
@@ -52,11 +53,12 @@ BLUETOOTH = ('BT', 'BT_MTK', 'BT_MTKBGF', 'CRYPTO_ECC', 'CRYPTO_ECDH',
 GUARDED_BGF = 'e2ef4afbcac2150e52d1acc839c5c45e5b264e7e9ccc8d62db169c0a3aa7173a'
 BOOT_PROBES = '184aca66f91ab52635943f9be6f66db1e9fbd1df8f2063e518256af7b5bc41de'
 OTG_HANDOVER = '4022ede749506060dc59b4cbe59d2cb40c6dec58e990cd079c8642e9f345e514'
+INFRARED = '52002e5915774f6f0b263cf0b2cc3a9e2176e8d909d62283cb314b308a31f143'
 
 
 def check_config(old: bytes, new: bytes, *, desktop: bool = False,
                  native: bool = False, audio: bool = False,
-                 bluetooth: bool = False) -> None:
+                 bluetooth: bool = False, infrared: bool = False) -> None:
     """Keep the tested kernel profile, including its module lock prerequisites."""
     before = set(old.splitlines())
     after = set(new.splitlines())
@@ -78,6 +80,11 @@ def check_config(old: bytes, new: bytes, *, desktop: bool = False,
         drivers += BLUETOOTH
         for name in ('BT_BREDR', 'HID_GENERIC'):
             require(f'CONFIG_{name}=y'.encode() in after, 'missing ' + name)
+    if infrared:
+        require(bluetooth, 'IR requires the Bluetooth profile')
+        drivers += ('RC_CORE', 'IR_PWM_TX')
+        for name in ('PWM', 'LIRC', 'RC_DEVICES'):
+            require(f'CONFIG_{name}=y'.encode() in after, 'missing ' + name)
     removed = {f'CONFIG_{name}=m'.encode() for name in drivers}
     added = {f'CONFIG_{name}=y'.encode() for name in drivers}
     if bluetooth:
@@ -86,7 +93,9 @@ def check_config(old: bytes, new: bytes, *, desktop: bool = False,
             added.add(f'CONFIG_{flag}=y'.encode())
         added.update({b'CONFIG_BT_LE_L2CAP_ECRED=y',
                       b'# CONFIG_BT_RFCOMM_TTY is not set'})
-    if native:
+    if infrared:
+        added.add(b'# CONFIG_BPF_LIRC_MODE2 is not set')
+    elif native:
         # This option disappears when CEC and RC core linkage differ.
         removed.add(b'# CONFIG_MEDIA_CEC_RC is not set')
     removed.add(b'CONFIG_EXTRA_FIRMWARE=""')
@@ -265,11 +274,15 @@ def menu_profile(args: argparse.Namespace) -> tuple[bool, bool, str, bytes]:
 
 
 def check_bluetooth_kernel(path: Path, bluetooth: bool, probes: bool,
-                           handover: bool = False) -> None:
+                           handover: bool = False,
+                           infrared: bool = False) -> None:
     """Require the exact selected kernel. Exclude sensor images."""
     require(not probes or bluetooth, 'boot probes require Bluetooth build')
     require(not handover or probes, 'OTG builds require boot probes')
-    if handover:
+    require(not infrared or handover, 'IR builds require OTG handover')
+    if infrared:
+        check_file(path, INFRARED)
+    elif handover:
         check_file(path, OTG_HANDOVER)
     elif bluetooth:
         check_file(path, BOOT_PROBES if probes else GUARDED_BGF)
@@ -292,15 +305,16 @@ def build(args: argparse.Namespace) -> None:
     for key in ('gpu_kernel', 'gpu_config'):
         check_file(getattr(args, key), getattr(args, key + '_sha256'))
     bluetooth = getattr(args, 'bluetooth', False)
+    infrared = getattr(args, 'infrared', False)
     check_bluetooth_kernel(args.gpu_kernel, bluetooth,
                            getattr(args, 'boot_probes', False),
-                           getattr(args, 'otg_handover', False))
+                           getattr(args, 'otg_handover', False), infrared)
     check_file(args.firmware, FIRMWARE)
     config = args.gpu_config.read_bytes()
     image = args.gpu_kernel.read_bytes()
     check_config(args.disk_config.read_bytes(), config,
                  desktop=getattr(args, 'desktop', False), native=native,
-                 audio=audio, bluetooth=bluetooth)
+                 audio=audio, bluetooth=bluetooth, infrared=infrared)
     validate_kernel(config, image)
     check_drivers(config)
     kernel = gzip.decompress(image)
@@ -319,6 +333,8 @@ def build(args: argparse.Namespace) -> None:
     target = out / 'gauge.dtb'
     expected[GAUGE_NAMES[-1]] = gpu_tree(
         args.gpu_dtb, target, native=native, audio=audio, bluetooth=bluetooth)
+    if infrared:
+        check_ir(target)
     simple = None
     if fallback:
         simple = out / 'simple.dtb'
@@ -350,6 +366,8 @@ if __name__ == '__main__':
                      help='require the pinned Bluetooth kernel with probe fixes')
     cli.add_argument('--otg-handover', action='store_true',
                      help='require the pinned single-port USB handover build')
+    cli.add_argument('--infrared', action='store_true',
+                     help='require the onboard PWM infrared build')
     cli.add_argument('--speaker-firmware', type=Path,
                      help='private frsm-spk1.bin for the native audio build')
     layout = cli.add_mutually_exclusive_group()
