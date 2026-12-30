@@ -5,27 +5,7 @@
 #include <string.h>
 #include <sys/types.h>
 
-struct device {
-    struct {
-        int usage_count, child_count, runtime_error;
-    } power;
-    int suspended, disabled;
-};
-
-struct Scsi_Host {
-    int scan_mutex, tag_set;
-};
-
-struct ufs_mtk_host {
-    int tinux_h8_ack, ref_clk_enabled;
-};
-
-struct ufs_hba {
-    struct device *dev;
-    struct Scsi_Host *host;
-    int mcq_enabled, shutting_down, is_sys_suspended, pm_op_in_progress;
-    int outstanding_tasks, outstanding_reqs, ufshcd_state, clk_scaling_lock;
-};
+#include "ufs_fixture.h"
 
 struct mtk_ccci {
     struct device *dev;
@@ -36,30 +16,19 @@ struct mtk_ccci {
 struct arm_smccc_res { int a0; };
 struct device_attribute { int unused; };
 
-static struct device disk, radio;
-static struct Scsi_Host scsi;
-static struct ufs_hba hba;
-static struct ufs_mtk_host variant;
+static struct device radio;
 static struct mtk_ccci modem;
 static int oob, ack, after_ack, clock_bits, calls, flight, gates, put_count;
-static int resume_pending, during, busy, fail_get, fail_put, fail_brom;
-static int fail_sip, fail_gate, stale, power_ctrl, pid, h8;
+static int during, busy, fail_get, fail_put, fail_brom;
+static int fail_sip, fail_gate, stale, power_ctrl, pid;
 
-#define UFSHCD_STATE_OPERATIONAL 1
 #define MTK_CCCI_FSM_LK_OWNED 1
 #define MTK_CCCI_FSM_STOPPED 2
 #define CCCI_SIP_MD_POWER_CONFIG 6
-#define CCCI_SIP_PWR_CHECK_DONE 1
+#define CCCI_SIP_PWR_CHECK_DONE 3
 #define CCCI_SIP_MD_FLIGHT_MODE_SET 7
 #define TOPCKGEN_MD1_CLK_MOD 0
 #define TOPCKGEN_MD1_CLK_MASK 768
-#define ufshcd_get_variant(h) (&variant)
-#define atomic_read(p) (*(p))
-#define ufshcd_is_ufs_dev_sleep(h) 1
-#define ufshcd_is_link_hibern8(h) h8
-#define ufs_mtk_is_rtff_mtcmos(h) 1
-#define pm_runtime_status_suspended(d) ((d)->suspended)
-#define pm_runtime_suspended(d) ((d)->suspended && !(d)->disabled)
 #define dev_get_drvdata(dev) (&modem)
 #define task_pid_nr(task) pid
 #define device_may_wakeup(dev) 1
@@ -71,41 +40,6 @@ static int fail_sip, fail_gate, stale, power_ctrl, pid, h8;
 #define sysfs_emit(buf, text) ((int)(strcpy(buf, text), strlen(text)))
 #define regmap_read(reg, key, val) (*(val) = clock_bits, 0)
 #define mdelay(ms) assert((ms) == 4 && !ack)
-#define mutex_trylock(p) acquire(p)
-#define down_write_trylock(p) acquire(p)
-#define blk_mq_quiesce_tagset(p) assert(acquire(p))
-#define blk_mq_unquiesce_tagset(p) release(p)
-#define mutex_unlock(p) release(p)
-#define up_write(p) release(p)
-
-static int acquire(int *p)
-{
-    if (*p)
-        return 0;
-    *p = 1;
-    return 1;
-}
-
-static void release(int *p)
-{
-    assert(*p);
-    *p = 0;
-}
-
-static void pm_runtime_disable(struct device *dev)
-{
-    assert(dev == &disk && !disk.disabled);
-    dev->disabled = 1;
-    if (resume_pending)
-        dev->suspended = 0;
-}
-
-static void pm_runtime_enable(struct device *dev)
-{
-    assert(dev == &disk && disk.disabled);
-    dev->disabled = 0;
-}
-
 static void guarded(void)
 {
     assert(disk.disabled && disk.suspended);
@@ -142,11 +76,12 @@ static void mtk_ccci_sip(struct mtk_ccci *md, int cmd, int val, int arg,
                          struct arm_smccc_res *res)
 {
     guarded();
-    assert(md == &modem && !arg && val == 1);
+    assert(md == &modem && !arg);
     if (cmd == CCCI_SIP_MD_POWER_CONFIG) {
+        assert(val == CCCI_SIP_PWR_CHECK_DONE);
         res->a0 = fail_brom;
     } else {
-        assert(!ack && cmd == CCCI_SIP_MD_FLIGHT_MODE_SET);
+        assert(!ack && cmd == CCCI_SIP_MD_FLIGHT_MODE_SET && val == 1);
         flight++;
         res->a0 = fail_sip;
     }

@@ -163,8 +163,11 @@ setup and used `pm_runtime_put_sync_suspend` where the upstream driver
 used `pm_runtime_put_sync`. Neither difference establishes a cause.
 Do not invoke the upstream start sequence as a shutdown test.
 
-Before considering another hardware design, review the clock ownership
-and runtime PM sequence offline. Keep power switching disabled.
+The subsequent [offline replay](network.md#offline-first-handoff)
+verified the order and exposed ambiguous failure handling. The
+[factory module](network.md#modem-power-and-ufs) also uses an idle
+request at the power-off site. Keep power switching disabled until
+storage coordination and partial handoff recovery are validated.
 
 The revised passive guard displays the checkpoints below. They were
 added after the reset and have only been tested in emulation.

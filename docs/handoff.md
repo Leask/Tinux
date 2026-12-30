@@ -289,5 +289,11 @@ sleep measurement. Fastboot restored the two-entry probe again. SSH
 confirmed the original kernel, passive CCCI, GNOME, UFS readback and
 healthy storage counters. The board builder now rejects the failed
 profile. Do not retry it. Keep modem startup and data transport disabled.
-Review CCIF and runtime PM ordering offline. The new guard markers and
-paired sleep checks need separate approval for physical validation.
+The [passive CCIF checks](network.md#passive-ccif-preflight) passed on the
+restored phone. Both [first-start replays](network.md#offline-first-handoff)
+ran on the host and in an ARM64 guest. Keep the candidate out of board
+builds. In simulation the UFS guard rejected two late failures after
+the modem state had changed. The next task is recovery for this partial
+handoff, including outstanding CCIF clock ownership. Do not retry the
+transition. The guard markers and paired sleep checks need separate
+approval for physical validation.

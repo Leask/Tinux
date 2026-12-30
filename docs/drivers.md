@@ -361,6 +361,11 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   offline. Live reference clock calibration remains unimplemented.
 - [x] Verify [RAM storage protection](ram-window.md#handset-control-result)
   without switching modem power.
+- [x] Check the [CCIF buffers and clock references](network.md#passive-ccif-preflight)
+  on the restored handset. Replay the [first handoff](network.md#offline-first-handoff)
+  on synthetic devices. Only the passive checks ran on the phone.
+- [ ] Define recovery after a late UFS error with CCIF still held. Include
+  the asynchronous calibration request lifetime before any live takeover.
 - [ ] Identify the cause of the [unexpected reset](ram-window.md#handset-shutdown-attempt).
   Keep the shutdown profile excluded from board builds.
 - [ ] Prepare an installable version with upgrade and removal tests.

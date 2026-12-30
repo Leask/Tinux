@@ -140,7 +140,9 @@ Pairing, headset audio and automatic startup remain unverified. The
 the bootloader handoff and one RTC wake. A separate [RAM shutdown
 trial](docs/ram-window.md#handset-shutdown-attempt) rebooted unexpectedly.
 The passive build was restored. Keep the shutdown image off hardware.
-Cellular service remains untested. The [combined sensor
+A [read-only CCIF check](docs/network.md#passive-ccif-preflight) passed.
+First-start fault tests ran offline. Cellular service remains untested.
+The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.
 

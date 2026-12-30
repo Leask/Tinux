@@ -64,6 +64,10 @@
 !/tests/
 !/tests/modem_arm64.sh
 !/tests/ccci_ufs.sh
+!/tests/ccci_candidate.py
+!/tests/ccci_replay.c
+!/tests/ccci_replay.py
+!/tests/ufs_fixture.h
 !/tests/ram_window.c
 !/tests/test_ram_window.py
 !/tests/test_md_sleep.py

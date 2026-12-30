@@ -458,6 +458,37 @@ of a modem sleep report as zero modem sleep. The
 [report is conditional](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L383-L411)
 on an active host interface.
 
+#### Passive CCIF preflight
+
+On a verified, running probe with debugfs already mounted, use
+`python3 -IB tools/titan2_ccci.py --bound --ccif` with read access to the
+root-only metadata. The optional check reads the driver's
+[LK layout](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_lk.c)
+and FSM summaries locally. Keep the tables private. The check prints
+only selected sizes and status. It never opens the raw tags, shared
+buffers, CCIF registers or modem ports.
+
+| Noncached region | Allocated bytes on the handset | Minimum bytes | Spare bytes |
+| --- | ---: | ---: | ---: |
+| CCISM_MCU | 738,304 | 737,920 | 384 |
+| CCISM_MCU_EXP | 123,904 | 123,520 | 384 |
+| RUNTIME_DATA | 4,096 | 4,096 | 0 |
+
+The [ring layout](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_ring.c)
+includes 40 bytes for each of 16 queues, even empty ones. The
+[runtime exchange](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_rt.c)
+requires two 2 KiB halves. All three regions passed the alignment,
+AP reservation and modem address bounds checks. None overlapped other
+shared entries in either view. Include the unused tails because ring
+initialization clears the entire allocation.
+
+The restored phone reported `lk-owned` with the firmware clock request
+released on both sides of the check. The only missing start prerequisites
+were the deliberately disabled power control parameter and power domain.
+All six CCIF clocks showed zero Linux prepare and enable counts. Those
+reference counts cannot establish physical gate state. Keep
+[the first handoff](#offline-first-handoff) separate from this probe.
+
 #### Modem power and UFS
 
 One published MT6878 downstream kernel provides a useful comparison
@@ -494,6 +525,16 @@ It also checks for a zero argument in `md_cd_power_off` and
 `fsm_routine_exception`. Swapped inputs, a duplicate consumer and a
 fixture with one renamed caller all failed the check.
 
+The same offline test checked a call in the factory `md_cd_power_off`
+body to `__pm_runtime_idle` with flags 4 before the calibration release
+site in disassembly order. Renaming that relocation in a disposable
+fixture failed the test. This matches the
+[Linux 6.1 implementation](https://github.com/torvalds/linux/blob/v6.1/include/linux/pm_runtime.h#L449-L475)
+of `pm_runtime_put_sync`. The retired experiment called
+`pm_runtime_put_sync_suspend`, which
+[bypasses outstanding autosuspend delays](https://docs.kernel.org/power/runtime_pm.html#c.pm_runtime_put_sync_suspend).
+A static call site does not establish which branch ran during the reset.
+
 A separate manual inspection of `rpc_msg_handler` followed the bounded
 dispatch table from base 0x4001 to index 22. That entry (0x4017) takes
 one argument and calls `ccci_ufs_io_operate`. Operation 1 acquires a
@@ -509,6 +550,57 @@ Do not acknowledge calibration requests without the protection they
 require. The current [stop path](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L721-L745)
 does not accept the LK-owned state. A start followed by a stop would
 actually boot the modem. That is outside this probe.
+
+#### Offline first handoff
+
+Run `python3 -IB tests/ccci_replay.py /path/to/clean/kernel` on a
+development host with a C compiler and AddressSanitizer and
+UndefinedBehaviorSanitizer. Use a private temporary directory. The
+[runner](../tests/ccci_replay.py) verifies the four input hashes from
+the pinned GPL-2.0-only [Serlk source](https://github.com/Serlk/titan2-linux/tree/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci).
+It uses the actual FSM first start, boot ROM wait, power-off routine,
+CCIF setup and teardown and queue layout against synthetic buffers.
+Firmware calls, resets, IRQs, HIF work, runtime PM and hardware reads
+are simulated. The harness stops at entry to CCB initialization, before
+any modem restart or handshake. It cannot diagnose a physical reset.
+
+- The original driver matched 17 expected traces. A missing exception
+  mapping can trigger a reset in cleanup after the normal queues were
+  cleared. A boot ROM timeout can trigger a second reset. The driver
+  keeps bulk clocks enabled after successful preparation.
+- Four injected conditions still reached CCB setup in the reference
+  code. They were nonzero clock-request and flight-mode results, an
+  unreadable power acknowledgement and a failed gate write.
+- The [test-only candidate](../tests/ccci_candidate.py) retains the
+  CCIF, HIF, IRQ, boot ROM and runtime PM order. It checks for positive
+  power acknowledgement before taking CCIF and again before domain
+  takeover. It requires confirmed power loss after the PM put, both
+  gates set and a final acknowledgement of zero. Nonzero firmware
+  returns stop the experiment conservatively. Their meanings on this
+  firmware and cleanup after partial transitions still need validation.
+- The candidate passed 27 traces including the original 17 inputs,
+  five additional acknowledgement and gate cases and five UFS faults.
+  Both suites ran on the host and in an offline Debian ARM64 VM. The
+  candidate CCCI kernel directory also compiled under Clang 21 with
+  the installed configuration. Only the userspace harness combines
+  CCCI and the UFS guard. No boot image was built.
+
+The [harness](../tests/ccci_replay.c) runs the candidate inside the
+[UFS guard](../tools/ufs_window.c) with a synthetic host. A pending
+resume, outstanding I/O or missing Hibern8 clock acknowledgement stopped
+the test before the first CCCI action. Two late faults injected a task
+during the PM put or a request at the CCB boundary. Both returned an I/O
+error after the simulated transition. All paths restored UFS runtime PM
+and released the simulated locks.
+
+The late failures left the modem FSM in STARTING with a clock request
+held. A UFS error cannot roll back a modem transition. Do not retry,
+resume normal storage use or treat this as confirmed power loss.
+Specify recovery for that state and the lifetime of asynchronous
+calibration RPCs before a hardware attempt. The harness holds the
+window across simulated waits. It does not exercise real workqueue
+progress, IRQs or lock timing. The candidate stays outside the board
+builder.
 
 #### Separating modem boot from registration
 

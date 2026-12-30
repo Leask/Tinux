@@ -163,3 +163,104 @@ class ModemTest(unittest.TestCase):
             with patch.object(ccci, 'PROBE_TREE', sha(ref.read_bytes())):
                 ccci.enable(dtb, config)
                 self.assertEqual(dtb.read_bytes(), ref.read_bytes())
+
+
+class CcifTest(unittest.TestCase):
+    windows = {ccci.SHARED[1]: (0x100000, 0x300000),
+               ccci.SHARED[2]: (0x400000, 0x500000)}
+    layout = (
+        'md ap 0x010000000 md 0000000000 size 0x00010000 inf 0 attr 0\n'
+        'nc id 19 ap 0x100000 md +000000000 size 0xb4400 flags 0\n'
+        'nc id 20 ap 0x200000 md +0x100000 size 0x1e400 flags 0\n'
+        'nc id 14 ap 0x220000 md +0x120000 size 0x1000 flags 0\n'
+        'nc id 14 ap 0x221000 md +0x121000 size 0x100 flags 0x4\n'
+        'c  id  1 ap 0x400000 md +0x300000 size 0x8000 flags 0\n')
+    state = (
+        'state: lk-owned\nsleep: CCIF clock request released\n'
+        '[MISS] module parameter power_ctrl=1\n'
+        '[MISS] MD power domain attached (disabled)\n'
+        '[ok]  topckgen regmap\n[ok]  CCIF reset\n[ok]  CCISM_MCU memory\n'
+        '[ok]  md-vmodem-supply\n[ok]  md-vsram-supply\n'
+        '[ok]  md-vdigrf-supply\n')
+
+    def test_lengths_only(self):
+        report = ccci.check_layout(self.layout, self.windows)
+        self.assertEqual(report, [
+            'CCISM_MCU bytes=738304 minimum=737920',
+            'CCISM_MCU_EXP bytes=123904 minimum=123520',
+            'RUNTIME_DATA bytes=4096 minimum=4096'])
+
+    def test_bad_regions(self):
+        for old, new in [
+                ('0xb4400', '0xb427c'), ('0x1e400', '0x1e27c'),
+                ('size 0x1000 ', 'size 0xffc '), ('id 20', 'id 18'),
+                ('flags 0x4', 'flags 0'), ('0x200000', '0x200001'),
+                ('0x200000', '0x2f0000'), ('+0x120000', '+0xb4380'),
+                ('+0x120000', '+0xbffffff0'), ('0x200000', '0x1b4380'),
+                ('nc id 14', 'c  id 14'), ('c  id  1', 'z  id  1')]:
+            with self.subTest(old=old, new=new):
+                with self.assertRaises(ValueError):
+                    ccci.check_layout(self.layout.replace(old, new), self.windows)
+
+    def test_passive_checks(self):
+        ccci.check_owner(self.state)
+        for text in (self.state * 2, self.state + 'busy: locked',
+                     self.state.replace('lk-owned', 'ready'),
+                     self.state.replace('released', 'held'),
+                     self.state.replace('md-vmodem', 'md-vsram'),
+                     self.state.replace('[MISS]', '[ok]')):
+            with self.assertRaises(ValueError):
+                ccci.check_owner(text)
+
+    def test_preflight(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            tree = root / 'sys/firmware/devicetree/base' / ccci.MODEM[1:]
+            tree.mkdir(parents=True)
+            names = b'\0'.join(x.encode() for x in ccci.CLOCKS)
+            (tree / 'clock-names').write_bytes(names + b'\0')
+            debug = root / 'sys/kernel/debug'
+            md = debug / 'd180000.mddriver'
+            md.mkdir(parents=True)
+            (md / 'fsm').write_text(self.state)
+            (md / 'lk_layout').write_text(self.layout)
+            for name in ccci.CLOCKS:
+                clk = debug / 'clk' / ('ifrao_' + name.replace('-', '_'))
+                clk.mkdir(parents=True)
+                (clk / 'clk_prepare_count').write_text('0')
+                (clk / 'clk_enable_count').write_text('0')
+            with patch.object(ccci, 'check_driver') as driver, \
+                    patch.object(ccci, 'check_handoff'), \
+                    patch.object(ccci, 'reservations', return_value=self.windows):
+                self.assertEqual(len(ccci.check_ccif(root)), 4)
+                self.assertEqual(driver.call_count, 2)
+                (clk / 'clk_enable_count').write_text('1')
+                with self.assertRaisesRegex(ValueError, 'reference'):
+                    ccci.check_ccif(root)
+                (tree / 'tinux,ram-window').touch()
+                with self.assertRaisesRegex(ValueError, 'passive profile'):
+                    ccci.check_ccif(root)
+
+
+class ReplayTest(unittest.TestCase):
+    def test_pins_checked_before_compiling(self):
+        import ccci_replay as replay
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(replay.subprocess, 'run') as compiler:
+            root = Path(tmp)
+            file = root / replay.FSM
+            file.parent.mkdir(parents=True)
+            file.write_text('untested kernel')
+            with self.assertRaisesRegex(ValueError, 'unrecognized source'):
+                replay.run(root, True)
+            with self.assertRaisesRegex(ValueError, 'revision'):
+                replay.candidate(file.read_text())
+            compiler.assert_not_called()
+
+    def test_requires_bound(self):
+        run = subprocess.run(
+            [sys.executable, '-IB', ROOT / 'tools/titan2_ccci.py', '--ccif'],
+            capture_output=True, text=True, check=False)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn('--ccif requires --bound', run.stderr)

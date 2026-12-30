@@ -38,19 +38,26 @@ printf '%s\n' "$dump" | awk '
     /^[0-9a-f]+ <[^>]+>:/ {
         caller = $2
         prev_zero = zero = call = 0
+        idle_flags = arg0 = arg1 = 0
         next
     }
     $1 ~ /^[0-9a-f]+:$/ && $2 ~ /^[0-9a-f]+$/ {
+        # RPM_GET_PUT in w1, then form the device argument in x0.
+        idle_flags = arg0
+        arg0 = arg1 && $3 == "add" && $4 == "x0,"
+        arg1 = $3 == "mov" && $4 == "w1," && $5 == "#0x4"
         prev_zero = zero
         zero = ($3 == "mov" && $4 == "w0," && $5 == "wzr")
         call = ($3 == "bl") ? $1 : ""
         next
     }
     $2 == "R_AARCH64_CALL26" && $1 == call {
+        if (caller == "<md_cd_power_off>:" && $3 == "__pm_runtime_idle" &&
+                idle_flags) idle++
         if ($3 == "ccci_ufs_io_operate") {
             total++
             if (caller == "<rpc_msg_handler>:") rpc++
-            if (caller == "<md_cd_power_off>:" && prev_zero) off++
+            if (caller == "<md_cd_power_off>:" && prev_zero && idle == 1) off++
             if (caller == "<fsm_routine_exception>:" && prev_zero) fault++
         }
         if (caller == "<ccci_ufs_io_operate>:") {
@@ -60,7 +67,7 @@ printf '%s\n' "$dump" | awk '
     }
     END {
         exit !(total == 3 && rpc == 1 && off == 1 && fault == 1 &&
-               hold == 1 && release == 1)
+               idle == 1 && hold == 1 && release == 1)
     }
 '
 echo 'CCCI call sites verified.'

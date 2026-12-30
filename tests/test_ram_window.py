@@ -26,7 +26,7 @@ class WindowTest(unittest.TestCase):
         code = code.replace('/* TINUX_MODEM_BODY */', md)
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / 'test'
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+            subprocess.run(['cc', '-I', ROOT / 'tests', '-std=c11', '-Wall', '-Wextra', '-Werror',
                             '-Wno-unused-parameter', '-x', 'c', '-o', binary,
                             '-'], input=code.encode(), check=True)
             subprocess.run([binary], check=True, timeout=5)
