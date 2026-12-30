@@ -180,7 +180,8 @@ one boot and [one battery RTC wake](power.md#passive-ccci-sleep-result).
 The modem remained `lk-owned` and off-time counters stayed at zero.
 Keep the previous UFS build for recovery. Review the verified
 [factory module dependency](network.md#modem-power-and-ufs) before
-any active modem trial. No power control or network attachment was tested.
+any active modem trial. This passive probe leaves power to LK. Network
+attachment remains untested.
 
 ## Evidence and limits
 
@@ -279,6 +280,14 @@ Expect Debian 13, hostname `Tinux`, the first account (UID 1000 in the guest), l
 The [RAM control](ram-window.md#handset-control-result) passed on the
 handset. It slept for 19.061 seconds and passed both GPT readbacks.
 The 26 MHz and Vcore counters remained at zero. The two-entry CCCI probe
-was restored and verified over SSH. The separate MD shutdown trial has no
-hardware result. Obtain approval for that trial before changing power.
-Keep modem startup and data transport disabled.
+was restored and verified over SSH. The control recorded MD requests
+at wake only. Do not infer continuous demand.
+
+The separate [shutdown trial](ram-window.md#handset-shutdown-attempt)
+rebooted after USB removal. There was no confirmed power transition or
+sleep measurement. Fastboot restored the two-entry probe again. SSH
+confirmed the original kernel, passive CCCI, GNOME, UFS readback and
+healthy storage counters. The board builder now rejects the failed
+profile. Do not retry it. Keep modem startup and data transport disabled.
+Review CCIF and runtime PM ordering offline. The new guard markers and
+paired sleep checks need separate approval for physical validation.

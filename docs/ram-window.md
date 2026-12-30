@@ -1,14 +1,15 @@
 # Titan 2 RAM tests for UFS and the LK modem
 
-These are two separate temporary images. Neither image implements cellular
-service. Keep the verified two-entry probe image and its matching public
-key on the recovery Mac. The installed build and USB Rescue retain their
-existing settings. Do not start the modem from the encrypted root.
+**Only the UFS guard is available for board builds.** The handset rebooted
+during the [shutdown attempt](#handset-shutdown-attempt). The board
+builder rejects that profile. Do not flash an old copy. Retain the
+verified two-entry probe and its matching public key on the recovery Mac.
+Keep USB Rescue independent. Do not start the modem from the encrypted root.
 
 ## What the comparison tests
 
-Use the same kernel, userspace, physical board and battery-only conditions
-for both measurements. A successful RTC wake from the installed system
+A valid comparison needs matched kernels, userspace, board and power
+conditions. The failed trial has no comparable sleep measurement. A successful RTC wake from the installed system
 cannot substitute for the RAM control. Compare the raw sleep duration and
 the two clock-off counters. Zero residency is a valid measurement. One
 nonzero sample does not establish standby current or long-term reliability.
@@ -16,9 +17,9 @@ nonzero sample does not establish standby current or long-term reliability.
 | Manual third entry | Modem state | Expected evidence |
 | --- | --- | --- |
 | RAM UFS guard | Remains under LK control. No MD power domain in the test DTB. | `TINUX_WINDOW_OK guard`, two verified direct reads and `TINUX_RAM_OK guard` |
-| RAM MD power off | Conditional takeover of an already powered modem, then one shutdown. | `TINUX_WINDOW_OK off`, two verified direct reads and `TINUX_RAM_OK off` |
+| RAM MD power off (retired) | Conditional takeover of an already powered modem, then one shutdown. | `TINUX_WINDOW_OK off`, two verified direct reads and `TINUX_RAM_OK off` |
 
-The second image maps power domain 0 only in its RAM DTB. The pinned
+The retired image mapped power domain 0 only in its RAM DTB. The pinned
 [MediaTek controller](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h)
 registers it as default-off even when LK has powered the hardware. Taking
 a runtime reference can execute power-on writes. An unreadable or cleared
@@ -65,8 +66,8 @@ description. Keep unimplemented requests unsupported.
    not reuse the patched source for a release build.
 2. Use the normal installed native loader, never an emulated loader. Add
    `--ram-window guard` to the existing `--ccci-probe` board build with the
-   lab kernel. The alternative `--ram-window off` requires another output
-   directory. Keep the encrypted initramfs and extend it only with the
+   lab kernel. Keep the shutdown fixture in simulation only. Keep the
+   encrypted initramfs and extend it only with the
    test PID 1. The normal Debian DTB and Rescue DTB must match the probe
    build. Inspect both separately before signing.
 3. Run `sh tools/check.sh`. Run `tests/crypt_qemu.py` with the existing
@@ -76,7 +77,7 @@ description. Keep unimplemented requests unsupported.
    encrypted disk identity, UFS reads and write traces. It cannot validate
    physical clock gating, the PMIC, a real modem or a board wakeup.
 
-## Attended hardware protocol
+## Attended hardware protocol for the guard
 
 Obtain separate approval for each trial. Check the two known bootable
 fallback copies, the board identity and the Fastboot return path before
@@ -94,7 +95,7 @@ rejection, missing evidence, unexpected reboot, abnormal temperature or
 display failure. Restore the probe build through the stock Fastboot menu.
 Never use the shutdown trial to troubleshoot a failed control.
 
-## Offline results for this build
+## Original control build results
 
 The pinned ARM64 lab kernel matched the baseline configuration. The host
 suite passed 229 tests. Replaying the loader parser and input loop with
@@ -121,17 +122,89 @@ root stayed closed. The control made no MD takeover request.
 | 26 MHz off ticks | 0 |
 | Vcore off ticks | 0 |
 | Deepest state | 0 |
-| Outstanding requests | `md(apsrc,ddren,emi,infra,26m,26m1,vcore,vrf18)` |
+| Requests sampled at wake | `md(apsrc,ddren,emi,infra,26m,26m1,vcore,vrf18)` |
 
 The RTC timing is consistent with a timer wake. The interrupt label alone
 does not identify the source uniquely. The earlier [installed-system
 trial](power.md#passive-ccci-sleep-result) also showed zero off-time.
 This reproduces the symptom without the desktop, mounted root or swap.
-It does not establish that MD alone holds those resources.
+The original RAM observer printed only `last_wake.requests`. The separate
+installed test also saw MD requests at entry. A wake sample may already
+include a client requesting clocks again. Neither snapshot establishes
+continuous demand or a unique blocker.
 
 The recovery Mac restored the signed two-entry probe through Fastboot.
 A fresh SSH login confirmed the original kernel build ID, no RAM test
 attribute, passive CCCI, no pending RTC alarm, normal UFS readback, zero
-Btrfs device error counts and no failed units. The shutdown profile has
-only been exercised with synthetic PM responses. Keep it separate until
-the operator approves the physical power transition.
+Btrfs device error counts and no failed units.
+
+## Handset shutdown attempt
+
+The operator selected the temporary shutdown trial once. After USB
+removal the phone rebooted unexpectedly. No window completion, suspend,
+rejection or final result was confirmed. After Fastboot recovery there
+was no matching pstore record. The available firmware counters could
+not be tied to this attempt. The last completed step, modem power state
+and cause of the reset are unknown. Leave both residency measurements
+unavailable. This run cannot isolate the modem as a sleep blocker.
+
+The recovery host checked the handset and restored only `boot_a` from
+the signed two-entry probe. A new SSH session confirmed the original
+kernel build ID, passive `lk-owned` state, absence of the lab interface,
+UFS boot readback, encrypted Btrfs mounts, 8 GiB swap, GNOME and no
+pending RTC alarm. No failed units, kernel errors or Btrfs device errors
+were reported. These checks do not verify all user data.
+
+The [Serlk first start](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c)
+takes a CCIF clock request and starts CCIF and HIF before waiting for
+the boot ROM and powering down the LK modem. It then boots the modem.
+Our [shutdown-only path](../tools/ccci_window.c) omitted that transport
+setup and used `pm_runtime_put_sync_suspend` where the upstream driver
+used `pm_runtime_put_sync`. Neither difference establishes a cause.
+Do not invoke the upstream start sequence as a shutdown test.
+
+Before considering another hardware design, review the clock ownership
+and runtime PM sequence offline. Keep power switching disabled.
+
+The revised passive guard displays the checkpoints below. They were
+added after the reset and have only been tested in emulation.
+
+| Last marker | What it confirms |
+| --- | --- |
+| `TINUX_RAM_BATTERY_OK` | USB role, charger and battery checks passed after unplugging |
+| `TINUX_UFS_IDLE_WAIT` | The script started waiting for UFS idle |
+| `TINUX_WINDOW_BEGIN guard` | UFS reported suspended and the kernel window request is next |
+| `TINUX_WINDOW_OK guard` | The request returned and the modem still reported LK ownership |
+| `TINUX_UFS_READBACK_OK` | One direct GPT comparison and read-only inventory check passed |
+| `TINUX_RAM_SLEEP` | The script is preparing a suspend request |
+| `TINUX_RAM_SUSPEND_RETURN` | The suspend write returned success. Resume checks are still pending |
+| `TINUX_RAM_OK guard` | Both readbacks and the paired sleep checks completed |
+
+A reset can happen before the display updates. A missing marker cannot
+identify the failing instruction. No persistent logging was added.
+
+## Paired sleep measurements
+
+The revised PID 1 checks both [Serlk LPM records](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2613-L2701)
+at sequence zero before the power window. After the first suspend, capture
+both records in tmpfs, check UFS again, then run the [shared reader](../tools/titan2_lpm.sh).
+A stale or missing record, an abort, invalid durations or a path other than
+`bl31_path suspend` cannot qualify the comparison. Record these separately.
+
+- `entry_requests` and `entry_sw` describe the entry snapshot.
+- `wake_requests` describes the [resuming system](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L1917-L1927).
+  The driver's [per-resource bit order](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L628-L635)
+  is provisional. Keep both labels when transcribing a result.
+- Each percentage uses its own off ticks divided by `timer_out` at
+  32,768 Hz, truncated to two decimals. `deepest` is an independent
+  firmware flag. The two percentages do not measure their overlap.
+  A valid zero-depth sample can pass the storage test.
+
+The updated ARM64 RAM suite exercised twelve boots, including ten RAM
+cases with zero writes and matching full virtual user LUNs. It covers a
+synthetic nonzero residency, an old entry, a prior sample before takeover,
+a refused suspend and an idle firmware path. It checks marker order.
+A rejected suspend never prints the return marker. Synthetic percentages
+are test values.
+The kernel and normal Debian and Rescue device trees are unchanged from
+the previous RAM build.

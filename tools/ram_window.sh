@@ -117,6 +117,7 @@ for retry in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
 done
 sleep 3
 battery
+echo TINUX_RAM_BATTERY_OK
 step=rtc
 test "$(cat /sys/power/mem_sleep)" = '[s2idle]'
 test "$(cat /sys/module/mtk_lpm/parameters/sleep_pll_abort)" = Y
@@ -127,10 +128,13 @@ test "$(cat /sys/power/suspend_stats/success)" = 0
 test "$(cat /sys/power/suspend_stats/fail)" = 0
 lpm=/sys/bus/platform/devices/1c001000.syscon:low-power-manager/lpm
 test "$(cat "$lpm/suspends")" = 0
-test -r "$lpm/last_wake"
+for record in last_entry last_wake; do
+    grep -Fxq 'seq 0' "$lpm/$record"
+done
 
 @IDLE@
 step=window
+echo "TINUX_WINDOW_BEGIN $mode"
 echo "$mode" > "$md/tinux_window"
 confirm
 echo "TINUX_WINDOW_OK $mode"
@@ -153,20 +157,17 @@ test "$((deadline - $(cat "$rtc/since_epoch")))" -ge 15
 echo "$events" > /sys/power/wakeup_count
 echo freeze > /sys/power/state
 step=wake
+echo TINUX_RAM_SUSPEND_RETURN
 disarm
 confirm
 test "$(cat /sys/power/suspend_stats/success)" = 1
 test "$(cat /sys/power/suspend_stats/fail)" = 0
 test "$(cat "$lpm/suspends")" = 1
-cat "$lpm/last_wake" > /run/wake
-grep -Fxq 'seq 1' /run/wake
-grep -Fxq 'abort_reason 0' /run/wake
-grep -E '^sources ' /run/wake
-grep -E '^requests ' /run/wake
-for key in slept_ms 26m_off_ticks vcore_off_ticks deepest; do
-    grep -Eq "^$key [0-9]+$" /run/wake
-    grep "^$key " /run/wake
-done
+# Capture before UFS is rechecked. A missing record must not skip readback.
+captured=no
+if cat "$lpm/last_entry" > /run/entry && cat "$lpm/last_wake" > /run/wake; then
+    captured=yes
+fi
 elapsed=$(cat "$rtc/since_epoch")
 test "$elapsed" -ge "$deadline"
 test "$elapsed" -le "$((deadline + 5))"
@@ -174,4 +175,10 @@ step=post-wake
 battery
 . /tinux-retention
 confirm
+step=lpm
+test "$captured" = yes
+(
+    set -- /run/entry /run/wake 1
+@LPM@
+)
 step=done

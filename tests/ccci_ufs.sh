@@ -30,3 +30,37 @@ printf '%s\n' "$provider" | awk '
     END { exit !(hold == 1 && release == 1 && export_h == 1 && export_r == 1) }
 '
 echo 'CCCI imports and UFS exports verified.'
+
+# Pin the call sites on this release, including the two cleanup arguments.
+# Use GNU AArch64 instruction aliases and relocation names, not addresses.
+dump=$(objdump -dr -- "$1")
+printf '%s\n' "$dump" | awk '
+    /^[0-9a-f]+ <[^>]+>:/ {
+        caller = $2
+        prev_zero = zero = call = 0
+        next
+    }
+    $1 ~ /^[0-9a-f]+:$/ && $2 ~ /^[0-9a-f]+$/ {
+        prev_zero = zero
+        zero = ($3 == "mov" && $4 == "w0," && $5 == "wzr")
+        call = ($3 == "bl") ? $1 : ""
+        next
+    }
+    $2 == "R_AARCH64_CALL26" && $1 == call {
+        if ($3 == "ccci_ufs_io_operate") {
+            total++
+            if (caller == "<rpc_msg_handler>:") rpc++
+            if (caller == "<md_cd_power_off>:" && prev_zero) off++
+            if (caller == "<fsm_routine_exception>:" && prev_zero) fault++
+        }
+        if (caller == "<ccci_ufs_io_operate>:") {
+            if ($3 == "ufs_mtk_cali_hold") hold++
+            if ($3 == "ufs_mtk_cali_release") release++
+        }
+    }
+    END {
+        exit !(total == 3 && rpc == 1 && off == 1 && fault == 1 &&
+               hold == 1 && release == 1)
+    }
+'
+echo 'CCCI call sites verified.'

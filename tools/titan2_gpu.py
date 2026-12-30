@@ -356,6 +356,7 @@ def build(args: argparse.Namespace) -> None:
     probe = getattr(args, 'ccci_probe', False)
     window = getattr(args, 'ram_window', None)
     if window is not None:
+        require(window == 'guard', 'MD shutdown is restricted to simulation')
         require(native and not fallback and probe, 'need passive native board')
         expected[GAUGE_NAMES[0]] = ram_window.add_entry(content, window)
     require(not probe or retention, 'CCCI probe requires guarded UFS')
@@ -447,8 +448,8 @@ if __name__ == '__main__':
                      help='enable the SSPM client and its SCMI transport')
     cli.add_argument('--mcupm', action='store_true',
                      help='enable the MCUPM time base on the SSPM profile')
-    cli.add_argument('--ram-window', choices=('guard', 'off'),
-                     help='add one manual RAM trial, use the lab kernel')
+    cli.add_argument('--ram-window', choices=('guard',),
+                     help='add the manual RAM UFS guard with the lab kernel')
     cli.add_argument('--ccci-probe', action='store_true',
                      help='check LK modem handoff without Linux power control')
     cli.add_argument('--ufs-retention', action='store_true',

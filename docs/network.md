@@ -485,14 +485,23 @@ The verified V01.00.14 platform ramdisk supplied
 `ufs-mediatek-dbg.ko`. The same release's `vendor_dlkm.img` supplied
 `ccci_md_all.ko`. In an isolated ARM64 guest we read the latter from
 a read-only EROFS mount with `nosuid,nodev,noexec` and examined the
-two uncompressed objects with [readelf checks](../tests/ccci_ufs.sh).
+two uncompressed objects with [ELF checks](../tests/ccci_ufs.sh).
 Run `sh tests/ccci_ufs.sh /path/to/ccci_md_all.ko /path/to/ufs-mediatek-dbg.ko`
-with GNU binutils on verified inputs. No module is loaded. The consumer
-defines `ccci_ufs_io_operate` and imports both calibration functions.
-The provider defines and exports both. The check also rejected swapped
-inputs and a duplicate consumer. This confirms the dependency on this
-build. It does not establish the RPC number on this firmware, the
-conditions for a request or the outcome of an unsupported response.
+with GNU AArch64 binutils on verified inputs. No module is loaded. The
+test checks the imported and exported calibration functions, their call
+sites in `ccci_ufs_io_operate` and the three callers of that handler.
+It also checks for a zero argument in `md_cd_power_off` and
+`fsm_routine_exception`. Swapped inputs, a duplicate consumer and a
+fixture with one renamed caller all failed the check.
+
+A separate manual inspection of `rpc_msg_handler` followed the bounded
+dispatch table from base 0x4001 to index 22. That entry (0x4017) takes
+one argument and calls `ccci_ufs_io_operate`. Operation 1 acquires a
+calibration hold and 0 releases an existing hold. Both cleanup sites
+request release. This identifies the kernel interface for V01.00.14.
+The table and operation semantics are outside the automated check.
+There is no runtime evidence of a calibration request during the reset
+or of how the modem reacts to an unsupported reply.
 
 For any future active test, prefer a RAM environment with userdata closed,
 no swap and no original partitions mounted. Keep USB Rescue independent.
@@ -500,6 +509,30 @@ Do not acknowledge calibration requests without the protection they
 require. The current [stop path](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L721-L745)
 does not accept the LK-owned state. A start followed by a stop would
 actually boot the modem. That is outside this probe.
+
+#### Separating modem boot from registration
+
+Retain Debian Stable, systemd and NetworkManager. The [Serlk init
+script](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/t2-modem.initd#L67-L124)
+waits for the filesystem and RPC helpers before the FSM reaches READY.
+Keep the diagnostic endpoint separate from enabling service.
+
+1. Require a verified UFS calibration hold and release path with timeout
+   handling before any live start. The RAM power window covers one
+   synchronous transition. It cannot service asynchronous calibration.
+2. Validate the same-handset NVRAM copy and writable overlay. Verify
+   actual FS and RPC readiness, including the required calibration data.
+   Unit ordering alone cannot verify either endpoint. Prevent automatic
+   restart and modem probing while acquiring the ports.
+3. In a separately approved boot-only exercise, stop at READY. Do not
+   send EFUN. The [power sequence](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L430-L480)
+   can clear platform flight mode before userspace sends a radio command.
+   Treat SIM access and RF activity as possible even without EFUN.
+4. Check that the [boot-time clock request](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L685-L694)
+   was released. Use the [paired monitor](power.md#cellular-standby-on-debian)
+   to measure an authorized sleep. ModemManager will be the sole AT and
+   MIPC owner for subsequent registration. Leave the original Android
+   partitions unmounted and the two-entry recovery path intact.
 
 #### ARM64 plugin baseline
 
@@ -562,8 +595,9 @@ for a Bluetooth keyboard or cellular data.
 
 ## Modem power experiment
 
-Two [RAM test profiles](ram-window.md) now exercise the storage
-boundary ahead of a possible LK modem shutdown. The normal CCCI profile
-remains passive. Neither test enables RPC, CCIF transport, SIM access,
-a data channel or network registration. The RAM window is synchronous
-and cannot be held across a pair of calibration RPCs.
+The [RAM guard](ram-window.md#handset-control-result) passed. The
+[shutdown trial](ram-window.md#handset-shutdown-attempt) rebooted
+unexpectedly and is excluded from board builds. The restored CCCI
+profile remains passive. Neither test enables RPC, CCIF transport,
+SIM access, a data channel or network registration. The RAM window is
+synchronous and cannot be held across a pair of calibration RPCs.

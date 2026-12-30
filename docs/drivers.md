@@ -358,10 +358,15 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   across a [timed battery wake](power.md#passive-ccci-sleep-result).
   No data channel, modem power command or SIM operation was used.
 - [x] Check [factory CCCI and UFS module linkage](network.md#modem-power-and-ufs)
-  offline. The handling of reference clock calibration is still open.
+  offline. Live reference clock calibration remains unimplemented.
+- [x] Verify [RAM storage protection](ram-window.md#handset-control-result)
+  without switching modem power.
+- [ ] Identify the cause of the [unexpected reset](ram-window.md#handset-shutdown-attempt).
+  Keep the shutdown profile excluded from board builds.
 - [ ] Prepare an installable version with upgrade and removal tests.
   Check CCCI, DPMAIF, power,
-  SIM wiring and calibration storage. Start the modem offline first.
+  SIM wiring and calibration storage. Review [radio exposure during
+  boot](network.md#separating-modem-boot-from-registration) first.
   Keep original partitions unmounted and use a private disposable copy.
 - [ ] With permission for carrier use, test SIM1 registration, LTE IPv4,
   DNS, data transfer and route changes without losing Wi-Fi management.

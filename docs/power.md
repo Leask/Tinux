@@ -763,6 +763,47 @@ computer and the two typing results separately.
 The [RAM-only UFS and modem protocol](ram-window.md) adds a matched
 battery-only control and a separate MD shutdown trial. Use the passive
 probe as the fallback. The [handset control](ram-window.md#handset-control-result)
-slept for 19.061 seconds with zero 26 MHz and Vcore off ticks. The MD
-shutdown comparison still awaits hardware validation. Neither is part
-of the installed power policy.
+slept for 19.061 seconds with zero 26 MHz and Vcore off ticks. The
+[shutdown trial](ram-window.md#handset-shutdown-attempt) rebooted
+without a usable measurement. Keep that profile out of board builds.
+Neither trial forms part of the installed power policy.
+
+## Cellular standby on Debian
+
+Keep GNOME, logind and the existing power key policy. Use the
+[Serlk sleep broker](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/powerd/README.md)
+as a reference for events. Do not add another writer to `/sys/power/state`.
+The upstream [status report](https://github.com/Serlk/titan2-docs/blob/c5efd47f5de3e1d00cab8711050aed48f27332be/docs/STATUS.md)
+describes seven short sleeps with 74–83% residency and separate call and
+SMS wake tests. The registration state during the seven samples and
+standby current are unknown. Compare workloads before comparing results.
+
+For an approved installed-system trial, keep both reader files together
+in a trusted location on the test phone. Run
+`python3 -IB tools/titan2_md_sleep.py` with permission to read the existing
+CCCI debugfs FSM. It waits up to sixty awake seconds for one independently
+requested suspend. It does not mount debugfs, initiate sleep or send a
+modem command. Run it locally to avoid waking the phone with SSH traffic.
+It prints only selected status fields and stores no raw FSM dump.
+
+- Check [paired platform evidence](ram-window.md#paired-sleep-measurements)
+  and the CCCI interval on the same boot. An exception, transition,
+  busy reader, extra cycle or held boot clock invalidates a READY sample.
+- With passive CCCI, modem sleep duration is unavailable. Once READY, the
+  [driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L191-L221)
+  cannot distinguish continuous wakefulness from an unfinished sleep
+  when the record counter does not advance. Keep missing, unchanged or
+  clamped records unavailable. CCIF activity alone cannot identify a call.
+- Compare LK ownership, verified power-off, a completed boot before radio
+  commands, then authorized single-SIM registration and IMS. Track wake
+  failures, long-window battery use and missed calls alongside residency.
+  Never power-cycle the modem automatically at suspend.
+
+When cellular service is ready, use ModemManager events with logind
+inhibitors during call setup, ringing and calls. Bound the processing
+time for SMS and routine updates. Check GNOME lock-screen ringing, audio
+in both directions, message delivery, continued registration and return
+to sleep. This policy is a design target. On the restored phone the
+reader recognized the passive FSM and both initial LPM records at
+sequence zero. Paired intervals and READY behavior have only synthetic
+coverage. The reader does not enable telephony.

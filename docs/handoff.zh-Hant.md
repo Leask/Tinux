@@ -44,7 +44,7 @@
 
 [側鍵版](graphics.md#physical-pointer-buttons)將上方 Func1 對應為左鍵，下方 Func2 對應為右鍵。保留原來的紅外線版。只改裝置樹的版本只能用右鍵。[MT6363 按鍵中斷修正](graphics.md#mt6363-key-interrupts)在兩組按下和放開中斷就緒後完成一次 RCS 通知。實機從 Fastboot 重啟後，無輪詢版已收到 Func1 和電源鍵成對的按下及放開中斷。保留已核驗、鍵位相同的診斷版以便回退。若要還原成原始鍵碼，請先恢復觸控板點按。
 
-無輪詢版拔線冷啟動後，兩鍵中斷均正常。[兩次短暫休眠](power.md#battery-suspend-and-wake)分別由 RTC 鬧鐘和電源鍵喚醒，實際休眠 29.036 和 16.579 秒。兩次的 26 MHz 時鐘與核心供電都未關閉。先核對[休眠深度](power.md#sleep-depth)再延長測試。維持關閉閒置休眠。登入 GNOME 後已選用[短按電源鍵直接休眠](graphics.md#idle-and-lock-defaults)，GDM 保留選單。準備休眠時和喚醒後三秒內的短按可能沒有反應。[SSPM 版](power.md#sspm-and-scmi)已通過一次 20 秒鬧鐘測試，實際休眠 17.619 秒，仍未進入最低功耗狀態。[MCUPM 版](power.md#mcupm-time-base)和 [UFS 保留狀態版](power.md#ufs-retention-trial)也各通過一次定時喚醒。實機目前在開放 userdata 寫入前等待 UFS 控制器休眠，再以直接讀取方式核對五段 GPT。請保留已簽署的回退映像。入睡時已無 UFS 時鐘阻擋，但 26 MHz 和核心供電仍未關閉。下一步[核對數據機請求](power.md#next-sleep-comparison)，先不強制關閉時鐘、不切換數據機供電、不遮蔽硬體請求。目前的 [CCCI 偵測版](network.md#passive-modem-probe)已通過一次開機及[一次拔線定時喚醒](power.md#passive-ccci-sleep-result)。入睡與喚醒時數據機均為 `lk-owned`，兩項關閉時間仍是零。保留前一版 UFS 映像供回退。實測數據機供電前先核對[原廠模組對 UFS 的依賴](network.md#modem-power-and-ufs)。尚未由 Linux 接管數據機或測試入網。
+無輪詢版拔線冷啟動後，兩鍵中斷均正常。[兩次短暫休眠](power.md#battery-suspend-and-wake)分別由 RTC 鬧鐘和電源鍵喚醒，實際休眠 29.036 和 16.579 秒。兩次的 26 MHz 時鐘與核心供電都未關閉。先核對[休眠深度](power.md#sleep-depth)再延長測試。維持關閉閒置休眠。登入 GNOME 後已選用[短按電源鍵直接休眠](graphics.md#idle-and-lock-defaults)，GDM 保留選單。準備休眠時和喚醒後三秒內的短按可能沒有反應。[SSPM 版](power.md#sspm-and-scmi)已通過一次 20 秒鬧鐘測試，實際休眠 17.619 秒，仍未進入最低功耗狀態。[MCUPM 版](power.md#mcupm-time-base)和 [UFS 保留狀態版](power.md#ufs-retention-trial)也各通過一次定時喚醒。實機目前在開放 userdata 寫入前等待 UFS 控制器休眠，再以直接讀取方式核對五段 GPT。請保留已簽署的回退映像。入睡時已無 UFS 時鐘阻擋，但 26 MHz 和核心供電仍未關閉。下一步[核對數據機請求](power.md#next-sleep-comparison)，先不強制關閉時鐘、不切換數據機供電、不遮蔽硬體請求。目前的 [CCCI 偵測版](network.md#passive-modem-probe)已通過一次開機及[一次拔線定時喚醒](power.md#passive-ccci-sleep-result)。入睡與喚醒時數據機均為 `lk-owned`，兩項關閉時間仍是零。保留前一版 UFS 映像供回退。實測數據機供電前先核對[原廠模組對 UFS 的依賴](network.md#modem-power-and-ufs)。此偵測版由原廠開機程式維持數據機供電，尚未測試入網。
 
 用[完整驗收清單](drivers.md)追蹤標準版 Titan 2，這一輪排除 DisplayLink。保留已實測的三項藍牙版作為回退映像。每次只改一組可回退的功能，記下測試條件、實際結果與缺口。編譯通過、實機辨認、應用程式可用分開記錄。
 
@@ -97,6 +97,8 @@
 
 ## RAM 供電對照
 
-[實機保護版](ram-window.md#handset-control-result)已通過。電池供電、加密磁碟未解鎖，休眠 19.061 秒，前後兩次 GPT 重讀成功。26 MHz 與 Vcore 的關閉計數均為零，仍有數據機資源請求。這次已還原兩項選單的 CCCI 偵測版，並以 SSH 核對原核心與系統狀態。
+[實機保護版](ram-window.md#handset-control-result)已通過。電池供電、加密磁碟未解鎖，休眠 19.061 秒，前後兩次 GPT 重讀成功。26 MHz 與 Vcore 的關閉計數均為零。該版只在喚醒時記下數據機資源請求，無法判定整段休眠期間的狀態。這次已還原兩項選單的 CCCI 偵測版，並以 SSH 核對原核心與系統狀態。
 
-下一次若要測關閉數據機的對照版，須另行確認。臨時選單預選 Debian，等候手動選擇，第三項只用 RAM，不輸入磁碟密語。對照版只接管已供電的數據機並嘗試關閉，接管過程仍可能寫入供電設定。不要啟動數據機、讀 SIM 或註冊行動網路。
+另一次[關閉數據機的 RAM 對照](ram-window.md#handset-shutdown-attempt)在拔線後意外重啟。沒有確認最後完成的階段，也沒有可歸因的崩潰紀錄。無法確認數據機是否已斷電或系統是否已休眠。已用 Fastboot 還原兩項選單版，並透過 SSH 核對原核心、被動 CCCI、GNOME、UFS 重讀和 Btrfs 裝置錯誤計數。
+
+請勿重試失敗映像。建置工具已拒絕產生該實機版本。先離線核對 CCIF 時鐘和執行期電源管理順序。新版保護測試增加畫面標記，分別核對入睡和喚醒時的請求，尚待另行核准實機驗證。維持數據機供電控制關閉，不啟動數據機、不讀 SIM、不註冊行動網路。

@@ -6,13 +6,9 @@ import subprocess
 from boot_ram import check_file
 from crypt_menu import INSTALL_ONLY
 from titan2_ccci import MODEM, PROBE_TREE
-from titan2_gauge import read_property
 from ufs_inventory import require
 
 TOOLS = Path(__file__).resolve().parent
-CONTROLLER = '/soc@0/syscon@1c001000/power-controller'
-DOMAIN = CONTROLLER + '/power-domain@0'
-LINK = 'mediatek,modem-power-domain'
 MARKER = 'tinux,ram-window'
 KERNEL = '95bb2cbc0933c7eb90cda694154022a21e78f0f51de275fe35a4a5afeb392c9d'
 TREES = {
@@ -27,8 +23,11 @@ def program(mode: str, retention: bytes) -> bytes:
     require(retention.count(anchor) == 1, 'unexpected idle/readback order')
     idle, readback = retention.split(anchor)
     template = (TOOLS / 'ram_window.sh').read_bytes()
+    report = (TOOLS / 'titan2_lpm.sh').read_bytes()
+    require(template.count(b'@LPM@') == 1, 'missing sleep report')
     return (template.replace(b'@MODE@', mode.encode())
             .replace(b'@RESULT@', b'lk' if mode == 'guard' else b'off')
+            .replace(b'@LPM@', report.rstrip())
             .replace(b'@IDLE@', idle.rstrip())
             .replace(b'@READBACK@', anchor + readback.rstrip()))
 
@@ -50,20 +49,12 @@ def add_entry(menu: bytes, mode: str) -> bytes:
 
 
 def make_tree(base: Path, output: Path, mode: str) -> None:
-    require(mode in TREES, 'unknown RAM profile')
+    # The shutdown image reset the handset. Retain its identity for
+    # offline inspection, but never reproduce that board configuration.
+    require(mode == 'guard', 'only the UFS guard is qualified for packaging')
     check_file(base, PROBE_TREE)
     with output.open('xb') as stream:
         stream.write(base.read_bytes())
-    if mode == 'off':
-        # Same provider as the board MD overlay, without SIM, ADC or DPMAIF.
-        handle = read_property(base, CONTROLLER, 'phandle', 'u')
-        require(handle == '37', 'unexpected SPM phandle')
-        subprocess.run(['fdtput', '-c', output, DOMAIN], check=True)
-        for key in ('reg', '#power-domain-cells'):
-            subprocess.run(['fdtput', '-t', 'u', output, DOMAIN, key, '0'],
-                           check=True)
-        subprocess.run(['fdtput', '-t', 'u', output, MODEM, LINK, handle, '0'],
-                       check=True)
     subprocess.run(['fdtput', '-t', 's', output, MODEM, MARKER, mode],
                    check=True)
     check_file(output, TREES[mode])

@@ -13,7 +13,11 @@ CASES = {
     'ram-off': ('off', b'TINUX_RAM_OK off'),
     'ram-denied': ('off', b'TINUX_REJECT window'),
     'ram-rtc-busy': ('off', b'TINUX_REJECT rtc'),
+    'ram-refused': ('guard', b'TINUX_REJECT suspend'),
     'ram-returned': ('off', b'TINUX_REJECT wake'),
+    'ram-stale': ('off', b'TINUX_REJECT lpm'),
+    'ram-idle': ('guard', b'TINUX_REJECT lpm'),
+    'ram-prior': ('off', b'TINUX_REJECT rtc'),
     'ram-corrupt': ('guard', b'TINUX_REJECT ufs-readback'),
 }
 
@@ -36,7 +40,8 @@ echo 0 > /run/pm/suspend_stats/fail
 echo 0 > /run/lpm/suspends
 echo Y > /run/abort
 echo N > /run/force
-: > /run/lpm/last_wake
+echo 'seq 0' > /run/lpm/last_entry
+echo 'seq 0' > /run/lpm/last_wake
 : > "$md/tinux_window"
 passive() { test -f /tinux-virtual; }
 battery() { test -f /tinux-virtual; }
@@ -48,7 +53,10 @@ echo 120 > "$rtc/since_epoch"
 : > "$rtc/wakealarm"
 echo 1 > /run/pm/suspend_stats/success
 echo 1 > /run/lpm/suspends
+printf '%s\n' 'seq 1' 'requests md(26m,vcore) conn(emi)' 'sw_requests none' \
+    > /run/lpm/last_entry
 printf '%s\n' 'seq 1' 'sources RTC' 'requests none' 'abort_reason 0' \
+    'bl31_path suspend' 'timer_out 622592' \
     'slept_ms 19000' '26m_off_ticks 0' 'vcore_off_ticks 0' 'deepest 0' \
     > /run/lpm/last_wake
 '''
@@ -72,7 +80,19 @@ def fixture(phase: str) -> bytes:
     setup = FAKE
     if phase == 'ram-rtc-busy':
         setup += 'echo 900 > "$rtc/wakealarm"\n'
-    wake = WAKE
+    wake = 'false' if phase == 'ram-refused' else WAKE
+    if phase == 'ram-prior':
+        setup += "echo 'seq 1' > /run/lpm/last_entry\n"
+    if phase == 'ram-stale':
+        wake = wake.replace("'seq 1'", "'seq 0'", 1)
+    if phase == 'ram-idle':
+        wake = wake.replace('bl31_path suspend', 'bl31_path idle')
+    if phase == 'ram-off':
+        # Synthetic positive signal to exercise the parser, not a prediction.
+        wake = wake.replace('md(26m,vcore) conn(emi)', 'none')
+        wake = wake.replace('26m_off_ticks 0', '26m_off_ticks 466944')
+        wake = wake.replace('vcore_off_ticks 0', 'vcore_off_ticks 311296')
+        wake = wake.replace('deepest 0', 'deepest 1')
     if phase == 'ram-returned':
         wake += 'echo lk > "$md/tinux_window"\n'
     status = 'unknown' if phase == 'ram-denied' else 'lk' if mode == 'guard' else 'off'
@@ -121,8 +141,39 @@ def verify_window(phase: str, report: bytes) -> None:
     require(report.count(b'TINUX_RAM_OK') == int(success) and
             report.count(b'TINUX_REJECT') == int(not success),
             'unexpected RAM result')
-    slept = success or phase == 'ram-returned'
-    require(report.count(b'TINUX_RAM_SLEEP') == int(slept),
-            'unexpected suspend')
+    paired = success or phase in ('ram-stale', 'ram-idle')
+    returned = paired or phase == 'ram-returned'
+    attempted = returned or phase == 'ram-refused'
+    entered = phase not in ('ram-rtc-busy', 'ram-prior')
+    checkpoints = [
+        (b'TINUX_RAM_BATTERY_OK', True),
+        (b'TINUX_WINDOW_BEGIN', entered),
+        (b'TINUX_WINDOW_OK', entered and phase != 'ram-denied'),
+        (b'TINUX_RAM_SLEEP', attempted),
+        (b'TINUX_RAM_SUSPEND_RETURN', returned),
+    ]
+    previous = -1
+    for marker, present in checkpoints:
+        require(report.count(marker) == int(present), 'wrong RAM checkpoint')
+        if present:
+            position = report.index(marker)
+            require(position > previous, 'out-of-order RAM checkpoint')
+            previous = position
     reads = report.count(b'TINUX_UFS_READBACK_OK')
-    require(reads == (2 if success else int(slept)), 'wrong readback count')
+    require(reads == (2 if paired else int(attempted)), 'wrong readback count')
+
+    if success:
+        for line in (b'seq 1 bl31_path suspend', b'entry_sw none',
+                     b'wake_requests none', b'sources RTC',
+                     b'timer_out 622592 slept_ms 19000'):
+            require(line in report.splitlines(), 'missing paired evidence')
+        evidence = {
+            'ram-guard': (b'entry_requests md(26m,vcore) conn(emi)',
+                          b'26m_off_ticks 0 (0.00%)',
+                          b'vcore_off_ticks 0 (0.00%)', b'deepest 0'),
+            'ram-off': (b'entry_requests none',
+                        b'26m_off_ticks 466944 (75.00%)',
+                        b'vcore_off_ticks 311296 (50.00%)', b'deepest 1'),
+        }
+        for line in evidence[phase]:
+            require(line in report.splitlines(), 'wrong residency report')
