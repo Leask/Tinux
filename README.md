@@ -184,6 +184,8 @@ all five modem-side clock channels asserted FPM at both suspend
 boundaries. The UFS channel was clear. Both storage checks passed, but
 the 26 MHz and Vcore off counters stayed at zero. The modem sleep record
 was unusable and the bootloader still owns the modem.
+A [follow-up attempt](docs/ram-window.md#handset-attempt-with-separate-sleep-record-states)
+yielded no readable result. The two-entry image was restored and verified.
 
 The [offline handoff](docs/network.md#release-the-clock-before-publishing-ready)
 checks modem power and the CCIF clock reply before reporting READY.

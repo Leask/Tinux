@@ -179,7 +179,7 @@ establish how the modem responds on the handset.
 
 ### Paired observations during passive attach
 
-The attach trial still refuses every MD power transition. It does not acquire or release a runtime PM reference. The same provider checks the physical power and isolation bits twice while UFS is held in Hibern8. The two INFRA protection enables must both read zero (`en=00`), as must the three protection status fields. The [factory driver comparison](network.md#checking-the-request-behind-each-protection-ack) identified the EMI enable readback used in the switching path. The revised lab reader checks both request bits at `0x80` as well as both status bits at `0x8c`. It reports `emi_en=0` only when both request bits are clear. Either bit set rejects the sample even with a clear status. The controller, mask and SET, CLEAR and status offsets must match the pinned group before the read. No alternate address is tried. This extra read has only been exercised with synthetic registers.
+The attach trial still refuses every MD power transition. It does not acquire or release a runtime PM reference. The same provider checks the physical power and isolation bits twice while UFS is held in Hibern8. The two INFRA protection enables must both read zero (`en=00`), as must the three protection status fields. The [factory driver comparison](network.md#checking-the-request-behind-each-protection-ack) identified the EMI enable readback used in the switching path. The revised lab reader checks both request bits at `0x80` as well as both status bits at `0x8c`. It reports `emi_en=0` only when both request bits are clear. Either bit set rejects the sample even with a clear status. The controller, mask and SET, CLEAR and status offsets must match the pinned group before the read. No alternate address is tried. Only the synthetic tests have confirmed the value of this extra read.
 
 Read the following lines from the same run after the post-wake GPT readback.
 
@@ -212,10 +212,24 @@ blocker or show that it is safe to remove power.
 The tested build printed `TINUX_LP invalid`. It mapped the record at
 entry, but skipped the wake read if entry validation failed. No modem
 sleep duration or failing edge can be recovered from that result. This
-build did not sample EMI enable. Both that check and the new low-power
-record labels have only been exercised offline. After restoring the two-entry
-image, the live boot partition matched both rollback copies. The
-encrypted desktop, storage and passive CCCI checks passed.
+build did not sample EMI enable. After restoring the two-entry image,
+the live boot partition matched both rollback copies. The encrypted
+desktop, storage and passive CCCI checks passed.
+
+### Handset attempt with separate sleep record states
+
+The next trial temporarily replaced only `boot_a` on the standard
+Titan 2 (worldwide TEE V01.00.14). This build checks `emi_en` and can
+identify which modem sleep sample failed validation. The operator saw
+the screen change too quickly to read the result. No final marker or
+measurements were recovered. We cannot tell whether this run reached
+suspend, returned, rejected a check or restarted. Leave it out of the
+timing table. The 19.311 s observation belongs to the previous build.
+
+The restored two-entry `boot_a` matched both recovery copies. The
+original kernel, encrypted storage, GNOME login and passive modem
+configuration passed the post-restore checks. The [longer result
+display](#recognizing-a-single-ram-test) has only been tested offline.
 
 ## Passive attachment on the handset
 
@@ -291,8 +305,9 @@ Select only the agreed third entry. Leave the cable connected while
 and the separate unplug instruction. Unplug the phone when prompted and
 leave it still. There is no passphrase prompt in the test. Note the final
 stage, wake sources, request summary, `slept_ms`, `26m_off_ticks`,
-`vcore_off_ticks` and `deepest`. The test displays the result for about
-25 seconds and requests poweroff. It does not persist a log. Stop on any
+`vcore_off_ticks` and `deepest`. For attach, capture both MD samples,
+the LP status and both RC rows. Leave the cable unplugged until poweroff.
+The result stays in RAM. Stop on any
 rejection, missing evidence, unexpected reboot, abnormal temperature or
 display failure. Restore the probe build through the stock Fastboot menu.
 Never use the shutdown trial to troubleshoot a failed control.
@@ -309,9 +324,20 @@ The earlier handset trials did not display these tags.
 - `SUSPEND REQUEST NEXT` marks intent. `RETURNED - CHECKING STORAGE`
   with the same tag indicates the suspend write returned successfully.
   Only the paired sleep record and both UFS checks qualify the run.
-- Capture the final `TINUX_RAM_OK guard` or `TINUX_REJECT` and any
-  counters. Both paths announce 25 and 5 seconds remaining, then
-  `REQUESTING POWER OFF`. The last line confirms intent only.
+- Capture the final `TINUX_RAM_OK` or `TINUX_REJECT` with its mode or
+  stage. A `RESULT` page repeats the verdict with the same tag. PASS
+  covers the test checks, including both storage readbacks. Check
+  `deepest` and both off counters separately to assess sleep depth.
+- After battery qualification and RTC cleanup, the page appears with
+  about 90, 60 and 30 seconds left. The display reuses the captured
+  samples. A rejected check shows its stage and, for an unexpected but
+  well-formed MD status, the values that failed the check.
+- Before battery qualification or on an RTC preflight or cleanup
+  failure, the display keeps the shorter 25-second limit. After battery
+  qualification, every five seconds the script checks for a cable,
+  charging, invalid readings, low capacity or unsafe temperature. A
+  failed check ends the wait. A normal countdown includes a five-second
+  warning. `REQUESTING POWER OFF` confirms intent only.
 - A fresh boot logo or menu without a manual start is evidence of
   another boot. A dark screen alone leaves the outcome unknown.
   If there is no visible return after 60 seconds, stop and report the
@@ -322,6 +348,16 @@ rescue. The RAM cases checked the tag sequence and result order, recorded
 zero writes and matched the entire synthetic user LUN each time. The
 fixture shortens the countdown and simulates PM. It cannot verify panel
 behavior or physical sleep.
+
+The updated ARM64 suite passed 36 boots, including 34 RAM cases with
+zero writes and identical full synthetic user LUNs. The fixtures count
+five-second intervals without waiting. A separate host run used real
+delays with simulated battery and modem data. The three result pages
+appeared at 0, 30 and 60 seconds and the wait ended at 90 seconds.
+The 12 encrypted boot scenarios passed separately. Offline checks of
+the signed candidate verified the original Debian and USB Rescue files,
+normal device tree and unchanged passive attach device tree. A kernel
+reset or an unavailable display can still prevent a result from being seen.
 
 ## Original control build results
 

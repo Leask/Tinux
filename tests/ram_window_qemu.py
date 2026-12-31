@@ -189,8 +189,10 @@ echo 'tinux_rc 100001/100000/100001/000001' >> /run/lpm/last_entry
         status = 'unknown'
     for old, new in (
         ('test ! -e /tinux-virtual', 'test -f /tinux-virtual'),
-        ('    sleep 5\n', ''),
-        ('    sleep 20', r"""echo "TINUX_FAKE_RTC $(cat "$rtc/wakealarm")end" """),
+        ('        sleep 5\n', '        echo TINUX_FAKE_DELAY\n'),
+        ('    show_result\n',
+         '    echo "TINUX_FAKE_RTC $(cat "$rtc/wakealarm")end"\n'
+         '    show_result\n'),
         ('echo 0 > "$rtc/wakealarm" ||', ': > "$rtc/wakealarm" ||'),
         ('sleep 3\nbattery', 'battery'),
         ('test "$kind" = board', 'test "$kind" = pci'),
@@ -224,7 +226,8 @@ def prepare_window(args, phase: str):
     return folder, pack(args, folder, initrd, config, True)
 
 
-def verify_progress(report: bytes, attempted: bool, returned: bool) -> None:
+def verify_progress(report: bytes, attempted: bool, returned: bool,
+                    extended: bool) -> None:
     """Ensure the screen identifies a single run and its shutdown intent."""
     labels = [b'RAM TEST']
     if b'unplug USB now' in report:
@@ -233,7 +236,9 @@ def verify_progress(report: bytes, attempted: bool, returned: bool) -> None:
         labels.append(b'SUSPEND REQUEST NEXT')
     if returned:
         labels.append(b'RETURNED - CHECKING STORAGE')
-    labels += [b'POWER OFF IN 25s', b'POWER OFF IN 5s', b'REQUESTING POWER OFF']
+    times = (90, 60, 30, 5) if extended else (25, 5)
+    labels += [f'POWER OFF IN {n}s'.encode() for n in times]
+    labels.append(b'REQUESTING POWER OFF')
     seen = [s for s in report.splitlines() if s.startswith(b'TINUX_RUN ')]
     require(bool(seen), 'no RAM run markers')
     first = re.fullmatch(rb'TINUX_RUN ([0-9a-f]{8}) - RAM TEST', seen[0])
@@ -264,9 +269,20 @@ def verify_window(phase: str, report: bytes) -> None:
     entered = ready and phase not in ('ram-rtc-busy', 'ram-prior',
                                       'ram-apu-window')
     require(report.count(b'unplug USB now') == int(ready), 'unplug prompt')
-    verify_progress(report, attempted, returned)
-    require(report.index(expected) < report.index(b'POWER OFF IN 25s'),
+    extended = ready and phase not in (
+        'ram-rtc-busy', 'ram-prior', 'ram-apu-replaced')
+    verify_progress(report, attempted, returned, extended)
+    require(report.index(expected) < report.index(b'POWER OFF IN '),
             'RAM result after shutdown prompt')
+    require(report.splitlines().count(b'TINUX_FAKE_DELAY') ==
+            (18 if extended else 5), 'wrong photo duration')
+    tag = report.split(b'TINUX_RUN ', 1)[1].split(b' ', 1)[0]
+    result = (b'PASS   UFS readbacks 2/2' if success
+              else expected.removeprefix(b'TINUX_'))
+    title = b'   '.join((b'RESULT ' + tag, CASES[phase][0].encode(), result))
+    photos = [s for s in report.splitlines() if s.startswith(b'RESULT ')]
+    require(photos == [title] * (3 if extended else 1), 'photo verdict')
+    require(report.index(expected) < report.index(title), 'early photo')
     allowed = entered and phase not in ('ram-denied', 'ram-attach-busy')
     checkpoints = [
         (b'TINUX_RAM_APU_WAIT', True),
@@ -329,6 +345,9 @@ def verify_window(phase: str, report: bytes) -> None:
                          b'TINUX_RC entry 100001/100000/100001/000001',
                          b'TINUX_RC wake  000001/000001/000001/000000'],
                 'incorrect modem or clock pair')
+        for line in pair:
+            require(report.splitlines().count(line.removeprefix(b'TINUX_'))
+                    == 3, 'missing modem evidence on photo page')
         require(report.index(pair[0]) > report.rindex(b'TINUX_UFS_READBACK_OK'),
                 'pair exposed before post-wake readback')
     else:
@@ -348,3 +367,14 @@ def verify_window(phase: str, report: bytes) -> None:
         }
         for line in evidence['ram-off' if phase == 'ram-off' else 'ram-guard']:
             require(line in report.splitlines(), 'wrong residency report')
+        for line in wanted:
+            require(report.splitlines().count(line.removeprefix(b'TINUX_'))
+                    == 3, 'missing MD sample on photo page')
+        off = phase == 'ram-off'
+        for line in (
+            b'slept_ms 19000   timer_out 622592   deepest ' +
+            (b'1' if off else b'0'),
+            (b'26m_off_ticks 466944   vcore_off_ticks 311296' if off else
+             b'26m_off_ticks 0   vcore_off_ticks 0'),
+        ):
+            require(report.splitlines().count(line) == 3, 'photo counters')

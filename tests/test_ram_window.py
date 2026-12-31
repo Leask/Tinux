@@ -378,20 +378,138 @@ next="$2"
         lines = [b'TINUX_RUN abcd0123 - ' + s for s in (
             b'RAM TEST', b'EXPECT DARK SCREEN FOR ABOUT 20s',
             b'SUSPEND REQUEST NEXT', b'RETURNED - CHECKING STORAGE',
-            b'POWER OFF IN 25s', b'POWER OFF IN 5s', b'REQUESTING POWER OFF')]
+            b'POWER OFF IN 90s', b'POWER OFF IN 60s', b'POWER OFF IN 30s',
+            b'POWER OFF IN 5s', b'REQUESTING POWER OFF')]
         lines.insert(2, b'TINUX RAM guard - unplug USB now')
         report = b'\n'.join(lines)
-        verify_progress(report, True, True)
-        verify_progress(b'\n'.join(lines[:1] + lines[-3:]), False, False)
+        verify_progress(report, True, True, True)
+        early = [lines[0], b'TINUX_RUN abcd0123 - POWER OFF IN 25s']
+        verify_progress(b'\n'.join(early + lines[-2:]), False, False, False)
         for invalid in (b'', report + b'\n' + report,
                         report.replace(b'abcd0123', b'1234abcd', 1),
                         report.replace(b'abcd0123', b'unknown'),
                         b'\n'.join(lines[:-1]),
                         b'\n'.join(lines[:4] + lines[-3:])):
             with self.assertRaises(ValueError):
-                verify_progress(invalid, True, True)
+                verify_progress(invalid, True, True, True)
         with self.assertRaises(ValueError):
-            verify_progress(report, True, False)
+            verify_progress(report, True, False, True)
+
+    def test_photo_shutdown(self):
+        script = (TOOLS / 'ram_window.sh').read_text()
+        functions = script[script.index('disarm() {'):
+                           script.index('passive() {')]
+        # Never run the actual poweroff, sysrq or any sysfs accesses.
+        functions = functions[:functions.index('    poweroff -f')]
+        functions += '    echo POWEROFF\n}\n'
+        functions += script[script.index('battery() {'):
+                            script.index('# Read as PID 1')]
+        functions = functions.replace('/sys/class/', './fixture/')
+        shell = r"""
+set -eu
+run=abcd0123
+mode=attach
+step=$1
+fault=$2
+cut=$3
+elapsed=0
+alarm=
+rtc=fixture
+battery_seen=yes
+md_fault=
+md_before=first
+md_after=second
+before=md
+after=md
+sources=RTC
+ms=19000
+total=622592
+deepest=0
+clock=0
+core=0
+lp=unchanged
+rc_entry=entry
+rc_wake=wake
+case "$step" in
+    apu-stage) battery_seen=no ;;
+    alarm) alarm=12 ;;
+    md-status-before) md_fault='emi_en=2' ;;
+esac
+cat() {
+    if [ "$elapsed" -ge "$cut" ]; then
+        case "$fault/$1" in
+            low/*/capacity) echo 25; return ;;
+            invalid/*/capacity) echo 101; return ;;
+            bad/*/temp) echo bad; return ;;
+            cold/*/temp) echo 150; return ;;
+            hot/*/temp) echo 400; return ;;
+            cable/*/role) echo device; return ;;
+            online/*/online) echo 1; return ;;
+            charging/*/status) echo Charging; return ;;
+            missing/*/temp) return 1 ;;
+        esac
+    fi
+    case "$1" in
+        */wakealarm) echo 13 ;;
+        */role) echo none ;;
+        */online) echo 0 ;;
+        */status) echo Discharging ;;
+        */capacity) echo 94 ;;
+        */temp) echo 268 ;;
+        *) return 1 ;;
+    esac
+}
+sleep() {
+    test "$1" = 5
+    if [ "$fault" = sleep ]; then return 1; fi
+    elapsed=$((elapsed + 5))
+    echo "TICK $elapsed"
+}
+"""
+
+        shell += functions + """trap 'finish "$?"' 0
+exit "$4"
+"""
+
+        def check(step, fault, cut, duration, code=0):
+            with tempfile.TemporaryDirectory() as tmp:
+                run = subprocess.run(
+                    ['sh', '-c', shell, 'photo', step, fault, str(cut),
+                     str(code)], cwd=tmp, text=True, capture_output=True,
+                    timeout=5)
+            self.assertEqual(run.returncode, code, run.stderr)
+            lines = run.stdout.splitlines()
+            ticks = [s for s in lines if s.startswith('TICK ')]
+            expected = [f'TICK {t}' for t in range(5, duration + 1, 5)]
+            self.assertEqual(ticks, expected)
+            self.assertEqual(lines[-2:], [
+                'TINUX_RUN abcd0123 - REQUESTING POWER OFF', 'POWEROFF'])
+            markers = ('TINUX_RAM_OK ', 'TINUX_REJECT ')
+            self.assertEqual(sum(s.startswith(markers) for s in lines), 1)
+            return lines
+
+        good = check('done', '', 0, 90)
+        self.assertEqual(good.count('LP unchanged'), 3)
+        self.assertEqual(good.count('MD before first'), 3)
+        self.assertEqual(good.count('MD after second'), 3)
+        self.assertIn('TINUX_RAM_OK attach', good)
+        bad = check('md-status-before', '', 0, 90, 1)
+        self.assertEqual(bad.count('MD emi_en=2'), 3)
+        self.assertNotIn('LP unchanged', bad)
+        self.assertIn('TINUX_REJECT md-status-before', bad)
+        self.assertIn('TINUX_REJECT result', check('done', '', 0, 90, 1))
+        early = check('apu-stage', '', 0, 25, 1)
+        self.assertIn('TINUX_RUN abcd0123 - POWER OFF IN 25s', early)
+        busy = check('alarm', '', 0, 25, 1)
+        self.assertEqual(busy[:2], ['TINUX_RTC_BUSY', 'TINUX_REJECT rtc-disarm'])
+        check('done', 'sleep', 0, 0)
+        for fault in ('low', 'invalid', 'bad', 'cold', 'hot', 'cable',
+                      'online', 'charging', 'missing'):
+            with self.subTest(fault=fault):
+                short = check('done', fault, 10, 10)
+                self.assertIn(
+                    'Ending display - battery or cable changed', short)
+        check('done', 'hot', 60, 60)
 
     def test_sleep_record_filter(self):
         script = (TOOLS / 'ram_window.sh').read_text()

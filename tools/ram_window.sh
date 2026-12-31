@@ -15,6 +15,8 @@ md_expected=@RESULT@
 enabled=no
 opened=no
 install=no
+battery_seen=no
+md_fault=
 
 apu=/sys/bus/platform/drivers/mtk-apu-pwr/190f0000.system-controller/stage
 apu_ready='r done, w used, r used, RISC-V deep idle, automatic run'
@@ -58,6 +60,57 @@ disarm() {
     alarm=
 }
 
+# Repeat only fixed labels and checked measurements. Never re-read the
+# modem or the sleep records here. The original machine markers stay unique.
+photo() {
+    if [ "$step" != done ]; then
+        echo "RESULT $run   $mode   REJECT $step"
+        if [ -n "$md_fault" ]; then echo "MD $md_fault"; fi
+        return 0
+    fi
+    echo "RESULT $run   $mode   PASS   UFS readbacks 2/2"
+    if [ "$mode" != off ]; then
+        echo "MD before $md_before"
+        echo "MD after $md_after"
+    fi
+    printf 'entry %s\nwake %s\nsources %s\n' "$before" "$after" "$sources"
+    echo "slept_ms $ms   timer_out $total   deepest $deepest"
+    echo "26m_off_ticks $clock   vcore_off_ticks $core"
+    if [ "$mode" = attach ]; then
+        echo "LP $lp"
+        echo "RC entry $rc_entry"
+        echo "RC wake  $rc_wake"
+    fi
+}
+
+# A bounded photo interval after RTC cleanup. Keep the short exit for
+# early failures. A display failure must not interrupt PID 1 shutdown.
+show_result() (
+    set -eu
+    duration=25
+    case "$battery_seen/$step" in
+        yes/rtc|yes/rtc-disarm) ;;
+        yes/*) duration=90 ;;
+    esac
+    remaining=$duration
+    while [ "$remaining" -gt 0 ]; do
+        case "$remaining" in
+            "$duration"|60|30) photo ;;
+        esac
+        if [ "$battery_seen" = yes ] && ! battery; then
+            echo 'Ending display - battery or cable changed'
+            exit 1
+        fi
+        case "$remaining" in
+            "$duration"|60|30|5)
+                echo "TINUX_RUN $run - POWER OFF IN ${remaining}s"
+                ;;
+        esac
+        sleep 5
+        remaining=$((remaining - 5))
+    done
+)
+
 finish() {
     trap - 0
     set +e
@@ -65,15 +118,13 @@ finish() {
         echo TINUX_RTC_BUSY
         step=rtc-disarm
     fi
+    if [ "$step" = done ] && [ "$1" != 0 ]; then step=result; fi
     if [ "$step" = done ]; then
         echo "TINUX_RAM_OK $mode"
     else
         echo "TINUX_REJECT $step"
     fi
-    echo "TINUX_RUN $run - POWER OFF IN 25s"
-    sleep 20
-    echo "TINUX_RUN $run - POWER OFF IN 5s"
-    sleep 5
+    show_result
     echo "TINUX_RUN $run - REQUESTING POWER OFF"
     poweroff -f || echo o > /proc/sysrq-trigger
     while :; do sleep 1; done
@@ -98,13 +149,16 @@ passive() {
 }
 
 battery() {
-    test "$(cat /sys/class/usb_role/*/role)" = none
-    test "$(cat /sys/class/power_supply/mt6375*/online)" = 0
-    test "$(cat /sys/class/power_supply/sh366100-*/status)" = Discharging
-    test "$(cat /sys/class/power_supply/sh366100-*/capacity)" -gt 25
-    t=$(cat /sys/class/power_supply/sh366100-*/temp)
-    test "$t" -gt 150
-    test "$t" -lt 400
+    # Also called from the exit trap, where errexit does not apply.
+    test "$(cat /sys/class/usb_role/*/role)" = none || return 1
+    test "$(cat /sys/class/power_supply/mt6375*/online)" = 0 || return 1
+    test "$(cat /sys/class/power_supply/sh366100-*/status)" = Discharging ||
+        return 1
+    capacity=$(cat /sys/class/power_supply/sh366100-*/capacity) || return 1
+    t=$(cat /sys/class/power_supply/sh366100-*/temp) || return 1
+    case "$capacity$t" in *[!0-9]*) return 1 ;; esac
+    test "$capacity" -gt 25 && test "$capacity" -le 100 || return 1
+    test "$t" -gt 150 && test "$t" -lt 400 || return 1
 }
 
 # Read as PID 1 after each guard readback. The modem remains under LK.
@@ -115,8 +169,16 @@ observe_md() {
     test "$#" = 2
     test -r "$2"
     IFS= read -r sample < "$2"
+    printf '%s\n' "$sample" | grep -Eq \
+        '^req=[01] ack=[01] iso=[0-3] infra1=[01] infra=[01] emi=[0-3] en=[01]{2} emi_en=[0-3]$'
     echo "TINUX_MD $1 $sample"
+    md_fault=$sample
     test "$sample" = 'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0 en=00 emi_en=0'
+    case "$1" in
+        before) md_before=$sample ;;
+        after) md_after=$sample ;;
+    esac
+    md_fault=
 }
 
 # PID 1 alone may read the delta attribute. Check both RC rows before
@@ -165,7 +227,7 @@ confirm() {
     test "$result" = "$md_expected"
 }
 
-trap finish 0
+trap 'finish "$?"' 0
 mkdir -p /proc /sys /dev /run
 mount -t devtmpfs devtmpfs /dev
 mount -t proc proc /proc
@@ -221,6 +283,7 @@ for retry in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
 done
 sleep 3
 battery
+battery_seen=yes
 echo TINUX_RAM_BATTERY_OK
 step=rtc
 test "$(cat /sys/power/mem_sleep)" = '[s2idle]'
@@ -293,9 +356,10 @@ confirm
 observe_md after
 step=lpm
 test "$captured" = yes
-(
-    set -- /run/entry /run/wake 1
+# Keep validated counters in PID 1 for the final display.
+sleep_report() {
 @LPM@
-)
+}
+sleep_report /run/entry /run/wake 1
 if [ "$mode" = attach ]; then observe_pair; fi
 step=done

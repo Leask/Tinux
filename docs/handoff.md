@@ -402,8 +402,11 @@ the five MD-side FPM requests were asserted and UFS was clear. Both off
 counters were zero. The old `TINUX_LP invalid` cannot identify which sample
 failed. The revised lab reader reports each boundary separately and
 checks both [EMI request bits](network.md#checking-the-request-behind-each-protection-ack)
-at the offset used by the factory power driver. These changes have
-only been tested offline. The two-entry probe was restored and verified.
+at the offset used by the factory power driver. The [next handset
+attempt](ram-window.md#handset-attempt-with-separate-sleep-record-states)
+had no readable result. Neither the EMI state nor the new sleep sample
+labels were confirmed. The two-entry probe was restored and verified.
+The longer, battery-checked result display has passed offline tests only.
 Keep the retired shutdown image out of service.
 
 The [diskless shutdown test](network.md#holding-the-domain-through-storage-release)

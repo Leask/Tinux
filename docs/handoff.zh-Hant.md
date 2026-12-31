@@ -97,7 +97,7 @@
 
 ## RAM 供電對照
 
-[被動掛接實測](ram-window.md#handset-result-with-paired-clock-requests)兩次儲存讀回均通過。入睡與喚醒時，兩個 INFRA 保護啟用位均為零，數據機側五路 FPM 請求都有置位，UFS 沒有。26 MHz、Vcore 關閉計數均為零。舊版的 `TINUX_LP invalid` 無法定位哪次取樣失敗。新版會分別顯示兩端的狀態，並依[原廠電源驅動](network.md#checking-the-request-behind-each-protection-ack)核對兩個 EMI 請求位，目前只通過離線測試。手機已還原兩項版並核驗，請勿啟用之前的斷電映像。
+[被動掛接實測](ram-window.md#handset-result-with-paired-clock-requests)兩次儲存讀回均通過。入睡與喚醒時，兩個 INFRA 保護啟用位均為零，數據機側五路 FPM 請求都有置位，UFS 沒有。26 MHz、Vcore 關閉計數均為零。舊版的 `TINUX_LP invalid` 無法定位哪次取樣失敗。新版會分別顯示兩端的狀態，並依[原廠電源驅動](network.md#checking-the-request-behind-each-protection-ack)核對兩個 EMI 請求位。[後續實機測試](ram-window.md#handset-attempt-with-separate-sleep-record-states)未能讀到最後結果，無法判定休眠是否完成，也無法確認 EMI 和韌體取樣狀態。已還原兩項版並核驗。延長顯示及定期複查電池的版本只通過離線測試。請勿啟用之前的斷電映像。
 
 [實機保護版](ram-window.md#handset-control-result)已通過。電池供電、加密磁碟未解鎖，休眠 19.061 秒，前後兩次 GPT 重讀成功。26 MHz 與 Vcore 的關閉計數均為零。該版只在喚醒時記下數據機資源請求，無法判定整段休眠期間的狀態。這次已還原兩項選單的 CCCI 偵測版，並以 SSH 核對原核心與系統狀態。
 
