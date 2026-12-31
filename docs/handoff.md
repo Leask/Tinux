@@ -396,12 +396,15 @@ present and both off counters were zero. The restored two-entry probe
 matched both recovery copies. Keep the next ownership and failure
 recovery tests offline. Do not assume this validates an active start.
 
-The next [passive attachment](ram-window.md#paired-observations-during-passive-attach)
-adds the two INFRA enables, modem firmware counters and per-channel clock
-requests. Record `TINUX_LP`, both `TINUX_RC` rows and the full sleep result.
-The previous handset run predates these checks. An unchanged counter
-leaves the modem sleep duration unknown. Restore the two-entry probe
-after one attempt. Never select the retired shutdown image.
+The [paired passive trial](ram-window.md#handset-result-with-paired-clock-requests)
+passed both storage checks. At both boundaries the INFRA enables were clear,
+the five MD-side FPM requests were asserted and UFS was clear. Both off
+counters were zero. The old `TINUX_LP invalid` cannot identify which sample
+failed. The revised lab reader reports each boundary separately and
+checks both [EMI request bits](network.md#checking-the-request-behind-each-protection-ack)
+at the offset used by the factory power driver. These changes have
+only been tested offline. The two-entry probe was restored and verified.
+Keep the retired shutdown image out of service.
 
 The [diskless shutdown test](network.md#holding-the-domain-through-storage-release)
 reproduced a resume after verified power loss. A per-consumer runtime

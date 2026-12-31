@@ -102,7 +102,7 @@ PID 1 can request a sample. Normal Debian and USB Rescue have no
 observer interface.
 
 After each successful direct GPT comparison the RAM script checks
-the device again. The [provider](../tools/md_status.c) reads seven
+the device again. The [provider](../tools/md_status.c) reads eight
 registers twice per sample, without polling, changing clocks or
 writing back. Only masked fields reach the console. The two samples
 bracket the requested sleep, with UFS already readable. They cannot
@@ -116,6 +116,7 @@ observe the power state during sleep.
 | `infra1`, `infra` | Two infrastructure protection groups | 0, 0 |
 | `emi` | EMI protection, both bits | 0 |
 | `en` | INFRA 1 and INFRA enable bits in table order | 00 |
+| `emi_en` | EMI protection request, bits 6 and 7 | 0 |
 
 For two-bit fields 1 or 2 means partial and 3 means both set. A stable
 contradiction is printed for diagnosis. Missing, unstable or unreadable
@@ -131,15 +132,12 @@ does not demonstrate modem firmware readiness, a safe ownership
 change or a recovery sequence after partial power loss.
 
 The lab build keeps the prior configuration and Wi-Fi DTB. The host
-fixture runs the actual C reader against seven simulated offsets. It
+fixture runs the actual C reader against eight simulated offsets. It
 rejects each individual read error, a changing sample, a missing
-controller mapping, an attached domain and a different PID. Extra
-bits outside the masks are ignored. The encrypted VM suite exercises
-a missing attribute, partial EMI protection before suspend and loss
-of ACK after resume, alongside the original RAM tests. All 20 RAM
-cases matched the entire virtual user LUN with zero writes. The two
-sets of virtual tests covered 22 RAM-suite boots and 12 retention
-boots. The virtual kernel uses synthetic PM responses.
+controller mapping, an unexpected domain association and a different PID.
+Bits outside the masks are ignored. The [guest checks](#paired-observations-during-passive-attach)
+use synthetic replies for power management and real reads from virtual
+storage.
 
 ## Attaching the modem domain without switching it
 
@@ -181,21 +179,47 @@ establish how the modem responds on the handset.
 
 ### Paired observations during passive attach
 
-The attach trial still refuses every MD power transition. It does not acquire or release a runtime PM reference. The same provider checks the physical power and isolation bits twice while UFS is held in Hibern8. The two INFRA protection enables must both read zero (`en=00`), as must the three protection status fields. The EMI status is still checked. We omit its enable because the MT6878 [clock checker](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/957dac185efe46cbf6336b0fff9516d84c8cd78f/drivers/clk/mediatek/clkchk-mt6878.c) and [power domain table](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/957dac185efe46cbf6336b0fff9516d84c8cd78f/drivers/soc/mediatek/mtk-scpsys-mt6878.c#L107-L122) disagree about its location.
+The attach trial still refuses every MD power transition. It does not acquire or release a runtime PM reference. The same provider checks the physical power and isolation bits twice while UFS is held in Hibern8. The two INFRA protection enables must both read zero (`en=00`), as must the three protection status fields. The [factory driver comparison](network.md#checking-the-request-behind-each-protection-ack) identified the EMI enable readback used in the switching path. The revised lab reader checks both request bits at `0x80` as well as both status bits at `0x8c`. It reports `emi_en=0` only when both request bits are clear. Either bit set rejects the sample even with a clear status. The controller, mask and SET, CLEAR and status offsets must match the pinned group before the read. No alternate address is tried. This extra read has only been exercised with synthetic registers.
 
 Read the following lines from the same run after the post-wake GPT readback.
 
 - `TINUX_LP` compares the [Serlk LOW_POWER record](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L128-L183) at CCCI suspend and resume with interrupts disabled. Only the paired guards, record count and two aggregate counters are read from the existing mapping. An `updated` line reports deltas in 32 kHz ticks and modem microseconds. These are completed firmware updates that can straddle AP suspend. Do not equate them with the AP timer or subtract one from the other.
 - `unchanged` means no new completed record was seen. A modem still sleeping at resume may not have published its result yet. `unmapped`, `invalid`, `inconsistent` and `out-of-window` are inconclusive. A missing or repeated PM callback invalidates the pair. No fallback memory access is attempted.
+- For an invalid record, the new lab kernel reports `invalid before=… after=…`. It samples each boundary independently, even if the first record is unusable. `blank` means only that both 64-bit boundary words were zero. `guard` means a signature did not match, `sequence` means the publication counts differed, and `changing` means the checks detected a change during sampling. `ok` describes one valid snapshot. `unmapped` at both boundaries still prints a single `unmapped`. Time fields are skipped on a bad initial guard or count. A single usable snapshot never yields a delta.
+- The [Serlk noirq callbacks](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L385-L406) normally sample with HIF running. Our passive probe keeps HIF off. The first publication time under bootloader ownership remains unknown.
 - `TINUX_RC` shows four groups of six bits, FPM request, acknowledgement, target and command in progress. Within each group read MD1, MD2, MD3, MDRF, MMW and UFS from left to right. These reuse [Serlk's per-channel reads](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L1104-L1124) and the [vendor field definitions](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/957dac185efe46cbf6336b0fff9516d84c8cd78f/drivers/misc/mediatek/clkbuf/src/src-data-v1.c#L340-L376). Channel 13 (UFS) lies outside the existing 13-bit latch. Entry and wake are live snapshots, so a busy or mismatched channel is not proof it stayed active for the whole sleep.
 
 Compare both snapshots with the SPM requests, the two off-duration counters and the deepest flag. A successful storage test alone cannot establish deep sleep or authorize a power transition. A missing firmware record cannot justify cutting power. Keep the [Serlk runtime PM handover](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L373-L413) separate until a dedicated, protected transition is reviewed.
 
-The paired build passed 32 ARM64 guest boots and 12 encrypted retention boots. All 30 RAM scenarios matched the entire synthetic user LUN with zero writes. The five new scenarios cover an absent mapping, an asserted enable with a clear status, an excessive counter delta, a duplicate channel row and a malformed channel row. These guests simulate PM replies. Hardware acceptance of the new fields is pending.
+The revised build passed 36 ARM64 guest boots and 12 encrypted retention boots. All 34 RAM scenarios matched the entire synthetic user LUN with zero writes. They include a blank entry followed by a valid wake record, rejection of two valid endpoints labelled invalid and an asserted EMI request with clear status on either side of suspend. These guests simulate PM replies.
+
+### Handset result with paired clock requests
+
+One battery-only passive attach run completed both direct GPT readbacks,
+returned from suspend and reached `TINUX_RAM_OK attach`. The operator
+transcribed 632,814 timer ticks (about 19.31 s), zero 26 MHz and Vcore
+off ticks and `deepest 0`. Both boundary snapshots showed the MD domain
+requested and acknowledged, isolation clear, the three protection status
+masks clear and both readable INFRA enable bits clear. Only the MD
+resource group was listed at entry and wake.
+
+Both clock lines read `111110/111110/111110/000000`. The five MD-side
+channels had request, acknowledgement and target set. UFS had none of
+those three bits set and all six busy bits were clear. These are two
+samples. They do not establish continuous clock demand, prove a unique
+blocker or show that it is safe to remove power.
+
+The tested build printed `TINUX_LP invalid`. It mapped the record at
+entry, but skipped the wake read if entry validation failed. No modem
+sleep duration or failing edge can be recovered from that result. This
+build did not sample EMI enable. Both that check and the new low-power
+record labels have only been exercised offline. After restoring the two-entry
+image, the live boot partition matched both rollback copies. The
+encrypted desktop, storage and passive CCCI checks passed.
 
 ## Passive attachment on the handset
 
-The single manual `RAM MD attach` run reached `TINUX_WINDOW_OK attach`,
+The first manual `RAM MD attach` run reached `TINUX_WINDOW_OK attach`,
 returned from suspend and ended at `TINUX_RAM_OK attach`. Both direct
 UFS readbacks passed. The inventory still covered three disks and
 77 partitions, all 80 block devices read-only. The screen transcription
@@ -205,7 +229,8 @@ both hardware samples and the same suspend sequence in the two records.
 | RAM profile | Timer ticks | Sleep | 26 MHz off ticks | Vcore off ticks | Deepest |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Earlier guard](#handset-lk-status-comparison) | 642,896 | 19.619 s | 0 | 0 | 0 |
-| Passive attachment | 627,554 | 19.151 s | 0 | 0 | 0 |
+| First passive attachment | 627,554 | 19.151 s | 0 | 0 | 0 |
+| [Attachment with paired clocks](#handset-result-with-paired-clock-requests) | 632,814 | 19.311 s | 0 | 0 | 0 |
 
 On entry and return the MD power request and ACK were set. Isolation
 and all three protection masks were clear. Sequence 1 took the suspend
@@ -213,8 +238,8 @@ path. MD requests included 26 MHz and Vcore at both sample points.
 The entry software request list was empty. No attempted domain switch
 was detected by the guards.
 
-Both runs showed zero residency. They used different lab kernels and
-each ran once. This establishes that private attachment alone did not
+All three runs showed zero residency. Each lab kernel was tested once.
+This establishes that private attachment alone did not
 suffice in the observed run. It cannot identify the sole blocker, prove
 that MD stayed powered throughout sleep or quantify energy use.
 

@@ -393,6 +393,52 @@ next="$2"
         with self.assertRaises(ValueError):
             verify_progress(report, True, False)
 
+    def test_sleep_record_filter(self):
+        script = (TOOLS / 'ram_window.sh').read_text()
+        body = script[script.index('observe_pair() {'):
+                      script.index('confirm() {')]
+        body = body.replace('/run/entry', '"$md/entry"')
+        body = body.replace('/run/wake', '"$md/wake"')
+        cmd = 'set -eu\nmd=$1\n' + body + 'observe_pair\n'
+        clocks = '111110/111110/111110/000000'
+        valid = [
+            'unmapped', 'unchanged', 'inconsistent', 'out-of-window',
+            'updated ticks=819200 md_us=25000000',
+            'invalid before=blank after=ok',
+            'invalid before=ok after=unmapped',
+            'invalid before=unmapped after=guard',
+            'invalid before=sequence after=changing',
+        ]
+        invalid = [
+            'invalid', 'invalid before=ok after=ok',
+            'invalid before=unmapped after=unmapped',
+            'invalid before=ok after=arbitrary',
+            'invalid before=blank after=ok extra',
+            'invalid before=changing', 'invalid before=ok after=',
+            'updated ticks=819201 md_us=0',
+            'updated ticks=1 md_us=25000001',
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ('entry', 'wake'):
+                (root / side).write_text(f'tinux_rc {clocks}\n')
+            for record in valid + invalid:
+                with self.subTest(record=record):
+                    (root / 'tinux_lp').write_text(record + '\n')
+                    result = subprocess.run(
+                        ['sh', '-c', cmd, 'pair', tmp],
+                        text=True, capture_output=True, timeout=5)
+                    if record in valid:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout.splitlines(), [
+                            f'TINUX_LP {record}',
+                            f'TINUX_RC entry {clocks}',
+                            f'TINUX_RC wake  {clocks}',
+                        ])
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, '')
+
     def test_ram_fixtures(self):
         from ram_window_qemu import CASES, fixture
 

@@ -72,34 +72,73 @@ static bool tinux_verified;
 /* Serlk maps LOW_POWER during probe. Only sample the two time counters
  * and the publication guards. Do not start HIF or use the SiP service.
  */
+enum tinux_lp_state {
+    LP_UNMAPPED,
+    LP_BLANK,
+    LP_GUARD,
+    LP_SEQUENCE,
+    LP_CHANGING,
+    LP_OK,
+};
+
+static const char * const tinux_lp_names[] = {
+    [LP_UNMAPPED] = "unmapped",
+    [LP_BLANK] = "blank",
+    [LP_GUARD] = "guard",
+    [LP_SEQUENCE] = "sequence",
+    [LP_CHANGING] = "changing",
+    [LP_OK] = "ok",
+};
+
 struct tinux_lp_value {
+    enum tinux_lp_state state;
     u32 count;
     u64 ticks;
     u64 usec;
 };
 
-static bool tinux_lp_read(void __iomem *base, struct tinux_lp_value *v)
+static enum tinux_lp_state tinux_lp_read(void __iomem *base,
+                                         struct tinux_lp_value *v)
 {
     u64 head = readq(base);
     u64 tail = readq(base + 0x1f8);
+    enum tinux_lp_state state;
 
-    if (lower_32_bits(head) != 0x536c702e ||
-        upper_32_bits(tail) != 0x536c702e ||
-        upper_32_bits(head) != lower_32_bits(tail))
-        return false;
-    v->count = upper_32_bits(head);
-    v->ticks = readq(base + 0x28);
-    v->usec = readq(base + 0x38);
-    return readq(base + 0x1f8) == tail && readq(base) == head;
+    if (!head && !tail)
+        state = LP_BLANK;
+    else if (lower_32_bits(head) != 0x536c702e ||
+             upper_32_bits(tail) != 0x536c702e)
+        state = LP_GUARD;
+    else if (upper_32_bits(head) != lower_32_bits(tail))
+        state = LP_SEQUENCE;
+    else {
+        state = LP_OK;
+        v->count = upper_32_bits(head);
+        v->ticks = readq(base + 0x28);
+        v->usec = readq(base + 0x38);
+    }
+    /* Recheck even invalid markers. Blank refers only to these two words. */
+    if (readq(base + 0x1f8) != tail || readq(base) != head)
+        return LP_CHANGING;
+    return state;
 }
 
-static bool tinux_lp_sample(void __iomem *base, struct tinux_lp_value *v)
+static enum tinux_lp_state tinux_lp_sample(void __iomem *base,
+                                           struct tinux_lp_value *v)
 {
     struct tinux_lp_value again;
+    enum tinux_lp_state state;
 
-    return tinux_lp_read(base, v) && tinux_lp_read(base, &again) &&
-           v->count == again.count && v->ticks == again.ticks &&
-           v->usec == again.usec;
+    if (!base)
+        return LP_UNMAPPED;
+    state = tinux_lp_read(base, v);
+    if (state != LP_OK)
+        return state;
+    if (tinux_lp_read(base, &again) != LP_OK ||
+        v->count != again.count || v->ticks != again.ticks ||
+        v->usec != again.usec)
+        return LP_CHANGING;
+    return LP_OK;
 }
 
 struct tinux_lp_pair {
@@ -107,8 +146,7 @@ struct tinux_lp_pair {
     struct tinux_lp_value after;
     struct mtk_ccci *owner;
     unsigned int samples;
-    bool mapped;
-    bool valid;
+    void __iomem *mapping;
 };
 
 static struct tinux_lp_pair tinux_lp;
@@ -120,6 +158,7 @@ void tinux_md_noirq(struct mtk_ccci *md, bool wake);
 void tinux_md_noirq(struct mtk_ccci *md, bool wake)
 {
     struct tinux_lp_pair *p = &tinux_lp;
+    struct tinux_lp_value *v;
     void __iomem *base;
 
     if (md != READ_ONCE(p->owner))
@@ -133,12 +172,15 @@ void tinux_md_noirq(struct mtk_ccci *md, bool wake)
     }
     p->samples++;
     base = md->sleep.md_lp;
-    if (!wake) {
-        p->mapped = !!base;
-        p->valid = base && tinux_lp_sample(base, &p->before);
-    } else {
-        p->valid = p->valid && base && tinux_lp_sample(base, &p->after);
+    if (!wake)
+        p->mapping = base;
+    else if (base && p->mapping && base != p->mapping) {
+        p->samples = 3;
+        return;
     }
+    /* A bad entry record must not hide a first publication at wake. */
+    v = wake ? &p->after : &p->before;
+    v->state = tinux_lp_sample(base, v);
 }
 
 /* A completed update can straddle the AP interval. Do not infer residency
@@ -152,10 +194,11 @@ static ssize_t tinux_lp_report(const struct tinux_lp_pair *p, char *buf)
 
     if (p->samples != 2)
         return -EIO;
-    if (!p->mapped)
+    if (b->state == LP_UNMAPPED && a->state == LP_UNMAPPED)
         return sysfs_emit(buf, "unmapped\n");
-    if (!p->valid)
-        return sysfs_emit(buf, "invalid\n");
+    if (b->state != LP_OK || a->state != LP_OK)
+        return sysfs_emit(buf, "invalid before=%s after=%s\n",
+                          tinux_lp_names[b->state], tinux_lp_names[a->state]);
     if (a->count == b->count && a->ticks == b->ticks && a->usec == b->usec)
         return sysfs_emit(buf, "unchanged\n");
     if (a->count <= b->count || a->ticks < b->ticks || a->usec < b->usec)

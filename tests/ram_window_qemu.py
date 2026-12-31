@@ -12,12 +12,16 @@ from ufs_inventory import require
 CASES = {
     'ram-attach': ('attach', b'TINUX_RAM_OK attach'),
     'ram-attach-unmapped': ('attach', b'TINUX_RAM_OK attach'),
+    'ram-attach-first': ('attach', b'TINUX_RAM_OK attach'),
+    'ram-attach-format': ('attach', b'TINUX_REJECT md-sleep'),
     'ram-attach-enable': ('attach', b'TINUX_REJECT md-status-before'),
     'ram-attach-lp': ('attach', b'TINUX_REJECT md-sleep'),
     'ram-attach-duplicate': ('attach', b'TINUX_REJECT rc-pair'),
     'ram-attach-rc': ('attach', b'TINUX_REJECT rc-pair'),
     'ram-attach-busy': ('attach', b'TINUX_REJECT window'),
     'ram-attach-event': ('attach', b'TINUX_REJECT wake'),
+    'ram-emi-request': ('guard', b'TINUX_REJECT md-status-before'),
+    'ram-emi-wake': ('attach', b'TINUX_REJECT md-status-after'),
     'ram-attach-emi': ('attach', b'TINUX_REJECT md-status-before'),
     'ram-attach-change': ('attach', b'TINUX_REJECT md-status-after'),
     'ram-guard': ('guard', b'TINUX_RAM_OK guard'),
@@ -104,11 +108,13 @@ def fixture(phase: str) -> bytes:
     status_path = '/sys/bus/platform/drivers/mtk-power-controller/*/tinux_md_status'
     require(script.count(status_path) == 1, 'observer path')
     script = script.replace(status_path, '/run/banks/*/tinux_md_status')
-    sample = 'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0 en=00'
+    sample = 'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0 en=00 emi_en=0'
     bank = '/run/banks/spm/tinux_md_status'
     if phase != 'ram-md-missing':
         partial = phase in ('ram-md-partial', 'ram-attach-emi')
         value = sample.replace('emi=0', 'emi=1') if partial else sample
+        if phase == 'ram-emi-request':
+            value = sample.replace('emi_en=0', 'emi_en=1')
         if phase == 'ram-attach-enable':
             value = sample.replace('en=00', 'en=01')
         setup += f"mkdir -p /run/banks/spm\necho '{value}' > {bank}\n"
@@ -154,12 +160,19 @@ echo busy > "$apu"
     if phase in ('ram-md-changed', 'ram-attach-change'):
         value = sample.replace('ack=1', 'ack=0')
         wake += f"echo '{value}' > {bank}\n"
+    if phase == 'ram-emi-wake':
+        value = sample.replace('emi_en=0', 'emi_en=2')
+        wake += f"echo '{value}' > {bank}\n"
     if phase in ('ram-returned', 'ram-attach-event'):
         wake += 'echo lk > "$md/tinux_window"\n'
     if mode == 'attach':
         delta = 'updated ticks=491520 md_us=15000000'
         if phase == 'ram-attach-unmapped':
             delta = 'unmapped'
+        if phase == 'ram-attach-first':
+            delta = 'invalid before=blank after=ok'
+        if phase == 'ram-attach-format':
+            delta = 'invalid before=ok after=ok'
         if phase == 'ram-attach-lp':
             delta = 'updated ticks=819201 md_us=0'
         wake += f"""echo '{delta}' > "$md/tinux_lp"
@@ -237,13 +250,14 @@ def verify_window(phase: str, report: bytes) -> None:
             b'Enter passphrase' not in report and
             b'TINUX_DISK_HANDOFF' not in report, 'RAM stop condition')
     success = phase in ('ram-guard', 'ram-attach', 'ram-off', 'ram-apu-delay',
-                        'ram-attach-unmapped')
+                        'ram-attach-unmapped', 'ram-attach-first')
     require(report.count(b'TINUX_RAM_OK') == int(success) and
             report.count(b'TINUX_REJECT') == int(not success),
             'unexpected RAM result')
     paired = success or phase in ('ram-stale', 'ram-idle', 'ram-md-changed',
                                    'ram-attach-change', 'ram-attach-duplicate',
-                                   'ram-attach-rc', 'ram-attach-lp')
+                                   'ram-attach-rc', 'ram-attach-lp',
+                                   'ram-attach-format', 'ram-emi-wake')
     returned = paired or phase in ('ram-returned', 'ram-attach-event')
     attempted = returned or phase == 'ram-refused'
     ready = phase not in ('ram-apu-stopped', 'ram-apu-timeout')
@@ -286,24 +300,31 @@ def verify_window(phase: str, report: bytes) -> None:
 
     observations = [s for s in report.splitlines() if s.startswith(b'TINUX_MD ')]
     wanted = []
-    good = b'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0 en=00'
+    good = b'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0 en=00 emi_en=0'
     if (CASES[phase][0] != 'off' and first
             and phase not in ('ram-apu-alarm', 'ram-md-missing')):
         partial = phase in ('ram-md-partial', 'ram-attach-emi')
         before = good.replace(b'emi=0', b'emi=1') if partial else good
+        if phase == 'ram-emi-request':
+            before = good.replace(b'emi_en=0', b'emi_en=1')
         if phase == 'ram-attach-enable':
             before = good.replace(b'en=00', b'en=01')
         wanted.append(b'TINUX_MD before ' + before)
         if paired:
             changed = phase in ('ram-md-changed', 'ram-attach-change')
             after = good.replace(b'ack=1', b'ack=0') if changed else good
+            if phase == 'ram-emi-wake':
+                after = good.replace(b'emi_en=0', b'emi_en=2')
             wanted.append(b'TINUX_MD after ' + after)
     require(observations == wanted, 'wrong modem observation')
     pair = [s for s in report.splitlines()
             if s.startswith((b'TINUX_LP ', b'TINUX_RC '))]
     if success and CASES[phase][0] == 'attach':
-        delta = (b'unmapped' if phase == 'ram-attach-unmapped' else
-                 b'updated ticks=491520 md_us=15000000')
+        delta = {
+            'ram-attach': b'updated ticks=491520 md_us=15000000',
+            'ram-attach-unmapped': b'unmapped',
+            'ram-attach-first': b'invalid before=blank after=ok',
+        }[phase]
         require(pair == [b'TINUX_LP ' + delta,
                          b'TINUX_RC entry 100001/100000/100001/000001',
                          b'TINUX_RC wake  000001/000001/000001/000000'],

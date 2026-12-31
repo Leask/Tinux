@@ -6,7 +6,7 @@ struct tinux_md_sample {
     u32 power;
     u32 iso;
     u32 protection[3];
-    u32 enable[2];
+    u32 enable[3];
 };
 
 static bool tinux_md_attached;
@@ -14,6 +14,11 @@ static bool tinux_md_attached;
 /* Use the existing access controllers. Never acquire an MD reference. */
 static int tinux_md_read(struct scpsys *spm, struct tinux_md_sample *sample)
 {
+    /* V01.00.14 SCPSYS request offsets. The diagnostic clock table
+     * lists a different EMI offset. Never probe an alternate address.
+     */
+    static const u32 enable[] = { 0xc50, 0xc40, 0x80 };
+    static const u32 masks[] = { 0x200, 0x800, 0xc0 };
     const struct scpsys_soc_data *soc = spm->soc_data;
     const struct scpsys_domain_data *md;
     u32 value;
@@ -39,29 +44,23 @@ static int tinux_md_read(struct scpsys *spm, struct tinux_md_sample *sample)
         u32 mask = bp->bus_prot_sta_mask;
         unsigned int index;
 
-        if (!mask || bp->flags || block >= BUS_PROT_BLOCK_COUNT)
+        if (bp->flags || block >= BUS_PROT_BLOCK_COUNT ||
+            block != (i == 2 ? BUS_PROT_BLOCK_EMI : BUS_PROT_BLOCK_INFRA) ||
+            bp->bus_prot_block != block || mask != masks[i] ||
+            bp->bus_prot_set_clr_mask != mask ||
+            bp->bus_prot_set != enable[i] + 4 ||
+            bp->bus_prot_clr != enable[i] + 8 ||
+            bp->bus_prot_sta != enable[i] + 12)
             return -EINVAL;
         index = spm->bus_prot_index[block];
         if (index >= soc->num_bus_prot_blocks ||
             soc->bus_prot_blocks[index] != block ||
             IS_ERR_OR_NULL(spm->bus_prot[index]))
             return -ENODEV;
-        /* The MT6878 clock checker and power provider disagree on EMI
-         * enable. Keep its two status bits and skip that enable address.
-         */
-        if (i < ARRAY_SIZE(sample->enable)) {
-            static const u32 enable[] = { 0xc50, 0xc40 };
-
-            if (bp->bus_prot_block != block ||
-                bp->bus_prot_set_clr_mask != mask ||
-                bp->bus_prot_set != enable[i] + 4 ||
-                bp->bus_prot_sta != enable[i] + 12)
-                return -EINVAL;
-            ret = regmap_read(spm->bus_prot[index], enable[i], &value);
-            if (ret)
-                return ret;
-            sample->enable[i] = (value & mask) >> __ffs(mask);
-        }
+        ret = regmap_read(spm->bus_prot[index], enable[i], &value);
+        if (ret)
+            return ret;
+        sample->enable[i] = (value & mask) >> __ffs(mask);
         ret = regmap_read(spm->bus_prot[index], bp->bus_prot_sta, &value);
         if (ret)
             return ret;
@@ -90,10 +89,10 @@ static ssize_t tinux_md_status_show(struct device *dev,
         memcmp(a.protection, b.protection, sizeof(a.protection)))
         return -EIO;
     return sysfs_emit(buf, "req=%u ack=%u iso=%u infra1=%u infra=%u "
-                      "emi=%u en=%u%u\n",
+                      "emi=%u en=%u%u emi_en=%u\n",
                       !!(a.power & PWR_ON_BIT), !!(a.power & MT6878_PWR_ACK),
                       a.iso, a.protection[0], a.protection[1], a.protection[2],
-                      a.enable[0], a.enable[1]);
+                      a.enable[0], a.enable[1], a.enable[2]);
 }
 
 /* Also check the same fields while UFS is in Hibern8. No PM get. */
@@ -108,7 +107,7 @@ static int tinux_md_baseline(struct scpsys *spm)
             return ret;
         if (a.power != (PWR_ON_BIT | MT6878_PWR_ACK) || a.iso ||
             a.protection[0] || a.protection[1] || a.protection[2] ||
-            a.enable[0] || a.enable[1])
+            a.enable[0] || a.enable[1] || a.enable[2])
             return -EIO;
     }
     return 0;

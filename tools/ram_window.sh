@@ -116,7 +116,7 @@ observe_md() {
     test -r "$2"
     IFS= read -r sample < "$2"
     echo "TINUX_MD $1 $sample"
-    test "$sample" = 'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0 en=00'
+    test "$sample" = 'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0 en=00 emi_en=0'
 }
 
 # PID 1 alone may read the delta attribute. Check both RC rows before
@@ -125,7 +125,14 @@ observe_pair() {
     step=md-sleep
     IFS= read -r lp < "$md/tinux_lp"
     case "$lp" in
-        unmapped|invalid|unchanged|inconsistent|out-of-window) ;;
+        unmapped|unchanged|inconsistent|out-of-window) ;;
+        invalid\ *)
+            states='(ok|unmapped|blank|guard|sequence|changing)'
+            printf '%s\n' "$lp" |
+                grep -Eq "^invalid before=$states after=$states\$"
+            test "$lp" != 'invalid before=ok after=ok'
+            test "$lp" != 'invalid before=unmapped after=unmapped'
+            ;;
         *)
             printf '%s\n' "$lp" |
                 grep -Eq '^updated ticks=[0-9]{1,6} md_us=[0-9]{1,8}$'

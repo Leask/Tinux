@@ -1180,10 +1180,38 @@ poll result. The clear path uses the status poll alone.
 | INFRA | 0xc40 | 0xc4c | 11 |
 | EMI | 0x80 | 0x8c | 6 and 7 |
 
-The table describes the offline provider fixture. The [MT6878 clock checker](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/957dac185efe46cbf6336b0fff9516d84c8cd78f/drivers/clk/mediatek/clkchk-mt6878.c#L839-L841)
-lists the EMI enable at `0x40`. The [passive RAM observer](ram-window.md#paired-observations-during-passive-attach)
-reads only the agreed EMI status and both INFRA enable and status pairs.
-Resolve the EMI address discrepancy before any physical transition.
+The [MT6878 clock checker](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/957dac185efe46cbf6336b0fff9516d84c8cd78f/drivers/clk/mediatek/clkchk-mt6878.c#L839-L841)
+lists the EMI enable at `0x40`. Both offsets also occur in the Titan 2
+V01.00.14 factory image. The stock switching path uses the table above.
+The diagnostic list alone cannot establish the enable offset.
+
+To reproduce the offline comparison, verify the factory boot fragments
+with [stock_boot.py](../tools/stock_boot.py). Inspect the following ELF
+objects from the first vendor ramdisk without loading them.
+
+1. In `mtk-scpsys-mt6878.ko`, resolve the name relocation of the `md`
+   entry in `scp_domain_mt6878_spm_data`. The three 32-byte protection
+   rows at byte offset `0xb4` use bus indices 1, 1 and 2. Index 2
+   resolves to `nemicfg-ao-mem-reg-bus`. Its SET, CLEAR, enable and
+   status offsets are `0x84`, `0x88`, `0x80`, `0x8c`. Both masks are
+   `0xc0`.
+2. Follow the `regmap_read` relocations in `mtk-scpsys.ko` at
+   `scpsys_bus_protect_enable`. The SET retry reads the field at row
+   offset `+0x0c` and the status poll uses `+0x10`. That distinguishes
+   how the two fields are actually used.
+3. In `clk-chk-mt6878.ko`, resolve the `rn` rows for
+   `GLITCH_PROTECT_EN` and `GLITCH_PROTECT_RDY` on the same
+   `nemicfg_ao_mem_reg_bus` bank. They list `0x40` and `0x8c`.
+
+The [last handset run](ram-window.md#handset-result-with-paired-clock-requests)
+read both INFRA pairs and only the EMI status. The revised
+[passive RAM observer](ram-window.md#paired-observations-during-passive-attach)
+uses the same `0x80` as the offline provider fixture. The host model
+rejects changes in the bank, mask or CLEAR offset before the EMI read.
+It covers all three nonzero request values with clear status. The
+module comparison establishes the factory driver's choice. Register
+semantics, safe rollback and bus quiescence still require separate
+evidence before switching power.
 
 The [test provider](../tests/ccci_provider.py) keeps the three Serlk
 polls. It checks the return from each write and compares the masked
