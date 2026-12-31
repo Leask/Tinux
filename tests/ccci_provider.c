@@ -959,6 +959,10 @@ PROVIDER_TEST(boot_dhl_missing, NO_FAULT, START_BASE + BOOT_DHL_MISSING, VALID)
 PROVIDER_TEST(boot_dhl_short, NO_FAULT, START_BASE + BOOT_DHL_SHORT, VALID)
 PROVIDER_TEST(boot_dhl_align, NO_FAULT, START_BASE + BOOT_DHL_ALIGN, VALID)
 PROVIDER_TEST(boot_dhl_split, NO_FAULT, START_BASE + BOOT_DHL_SPLIT, VALID)
+PROVIDER_TEST(boot_inflight, NO_FAULT, START_BASE + BOOT_INFLIGHT, VALID)
+PROVIDER_TEST(boot_revoked, NO_FAULT, START_BASE + BOOT_REVOKED, VALID)
+PROVIDER_TEST(boot_sample_only, NO_FAULT, START_BASE + BOOT_SAMPLE_ONLY, VALID)
+PROVIDER_TEST(boot_exclusive, NO_FAULT, START_BASE + BOOT_EXCLUSIVE, VALID)
 PROVIDER_TEST(boot_busy, NO_FAULT, START_BASE + BOOT_BUSY, VALID)
 PROVIDER_TEST(boot_late, NO_FAULT, START_BASE + BOOT_LATE, VALID)
 PROVIDER_TEST(boot_ccb, NO_FAULT, START_BASE + BOOT_CCB, VALID)
@@ -1084,6 +1088,10 @@ static struct kunit_case cases[] = {
     KUNIT_CASE(boot_dhl_short),
     KUNIT_CASE(boot_dhl_align),
     KUNIT_CASE(boot_dhl_split),
+    KUNIT_CASE(boot_inflight),
+    KUNIT_CASE(boot_revoked),
+    KUNIT_CASE(boot_sample_only),
+    KUNIT_CASE(boot_exclusive),
     KUNIT_CASE(boot_busy),
     KUNIT_CASE(boot_late),
     KUNIT_CASE(boot_ccb),

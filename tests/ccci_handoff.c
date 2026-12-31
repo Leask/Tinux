@@ -31,7 +31,8 @@ struct mtk_ccci {
     unsigned int checkpoints, releases, ports, handshakes, vectors;
     bool changed, clks_on, irqs_on, dpmaif;
     unsigned int resets, checks, ctrl_maps, ctrl_unmaps;
-    bool ccb_ctrl_init;
+    bool ccb_ctrl_init, exclusive, violation, sealed;
+    unsigned int attempts, accepted, outstanding;
     u8 *normal, *exp, *runtime, *ctrl;
     void __iomem *tinux_ccb;
     struct mtk_ccci_smem_region ctrl_region, data_region;
@@ -204,15 +205,65 @@ static bool tinux_peer_supported(struct mtk_ccci *md)
     return md->mode != BOOT_UNSUPPORTED;
 }
 
-static bool tinux_peer_drained(struct mtk_ccci *md)
+static bool tinux_peer_guard(struct mtk_ccci *md, enum tinux_peer_step step)
 {
     KUNIT_EXPECT_TRUE(md->test, md->join.held && !md->vectors);
     md->checks++;
+    if (step == TINUX_CLAIM) {
+        KUNIT_EXPECT_EQ(md->test, md->checks, 1U);
+        if (md->mode == BOOT_BUSY)
+            return false;
+        /* Closing admission cannot recall an accepted DMA transaction. */
+        if (md->outstanding)
+            return false;
+        /* Negative control gives the old instantaneous answer. */
+        md->exclusive = md->mode != BOOT_SAMPLE_ONLY;
+        return true;
+    }
+    if (md->mode == BOOT_SAMPLE_ONLY)
+        return true;
+    if (!md->exclusive || md->violation)
+        return false;
+    if (step == TINUX_SEAL) {
+        KUNIT_EXPECT_EQ(md->test, md->checks, 4U);
+        if (md->mode == BOOT_AFTER_CCB)
+            return false;
+        md->sealed = true;
+        return true;
+    }
     if (md->mode == BOOT_CCB && md->checks == 3)
         md->ccb_ctrl_init = true; /* stale state just before the write */
-    return !(md->mode == BOOT_BUSY ||
-             (md->mode == BOOT_LATE && md->checks >= 2) ||
-             (md->mode == BOOT_AFTER_CCB && md->checks >= 4));
+    return md->mode != BOOT_LATE;
+}
+
+/* A synthetic bus master, not a Linux thread. Complete a store before
+ * the next poll. In the revoked case even the bytes look unchanged.
+ */
+#define PEER_MARK 0xddbbccaaU
+static void peer_attempt(struct mtk_ccci *md, void __iomem *word)
+{
+    u32 *p = (u32 *)word;
+    u32 old;
+
+    if (md->mode != BOOT_EXCLUSIVE && md->mode != BOOT_SAMPLE_ONLY &&
+        md->mode != BOOT_REVOKED)
+        return;
+    md->attempts++;
+    KUNIT_EXPECT_EQ(md->test, md->checks, md->attempts);
+    KUNIT_EXPECT_TRUE(md->test, md->join.held && !md->vectors && !md->sealed);
+    if (md->mode == BOOT_REVOKED && md->attempts == 3)
+        md->exclusive = false;
+    if (md->exclusive)
+        return;
+    old = READ_ONCE(*p);
+    WRITE_ONCE(*p, PEER_MARK);
+    KUNIT_EXPECT_EQ(md->test, READ_ONCE(*p), PEER_MARK);
+    md->accepted++;
+    if (md->mode == BOOT_REVOKED) {
+        WRITE_ONCE(*p, old);
+        md->exclusive = true;
+        md->violation = true;
+    }
 }
 
 static const struct mtk_ccci_smem_region *
@@ -299,6 +350,8 @@ static void check_ctrl(struct mtk_ccci *md, bool written)
             [13] = cfg->ul_page_size, [14] = cfg->ul_buf_size, [15] = 0xeeff0011,
         };
 
+        if (md->mode == BOOT_SAMPLE_ONLY && !i)
+            pair[0] = PEER_MARK;
         KUNIT_EXPECT_MEMEQ(test, md->ctrl + i * sizeof(pair), pair, sizeof(pair));
     }
     KUNIT_EXPECT_PTR_EQ(test, memchr_inv(md->ctrl + CCB_HEADERS, WINDOW_FILL,
@@ -335,6 +388,7 @@ void tinux_test_handoff(struct kunit *test, struct device *dev,
             .md_offset = cpu_to_le32(SZ_4M),
             .size = cpu_to_le32(mode == BOOT_DHL_SHORT ? SZ_2M : 22 * SZ_1M),
         },
+        .outstanding = mode == BOOT_INFLIGHT,
         .ccb_ctrl_init = mode == BOOT_CCB_STALE,
         .ctrl_region = {
             .ap_phys = cpu_to_le64(0x1000),
@@ -344,7 +398,8 @@ void tinux_test_handoff(struct kunit *test, struct device *dev,
         .irq_ccif = { 1, 2 }, .dpmaif = mode == BOOT_DATA,
         .join = { .observe = observe_boot, .fail_put = mode == BOOT_PUT },
     };
-    bool pass = mode == BOOT_NORMAL;
+    bool pass = mode == BOOT_NORMAL || mode == BOOT_EXCLUSIVE ||
+                mode == BOOT_SAMPLE_ONLY;
     bool released = mode >= BOOT_QUEUE;
     bool handshake = pass || mode == BOOT_CLOCK_REPLY;
     int ret;
@@ -411,6 +466,24 @@ void tinux_test_handoff(struct kunit *test, struct device *dev,
     KUNIT_EXPECT_EQ(test, md.ctrl_unmaps, (unsigned int)(mode >= BOOT_AFTER_CCB));
     KUNIT_EXPECT_EQ(test, md.resets, (unsigned int)(mode >= BOOT_IRQ));
     check_windows(&md, mode >= BOOT_LATE, mode >= BOOT_CCB);
+    if (mode == BOOT_INFLIGHT) {
+        KUNIT_EXPECT_EQ(test, md.checks, 1U);
+        KUNIT_EXPECT_FALSE(test, md.exclusive || md.sealed);
+    }
+    if (mode == BOOT_EXCLUSIVE || mode == BOOT_SAMPLE_ONLY ||
+        mode == BOOT_REVOKED) {
+        bool polling = mode == BOOT_SAMPLE_ONLY;
+        unsigned int stores = polling ? 3U : (unsigned int)(mode == BOOT_REVOKED);
+        u32 expected = polling ? PEER_MARK : 0;
+
+        KUNIT_EXPECT_EQ(test, md.checks, 4U);
+        KUNIT_EXPECT_EQ(test, md.attempts, 3U);
+        KUNIT_EXPECT_EQ(test, md.accepted, stores);
+        KUNIT_EXPECT_EQ(test, md.sealed, mode == BOOT_EXCLUSIVE);
+        KUNIT_EXPECT_EQ(test, md.violation, mode == BOOT_REVOKED);
+        KUNIT_EXPECT_EQ(test, *(u32 *)(md.normal + 8 + RB_RX_WRITE), expected);
+        KUNIT_EXPECT_EQ(test, *(u32 *)(md.exp + 8 + RB_RX_WRITE), expected);
+    }
     KUNIT_EXPECT_EQ(test, md.hif_on, pass);
     KUNIT_EXPECT_EQ(test, md.tinux_uncertain_boot, !pass);
     KUNIT_EXPECT_EQ(test, md.ccif_clk_req, !pass);

@@ -1655,10 +1655,6 @@ has three protection groups. Its [power-off sequence](https://github.com/Nothing
 does not document completion of every outstanding write to these windows.
 Serlk's [DPMAIF stop](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_dpmaif.c#L1297-L1339)
 depends on the data path having started. Keep the LK case separate.
-A useful next test should inject a late peer write during each ownership
-change and require continuous exclusion through the final write barrier.
-A software-only replay can test this ordering but cannot certify the
-hardware mechanism.
 
 With these ten extra cases, the checked-provider suite passed 121 cases
 on each of one and four virtual ARM64 CPUs. The six companion suites
@@ -1666,6 +1662,35 @@ passed another 110 cases on each configuration. Lockdep and atomic
 sleep checks were enabled. The separate ARM64 object build confirmed references from
 CCIF to the mapper and from the FSM to the writer using the installed
 kernel configuration. No boot image was installed.
+
+#### A peer write between two checks
+
+The [diskless FSM fixture](../tests/ccci_handoff.c) injects a completed
+32-bit store just after each ring clear and after the CCB header writes.
+The targets are the first RX write index in each region and the first
+control guard. No writer is active at a sampling point. The peer is a
+deterministic model, with no real DMA, clock or power controls.
+
+| Case | Injected behavior | Observed result |
+| --- | --- | --- |
+| Sample only | The synthetic provider gives the old instantaneous answer | All three words changed. The simulated handshake still reached READY |
+| Exclusive | The provider keeps the old writer excluded | All three attempts were blocked. Both indexes and the guard were clean at READY |
+| Outstanding | An earlier transaction remains in flight at claim time | No shared queue or CCB control writes. No restart |
+| Revoked | The third store completes and restores the previous value before the next sample | A latched loss stops startup before the next power-on, even though all checked bytes match |
+
+The [offline candidate](../tests/ccci_queues.py) requires an exclusion
+claim after the OFF checks and before the first clear. It rechecks the
+claim between regions. After the write barrier it requires confirmation
+that exclusion held continuously and the old writer stays excluded.
+There is no unlock or retry on an ambiguous result. This is a contract
+for a future hardware implementation. A Linux mutex, CPU memory barrier
+or repeated inspection of shared words cannot provide that contract.
+
+The standalone ARM64 build still refuses the capability check before
+the first clock request. Both that check and the guard return false.
+One and four virtual CPUs each passed 125 checked-provider tests
+and 110 companion cases. This establishes the distinction in the
+simulation only. No measured phone fault is attributed to a late store.
 
 #### Draining CCCI after a fault
 

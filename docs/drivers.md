@@ -418,6 +418,9 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   to the latest platform pair on the same boot.
 - [ ] Check the MFG0 status discrepancy independently before using it
   as evidence of GPU residency.
+- [x] [Inject completed writes between checks](network.md#a-peer-write-between-two-checks)
+  in both rings and the CCB header, including a write that restores
+  the original value. Only the diskless model provides exclusion.
 - [ ] Check peer activity, device removal and failure recovery with
   storage still held. Keep the board driver passive.
 - [x] Compare [all 15 LPM defaults](power.md#passive-profile-and-platform-readback)

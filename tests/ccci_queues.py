@@ -117,15 +117,17 @@ ARM = """int tinux_ccif_arm(struct mtk_ccci *ccci)
 }
 """
 
-# Polling the power fields can reject a change. Only the simulator
-# supplies an independent peer drain. The object build must fail closed.
-DRAIN = """bool tinux_peer_drained(struct mtk_ccci *ccci)
+# CLAIM requires drained transactions and exclusion of the old writer.
+# HELD must detect any loss since CLAIM. SEAL confirms that the old
+# writer stays excluded. None of these transitions grants it access.
+STEPS = """enum tinux_peer_step { TINUX_CLAIM, TINUX_HELD, TINUX_SEAL };"""
+GUARD = """bool tinux_peer_guard(struct mtk_ccci *ccci, enum tinux_peer_step step)
 {
     return false;
 }
 """
 
-LAYOUT = """static bool tinux_can_write(struct mtk_ccci *ccci)
+LAYOUT = """static bool tinux_can_write(struct mtk_ccci *ccci, enum tinux_peer_step step)
 {
     return ccci->lk_modem_gone && !ccci->md_domain_held &&
            ccci->ccif_clk_req && !READ_ONCE(ccci->hif_on) &&
@@ -133,27 +135,27 @@ LAYOUT = """static bool tinux_can_write(struct mtk_ccci *ccci)
            pm_runtime_suspended(ccci->dev) &&
            !atomic_read(&ccci->dev->power.usage_count) &&
            tinux_md_verified(ccci->dev, false) &&
-           mtk_ccci_md_pwr_ack(ccci) == 0 && tinux_peer_drained(ccci);
+           mtk_ccci_md_pwr_ack(ccci) == 0 && tinux_peer_guard(ccci, step);
 }
 
 static int tinux_prepare_shared(struct mtk_ccci *ccci)
 {
     int ret;
 
-    if (!ccci->tinux_ccb || !tinux_can_write(ccci))
+    if (!ccci->tinux_ccb || !tinux_can_write(ccci, TINUX_CLAIM))
         return -EBUSY;
     ret = mtk_ccci_rings_init(ccci, ccci->ccism, ccci->tinux_ccism_bytes);
-    if (ret || !tinux_can_write(ccci))
+    if (ret || !tinux_can_write(ccci, TINUX_HELD))
         return ret ?: -EBUSY;
     ret = mtk_ccci_rings_exp_init(ccci, ccci->ccism_exp,
                                    ccci->tinux_ccism_exp_bytes);
-    if (ret || !tinux_can_write(ccci))
+    if (ret || !tinux_can_write(ccci, TINUX_HELD))
         return ret ?: -EBUSY;
     ret = mtk_ccci_ccb_init(ccci);
-    if (ret || !tinux_can_write(ccci))
-        return ret ?: -EBUSY;
+    if (ret)
+        return ret;
     wmb();
-    return 0;
+    return tinux_can_write(ccci, TINUX_SEAL) ? 0 : -EBUSY;
 }
 
 """
@@ -199,15 +201,15 @@ def adapt(files: dict[str, str]) -> None:
     header = replace(files[HEADER], member, (
         '\tvoid __iomem *tinux_ccb;\n'
         '\tu32 tinux_ccism_bytes, tinux_ccism_exp_bytes;\n' + member))
-    files[HEADER] = replace(header, decl, decl + '''
+    files[HEADER] = replace(header, decl, decl + '\n' + STEPS + '''
 int tinux_ccb_map(struct mtk_ccci *ccci);
 int tinux_ccif_arm(struct mtk_ccci *ccci);
 bool tinux_peer_supported(struct mtk_ccci *ccci);
-bool tinux_peer_drained(struct mtk_ccci *ccci);''')
+bool tinux_peer_guard(struct mtk_ccci *ccci, enum tinux_peer_step step);''')
     # Keep the two negative answers in the CCIF object. The FSM
     # object must still reference the provider and both checks.
     files[CCB] = split_ccb(files[CCB])
-    files[CCIF] = '\n'.join((prepare(files[CCIF]), ARM, SUPPORT, DRAIN))
+    files[CCIF] = '\n'.join((prepare(files[CCIF]), ARM, SUPPORT, GUARD))
     anchor = 'static int mtk_ccci_power_off(struct mtk_ccci *ccci)'
     files[FSM] = replace(guarded(files[FSM]), anchor, LAYOUT + anchor)
 
@@ -238,4 +240,10 @@ def fixture(files: dict[str, str], control: str) -> tuple[str, str]:
     code += 'static ' + function(files[CCIF], start)
     code += 'static ' + replace(function(control, start), start, 'int control_start')
     code += 'static ' + ARM + LAYOUT
-    return types, code
+    # Inject between observations, with no writer active at a check.
+    clear = 'memset_io(base, 0, size);'
+    code = replace(code, clear, clear +
+                   '\n    peer_attempt(ccci, base + 8 + RB_RX_WRITE);')
+    finish = '    iounmap(p);'
+    code = replace(code, finish, '    peer_attempt(ccci, p);\n' + finish)
+    return types + '\n' + STEPS, code

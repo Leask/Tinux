@@ -436,7 +436,9 @@ The [CCB preflight](network.md#preparing-ccb-control-headers-before-handoff) mat
 the handset metadata. The diskless test now uses the pinned header writer.
 The [queue replay](network.md#delaying-shared-queue-writes) now delays
 both ring writes until the synthetic peer has drained. The standalone
-objects refuse startup. Real exclusion during writes is still open.
+objects refuse startup. The [peer simulation](network.md#a-peer-write-between-two-checks)
+reproduced three completed stores between checks. The exclusive model
+blocked all three. Real exclusion during writes is still open.
 The [exit tests](network.md#closing-exception-work-at-driver-exit) cover
 local exception work. Peer DMA, actual removal and recovery from a
 partial power change remain open.
