@@ -168,6 +168,9 @@ The [UFS release test](docs/network.md#joining-modem-shutdown-to-ufs-release)
 and [modem helper checks](docs/network.md#checking-the-helpers-before-modem-startup)
 passed in isolated ARM64 guests. An [installed suspend](docs/power.md#passive-debian-entry-votes-on-the-handset)
 lasted 13.587 s in MCUSYS with no 26 MHz or Vcore off time.
+A second [platform reading](docs/power.md#passive-profile-and-platform-readback)
+reported 17.982 s with both off counters still zero. Per-CPU changes
+could not be recovered.
 The [offline handoff](docs/network.md#release-the-clock-before-publishing-ready)
 checks modem power and the CCIF clock reply before reporting READY.
 The [joint kernel test](docs/network.md#first-start-under-one-ufs-owner)

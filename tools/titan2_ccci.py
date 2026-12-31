@@ -128,6 +128,10 @@ def check_driver(root: Path, bound: bool) -> None:
             or (bus / 'devices/10014000.dpmaif/driver').is_symlink()
             or any((sys / 'class/wwan').glob('*'))):
         raise ValueError('unexpected modem binding or WWAN port')
+    # Serlk suppresses both attributes. Check names even for write-only
+    # entries and fail if the directory cannot be inspected.
+    if any(path.name in ('bind', 'unbind') for path in driver.iterdir()):
+        raise ValueError('manual modem binding controls exposed')
     for name in DEVICES:
         path = root / 'dev' / name
         if not bound:

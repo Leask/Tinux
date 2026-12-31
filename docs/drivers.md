@@ -412,8 +412,12 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   at startup and in the READY fault worker in diskless KUnit.
 - [ ] Check peer activity, device removal and failure recovery with
   storage still held. Keep the board driver passive.
-- [ ] Compare [per-CPU suspend counters](power.md#checking-the-sleep-profile)
-  and LPM defaults with the next paired handset observation.
+- [x] Compare [all 15 LPM defaults](power.md#passive-profile-and-platform-readback)
+  on the passive handset and recover the platform pair.
+- [ ] Obtain [per-CPU deltas](power.md#checking-the-sleep-profile)
+  during a paired handset observation.
+- [x] Check [local exception work at FSM exit](network.md#closing-exception-work-at-driver-exit)
+  in the diskless transport fixture.
 - [ ] Verify physical wake routing before relying on incoming calls.
 - [ ] Require independent transition evidence and recovery after partial
   protection. The [shutdown attempt](ram-window.md#handset-shutdown-attempt)

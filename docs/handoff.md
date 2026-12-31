@@ -419,7 +419,12 @@ repeat commands. The [joint run](network.md#first-start-under-one-ufs-owner) cov
 the provider and FSM under one UFS owner in a diskless kernel.
 The [transport replay](network.md#draining-ccci-after-a-fault) reproduced
 a late send after local shutdown and blocked it in the candidate.
-The next [paired observation](power.md#checking-the-sleep-profile)
-can check all eight CPUs and compare the LPM defaults. Peer DMA,
-driver removal and recovery from a partial power change remain open.
+A later [platform readback](power.md#passive-profile-and-platform-readback)
+confirmed 17.982 s and no off time. All 15 LPM defaults matched.
+The observer rejected that interval. Keep the fixed failure stage from
+stderr next time. Use the [paired reader](power.md#checking-the-sleep-profile)
+for CPU deltas and reserve `--last-seq` for same-boot platform evidence.
+The [exit tests](network.md#closing-exception-work-at-driver-exit) cover
+local exception work. Peer DMA, actual removal and recovery from a
+partial power change remain open.
 Keep the passive probe, both recovery copies and the two-entry menu. No live handoff or radio operation is implied.

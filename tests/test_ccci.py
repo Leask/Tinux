@@ -166,7 +166,7 @@ class ModemTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'ambiguous'):
             ccci.tag_window(self.resv)
 
-    def test_controls_off(self):
+    def driver_tree(self):
         params = self.root / 'sys/module/mtk_ccci/parameters'
         params.mkdir(parents=True)
         for name in ccci.PARAMS:
@@ -174,6 +174,27 @@ class ModemTest(unittest.TestCase):
         bus = self.root / 'sys/bus/platform'
         driver = bus / 'drivers/mtk-ccci-md'
         driver.mkdir(parents=True)
+        return params, bus, driver
+
+    def test_manual_binding_disabled(self):
+        _, bus, driver = self.driver_tree()
+        (driver / 'uevent').touch()
+        ccci.check_driver(self.root, False)
+        link = bus / 'devices/d180000.mddriver/driver'
+        link.parent.mkdir(parents=True)
+        for bound in (False, True):
+            if bound:
+                link.symlink_to(driver)
+            for control in ('bind', 'unbind'):
+                with self.subTest(bound=bound, control=control):
+                    path = driver / control
+                    path.touch(mode=0o200)
+                    with self.assertRaisesRegex(ValueError, 'manual modem'):
+                        ccci.check_driver(self.root, bound)
+                    path.unlink()
+
+    def test_controls_off(self):
+        params, bus, driver = self.driver_tree()
         ccci.check_driver(self.root, False)
         for name in ccci.PARAMS:
             with self.subTest(name=name):

@@ -165,24 +165,41 @@ def terminal_faults(fsm: str) -> str:
     # The reporter writes exception before acquiring ccif_lock. If it
     # wins the lock, publication observes that write. Otherwise it sees
     # READY and schedules containment. Do not join ex_work from itself.
+    # Close both startup and exception admission before joining the worker.
+    # Neither the lock nor the join makes peer DMA safe to tear down.
+    admission = 'if (!first || ccci->tinux_uncertain_boot)'
+    fsm = replace(fsm, admission, 'if (ccci->tinux_removing || !first || '
+                  'ccci->tinux_uncertain_boot)')
+    exit_fn = function(fsm, 'void mtk_ccci_fsm_exit')
+    fsm = replace(fsm, exit_fn, """void mtk_ccci_fsm_exit(struct mtk_ccci *ccci)
+{
+    unsigned long flags;
+
+    mutex_lock(&ccci->fsm_lock);
+    spin_lock_irqsave(&ccci->ccif_lock, flags);
+    ccci->tinux_removing = true;
+    WRITE_ONCE(ccci->hif_on, false);
+    spin_unlock_irqrestore(&ccci->ccif_lock, flags);
+    mutex_unlock(&ccci->fsm_lock);
+
+    /* A fault accepted before closure owns one wake reference. */
+    flush_work(&ccci->ex_work);
+}
+""")
     start = fsm.index('/**\n * mtk_ccci_fsm_ready_exception()')
     end = fsm.index('static int mtk_ccci_fsm_show(', start)
     return replace(fsm, fsm[start:end], """void mtk_ccci_fsm_ready_exception(struct mtk_ccci *ccci)
 {
     unsigned long flags;
-    bool queue = false;
 
     spin_lock_irqsave(&ccci->ccif_lock, flags);
     if (READ_ONCE(ccci->state) == MTK_CCCI_FSM_READY &&
         READ_ONCE(ccci->hif_on)) {
         WRITE_ONCE(ccci->hif_on, false);
-        queue = true;
-    }
-    spin_unlock_irqrestore(&ccci->ccif_lock, flags);
-    if (queue) {
         pm_stay_awake(ccci->dev);
         queue_work(system_long_wq, &ccci->ex_work);
     }
+    spin_unlock_irqrestore(&ccci->ccif_lock, flags);
 }
 
 static void mtk_ccci_fsm_ex_work(struct work_struct *work)
@@ -212,13 +229,15 @@ def kernel_sources(root: Path) -> dict[str, str]:
     if sha256(raw).hexdigest() != CTL_HASH:
         raise ValueError('unknown exception reporter')
     files[CONTROL] = raw.decode()
+    field = 'bool tinux_uncertain_boot, tinux_active_wakeup;'
+    files['mtk_ccci.h'] = replace(files['mtk_ccci.h'], field,
+                                  'bool tinux_removing;\n\t' + field)
     files[HIF] = transport(files[HIF])
     files['mtk_ccci_fsm.c'] = terminal_faults(files['mtk_ccci_fsm.c'])
     ccif = 'mtk_ccci_ccif.c'
     files[ccif] = replace(files[ccif], 'ccci->wdt_fired = true;',
                           'WRITE_ONCE(ccci->wdt_fired, true);')
     return files
-
 
 
 def source(root: Path) -> str:
@@ -247,7 +266,11 @@ def source(root: Path) -> str:
             line, = [s for s in code.splitlines()
                      if s.startswith('#define ') and s.split()[1] == name]
             defs.insert(0, line)
+    original = sources(root, False)
+    exit_fn = function(original['mtk_ccci_fsm.c'], 'void mtk_ccci_fsm_exit')
     body = [
+        replace(exit_fn, 'mtk_ccci_fsm_exit(', 'control_exit('),
+        function(fsm, 'void mtk_ccci_fsm_exit'),
         function(ring, 'static void mtk_ccci_ring_copy_to'),
         function(ring, 'int mtk_ccci_ring_write'),
         function(ccif, 'int mtk_ccci_ccif_notify'),
@@ -271,7 +294,7 @@ def source(root: Path) -> str:
     body = [f if f.startswith('static ') else 'static ' + f for f in body]
     # Inject the identical preemption before lock acquisition in both
     # senders. Sample lockdep ownership at the actual doorbell call.
-    for code, name in ((sources(root, False)[HIF], 'control_send'),
+    for code, name in ((original[HIF], 'control_send'),
                        (hif, 'checked_send')):
         send = function(code, 'int mtk_ccci_send_skb')
         take = '\tspin_lock_irqsave(&ccci->tx_lock[qno], flags);'

@@ -856,9 +856,27 @@ in place of 26 MHz and Vcore residency. Compare zero entries with the
 BL31 path, MCUSYS delta and any wake activity. Even full participation
 cannot establish what each client requested during sleep.
 
-The baseline values were checked against the pinned source. The CPU
-reader and comparison ran on synthetic sysfs data. The earlier phone
-sample below predates these fields.
+The phone matched all 15 defaults and exposed 40 CPU/state pairs.
+An [installed observation](#passive-profile-and-platform-readback)
+recovered platform evidence only. A complete CPU comparison remains open.
+
+The [platform](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2073-L2082)
+increments the sequence at entry. The [kernel](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/kernel/power/suspend.c#L560-L647)
+thaws tasks before recording the result. For a single new platform
+sequence with no change to Linux success or failure, the reader now
+rechecks every 50 ms for up to two awake seconds. It still requires
+one success, no failures and one new sequence, stable through capture.
+Record the fixed failure stage on stderr. Do not forward debugfs
+contents or assume that the phone failed to wake if the observer exits.
+
+If the observer rejected a measurement, first confirm the boot identity
+and expected sequence independently. On the same boot,
+`python3 -IB tools/titan2_md_sleep.py --last-seq N` accepts only the
+current platform pair for that sequence. It checks both records, the
+suspend path, abort status, request masks, timing and stable counters.
+The output is labelled `platform_only no_interval_deltas`. Sequence
+numbers repeat across boots. This option cannot recover CPU, CCCI
+or cumulative firmware deltas, and never triggers a second suspend.
 
 ### Which requests count at suspend entry
 
@@ -927,3 +945,31 @@ Other clients also requested resources, including 26 MHz and Vcore.
 The sample cannot establish which requests persisted once all CPUs
 stopped. Compare the same fields after a verified READY handoff.
 Leave PLL abort checks and request masks intact.
+
+### Passive profile and platform readback
+
+On battery with the passive driver, a 20 s RTC trial advanced the
+Linux success count and platform sequence once on the same boot.
+The failure count stayed zero. The desktop was locked on return,
+SSH recovered and the alarm was clear. Kernel error and Btrfs device
+checks were clean. Separate checks before and after the trial matched
+all 15 Serlk parameters.
+
+The observer rejected the interval and its wrapper discarded stderr.
+A counter timing race is possible. The rejection stage is unknown.
+The stable entry and wake records supplied the following evidence.
+
+- BL31 used `suspend`, with no abort and wake source `EINT_EVENT_B`.
+  The timer reported 589,239 ticks (17,982 ms). Both off counters
+  and `deepest` were zero.
+- SPM honoured the same eight MD requests at both boundaries.
+  Other entry requesters included `cg_check`, `mcupm`, `mcu` and
+  `sspm`. No software request was recorded. Vcore, bus26m and syspll
+  had zero block masks and zero entries.
+- The post-wake FSM was LK-owned with its CCIF clock request released.
+  Only cumulative CPU counts survived. Leave this interval's per-CPU
+  activity, modem sleep duration and MCUSYS delta unreported.
+
+The revised reader passed synthetic delayed, missing, extra and failed
+outcomes and rejected mixed, aborted or stale records. It has not run
+on the handset yet. Collect paired CPU data in the next useful comparison.

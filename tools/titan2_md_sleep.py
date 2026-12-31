@@ -5,6 +5,8 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -75,7 +77,6 @@ def cpu_deltas(before: CpuSample, after: CpuSample) -> list[str]:
             raise ValueError('inconsistent s2idle counters')
         lines.append(f'cpu{cpu} state{state} entries {uses} time_us {us}')
     return lines
-
 
 
 @dataclass(frozen=True)
@@ -233,45 +234,110 @@ def counts() -> tuple[int, int, int]:
             int((LPM / 'suspends').read_text()))
 
 
-def observe(*, profile: bool = False) -> str:
-    """Watch one externally requested sleep, without inhibiting or starting it."""
-    initial = counts()
-    if profile:
-        if differences():
-            raise ValueError('LPM settings differ from reference')
-        cpu_before = cpu_sample()
-    before = parse(FSM.read_text())
-    start = statistics()
-    if counts() != initial:
-        raise ValueError('unstable baseline')
-    print('Waiting for one external suspend', flush=True)
+def wait_for_resume(initial: tuple[int, int, int]) -> tuple[int, int, int]:
+    """LPM counts attempts earlier than Linux publishes the outcome."""
+    success, failed, seq = initial
+    expected = success + 1, failed, seq + 1
+    pending = success, failed, seq + 1
     deadline = time.monotonic() + 60
-    while counts() == initial:
+    current = counts()
+    while current == initial:
         if time.monotonic() >= deadline:
             raise ValueError('no new sleep in 60 awake seconds')
         time.sleep(1)
-    success, failed, seq = initial
-    expected = success + 1, failed, seq + 1
-    if counts() != expected:
+        current = counts()
+
+    # Thawed observers can run before dpm_save_errno(). Only this one
+    # intermediate tuple may settle. Never retry a failed or extra sleep.
+    if current == pending:
+        deadline = time.monotonic() + 2
+        while current == pending:
+            if time.monotonic() >= deadline:
+                raise ValueError('unsettled suspend outcome')
+            time.sleep(0.05)
+            current = counts()
+    if current != expected or counts() != expected:
         raise ValueError('interrupted or multiple suspends')
-    after = parse(FSM.read_text())
-    md = compare(before, after)
-    extra = constraints((LPM / 'last_entry').read_text(),
-                        (LPM / 'last_wake').read_text(), seq + 1)
-    extra.extend(deltas(start, statistics()))
-    if profile:
-        extra.extend(cpu_deltas(cpu_before, cpu_sample()))
-        if differences():
-            raise ValueError('LPM settings changed')
-        extra.append('lpm_parameters matched_at_both_samples')
-    # Run the same reader as the RAM test. Never save the debugfs dump.
+    return expected
+
+
+class Incomplete(ValueError):
+    """Only fixed stage labels may reach the terminal."""
+
+
+@contextmanager
+def stage(label: str) -> Iterator[None]:
+    try:
+        yield
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise Incomplete(label) from None
+
+
+def platform_fields(seq: int) -> list[str]:
+    return constraints((LPM / 'last_entry').read_text(),
+                       (LPM / 'last_wake').read_text(), seq)
+
+
+def platform_report(seq: int) -> str:
+    # The RAM shell reader also validates abort, BL31 path and tick units.
     reader = Path(__file__).with_name('titan2_lpm.sh')
-    report = subprocess.run(
-        ['/bin/sh', reader, LPM / 'last_entry', LPM / 'last_wake', str(seq + 1)],
-        check=True, capture_output=True, text=True, timeout=5)
-    if counts() != expected:
-        raise ValueError('sleep counters changed during capture')
-    return report.stdout + '\n'.join(extra) + '\n' + md
+    return subprocess.run(
+        ['/bin/sh', reader, LPM / 'last_entry', LPM / 'last_wake', str(seq)],
+        check=True, capture_output=True, text=True, timeout=5).stdout
+
+
+def last_platform(seq: int) -> str:
+    """Recover only the named platform pair from the current boot."""
+    with stage('last sequence'):
+        initial = counts()
+        if seq < 1 or initial[2] != seq:
+            raise ValueError
+    with stage('platform records'):
+        extra = platform_fields(seq)
+        report = platform_report(seq)
+    with stage('last sequence changed'):
+        if counts() != initial:
+            raise ValueError
+    return ('platform_only no_interval_deltas\n' + report
+            + '\n'.join(extra))
+
+
+def observe(*, profile: bool = False) -> str:
+    """Watch one externally requested sleep without initiating it."""
+    with stage('baseline counters'):
+        initial = counts()
+    if profile:
+        with stage('baseline profile unavailable or settings differ'):
+            if differences():
+                raise ValueError
+            cpu_before = cpu_sample()
+    with stage('baseline modem and firmware'):
+        before = parse(FSM.read_text())
+        start = statistics()
+        if counts() != initial:
+            raise ValueError
+    print('Waiting for one external suspend', flush=True)
+    with stage('resume counters'):
+        expected = wait_for_resume(initial)
+    with stage('modem interval'):
+        md = compare(before, parse(FSM.read_text()))
+    with stage('platform requests'):
+        extra = platform_fields(expected[2])
+    with stage('firmware deltas'):
+        extra.extend(deltas(start, statistics()))
+    if profile:
+        with stage('CPU deltas'):
+            extra.extend(cpu_deltas(cpu_before, cpu_sample()))
+        with stage('LPM settings changed or unavailable'):
+            if differences():
+                raise ValueError
+        extra.append('lpm_parameters matched_at_both_samples')
+    with stage('platform timing'):
+        report = platform_report(expected[2])
+    with stage('final counters'):
+        if counts() != expected:
+            raise ValueError
+    return report + '\n'.join(extra) + '\n' + md
 
 
 if __name__ == '__main__':
@@ -279,6 +345,8 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true',
                       help='compare LPM defaults and check CPU files now')
+    mode.add_argument('--last-seq', type=int, metavar='N',
+                      help='recover only the current boot LPM pair at N')
     mode.add_argument('--profile', action='store_true',
                       help='require reference settings and pair CPU counters')
     args = parser.parse_args()
@@ -289,7 +357,11 @@ if __name__ == '__main__':
                 sys.exit('LPM differences: ' + ', '.join(changed))
             cpu_sample()
             print('LPM defaults match and CPU counters are readable')
+        elif args.last_seq is not None:
+            print(last_platform(args.last_seq))
         else:
             print(observe(profile=args.profile))
+    except Incomplete as exc:
+        sys.exit(f'Incomplete power evidence at {exc}')
     except (OSError, ValueError, subprocess.SubprocessError):
         sys.exit('Incomplete or mismatched power evidence')

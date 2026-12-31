@@ -1600,6 +1600,39 @@ device removal, peer DMA and recovery after uncertain power transitions
 remain unverified. Do not infer permission to release a storage hold
 from a local transport drain. Keep the handset on the passive probe.
 
+#### Closing exception work at driver exit
+
+The pinned [platform driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L447-L459)
+suppresses manual bind and unbind. Its [domain attachment](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L1016-L1064)
+also pins a modular driver. The passive preflight now refuses either
+manual control in sysfs, even if it is write-only. Both bound and
+unbound layouts were tested with synthetic directories only.
+
+The [remove callback](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L305-L311)
+calls [FSM exit](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L1104-L1109)
+before managed resource cleanup. The offline control uses that original
+exit with the test transport. A fault delivered immediately after exit
+still ran one exception worker. The fixture kept the object alive during
+the injection. This tests the ordering if exit is reached, without
+claiming that a user can remove the installed driver.
+
+In the offline candidate, exit takes the FSM mutex and then the CCIF
+lock, closes startup and transport admission and drops both locks.
+The fault path takes its wake reference and queues the worker within
+the same CCIF critical section. Exit can then
+[flush accepted work](https://docs.kernel.org/core-api/workqueue.html#c.flush_work)
+without waiting while holding the worker's mutex. The two directions
+of the test cover a late fault with no new work or TX and an earlier
+fault with exactly one completion and one balanced wake reference.
+
+The transport suite now passes 12 cases plus 197 companion cases on
+each of one and four virtual ARM64 CPUs. The candidate driver and power
+provider compiled as AArch64 objects with warnings treated as errors.
+These tests do not run platform removal, model peer DMA completion or
+authorize releasing the UFS hold. [Managed resources](https://docs.kernel.org/driver-api/driver-model/devres.html)
+can still be freed on detach. Prove peer quiescence and a safe teardown
+path independently before exposing these operations on hardware.
+
 #### Checking the helpers before modem startup
 
 Serlk starts the two services before the handshake. In the pinned

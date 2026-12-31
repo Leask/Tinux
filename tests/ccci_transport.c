@@ -36,6 +36,7 @@ struct mtk_ccci {
     struct mutex fsm_lock;
     wait_queue_head_t hs_wq;
     enum mtk_ccci_fsm_state state;
+    bool tinux_removing;
     bool hif_on, exception, wdt_fired, tinux_uncertain_boot;
     u32 ex_channels, ex_running;
 
@@ -320,7 +321,57 @@ static void active_receive(struct kunit *test)
     KUNIT_EXPECT_FALSE(test, delayed_work_pending(&md->poll_work));
 }
 
+/* Deliver the same fault between FSM exit and managed IRQ cleanup.
+ * Keep all storage alive so a late worker is observable without a UAF.
+ */
+static void exit_control(struct kunit *test)
+{
+    struct mtk_ccci *md = test->priv;
+
+    KUNIT_ASSERT_TRUE(test, tinux_publish_ready(md));
+    control_exit(md);
+    mtk_ccci_fsm_exception(md, BIT(Q));
+    flush_work(&md->ex_work);
+    KUNIT_EXPECT_EQ(test, md->ex_running, 1U);
+    KUNIT_EXPECT_EQ(test, md->stays, 1U);
+}
+
+static void exit_before_fault(struct kunit *test)
+{
+    struct mtk_ccci *md = test->priv;
+
+    KUNIT_ASSERT_TRUE(test, tinux_publish_ready(md));
+    mtk_ccci_fsm_exit(md);
+    mtk_ccci_fsm_exception(md, BIT(Q));
+    flush_work(&md->ex_work);
+    KUNIT_EXPECT_TRUE(test, md->tinux_removing);
+    KUNIT_EXPECT_EQ(test, md->ex_running, 0U);
+    KUNIT_EXPECT_EQ(test, md->stays, 0U);
+    KUNIT_EXPECT_EQ(test, send_one(md, false), -ENODEV);
+    KUNIT_EXPECT_EQ(test, md->notifications, 0U);
+}
+
+static void fault_before_exit(struct kunit *test)
+{
+    struct mtk_ccci *md = test->priv;
+
+    KUNIT_ASSERT_TRUE(test, tinux_publish_ready(md));
+    mutex_lock(&md->fsm_lock);
+    mtk_ccci_fsm_exception(md, BIT(Q));
+    mutex_unlock(&md->fsm_lock);
+    mtk_ccci_fsm_exit(md);
+    KUNIT_EXPECT_FALSE(test, work_busy(&md->ex_work));
+    KUNIT_EXPECT_EQ(test, md->ex_running, 1U);
+    KUNIT_EXPECT_EQ(test, md->stays, 1U);
+    KUNIT_EXPECT_EQ(test, md->relaxes, 1U);
+    KUNIT_EXPECT_EQ(test, md->unregisters, 1U);
+    KUNIT_EXPECT_EQ(test, md->state, MTK_CCCI_FSM_FAILED);
+}
+
 static struct kunit_case cases[] = {
+    KUNIT_CASE(exit_control),
+    KUNIT_CASE(exit_before_fault),
+    KUNIT_CASE(fault_before_exit),
     KUNIT_CASE(stale_control),
     KUNIT_CASE(stale_checked),
     KUNIT_CASE(busy_peer),

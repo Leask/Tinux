@@ -135,6 +135,97 @@ class ProfileTest(unittest.TestCase):
                     self.assertNotIn('private', result)
 
 
+class ResumeCounterTest(unittest.TestCase):
+    start = (2, 0, 2)
+    pending = (2, 0, 3)
+    end = (3, 0, 3)
+
+    def test_delayed_success(self):
+        samples = [self.start, self.pending, self.pending, self.end, self.end]
+        with patch.object(md, 'counts', side_effect=samples), \
+                patch.object(md.time, 'sleep') as delay:
+            self.assertEqual(md.wait_for_resume(self.start), self.end)
+        self.assertEqual([call.args[0] for call in delay.call_args_list],
+                         [1, 0.05, 0.05])
+
+    def test_timeout(self):
+        for value, message, times in (
+                (self.start, 'no new sleep', [0, 59, 60]),
+                (self.pending, 'unsettled', [0, 10, 11.95, 12])):
+            with patch.object(md, 'counts', return_value=value), \
+                    patch.object(md.time, 'monotonic', side_effect=times), \
+                    patch.object(md.time, 'sleep') as delay, \
+                    self.assertRaisesRegex(ValueError, message):
+                md.wait_for_resume(self.start)
+            delay.assert_called_once()
+
+    def test_never_wait_out_a_failure(self):
+        for bad in [(2, 1, 3), (3, 0, 4), (3, 0, 2), (1, 0, 1)]:
+            for prefix in ([], [self.pending], [self.end]):
+                with patch.object(md, 'counts', side_effect=prefix + [bad]), \
+                        patch.object(md.time, 'sleep'), \
+                        self.assertRaisesRegex(ValueError, 'interrupted'):
+                    md.wait_for_resume(self.start)
+        with patch.object(md, 'counts', side_effect=[self.pending, self.start]), \
+                patch.object(md.time, 'sleep'), self.assertRaises(ValueError):
+            md.wait_for_resume(self.start)
+
+    def test_fixed_failure_stage(self):
+        with patch.object(md, 'counts', side_effect=OSError('private')), \
+                self.assertRaises(md.Incomplete) as error:
+            md.observe()
+        self.assertEqual(str(error.exception), 'baseline counters')
+
+
+class LastPlatformTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        context = patch.object(md, 'LPM', self.root)
+        context.start()
+        self.addCleanup(context.stop)
+        (self.root / 'last_entry').write_text(ENTRY)
+        (self.root / 'last_wake').write_text(WAKE)
+
+    def test_platform_only(self):
+        # Reproduce the timer relationship without a saved handset dump.
+        wake = WAKE.replace('timer_out 655360', 'timer_out 589239')
+        wake = wake.replace('slept_ms 20000', 'slept_ms 17982')
+        wake = wake.replace('26m_off_ticks 327680', '26m_off_ticks 0')
+        wake = wake.replace(
+            'entered 1 residency_ms 10000', 'entered 0 residency_ms 0')
+        (self.root / 'last_wake').write_text(wake)
+        with patch.object(md, 'counts', return_value=(3, 0, 3)):
+            result = md.last_platform(3)
+        self.assertTrue(result.startswith('platform_only no_interval_deltas\n'))
+        self.assertIn('timer_out 589239 slept_ms 17982', result)
+        self.assertIn('26m_off_ticks 0 (0.00%)', result)
+        self.assertIn('entry_spm_honours md(vcore,vrf18)', result)
+        for field in ['md_state', 'count_delta', 'cpu0', 'req_sta', 'src_mask']:
+            self.assertNotIn(field, result)
+
+    def test_current_sequence_only(self):
+        with patch.object(md, 'counts', return_value=(3, 0, 3)):
+            for seq in [-1, 0, 2, 4]:
+                with self.assertRaisesRegex(md.Incomplete, '^last sequence$'):
+                    md.last_platform(seq)
+        for end in [(4, 0, 4), (3, 1, 3), (4, 0, 3)]:
+            with patch.object(md, 'counts', side_effect=[(3, 0, 3), end]), \
+                    self.assertRaisesRegex(md.Incomplete, 'sequence changed'):
+                md.last_platform(3)
+
+    def test_invalid_record(self):
+        for bad in (WAKE.replace('seq 3', 'seq 2'), WAKE + 'seq 3\n',
+                    WAKE.replace('abort_reason 0', 'abort_reason 1'),
+                    WAKE.replace('path suspend', 'path idle'),
+                    WAKE.replace('slept_ms 20000', 'slept_ms 20001')):
+            (self.root / 'last_wake').write_text(bad)
+            with patch.object(md, 'counts', return_value=(3, 0, 3)), \
+                    self.assertRaisesRegex(md.Incomplete, '^platform records$'):
+                md.last_platform(3)
+
+
 class PowerReportTest(unittest.TestCase):
     def test_split_md_votes(self):
         report = '\n'.join(md.constraints(ENTRY, WAKE, 3))
