@@ -6,6 +6,7 @@ struct tinux_md_sample {
     u32 power;
     u32 iso;
     u32 protection[3];
+    u32 enable[2];
 };
 
 static bool tinux_md_attached;
@@ -45,6 +46,22 @@ static int tinux_md_read(struct scpsys *spm, struct tinux_md_sample *sample)
             soc->bus_prot_blocks[index] != block ||
             IS_ERR_OR_NULL(spm->bus_prot[index]))
             return -ENODEV;
+        /* The MT6878 clock checker and power provider disagree on EMI
+         * enable. Keep its two status bits and skip that enable address.
+         */
+        if (i < ARRAY_SIZE(sample->enable)) {
+            static const u32 enable[] = { 0xc50, 0xc40 };
+
+            if (bp->bus_prot_block != block ||
+                bp->bus_prot_set_clr_mask != mask ||
+                bp->bus_prot_set != enable[i] + 4 ||
+                bp->bus_prot_sta != enable[i] + 12)
+                return -EINVAL;
+            ret = regmap_read(spm->bus_prot[index], enable[i], &value);
+            if (ret)
+                return ret;
+            sample->enable[i] = (value & mask) >> __ffs(mask);
+        }
         ret = regmap_read(spm->bus_prot[index], bp->bus_prot_sta, &value);
         if (ret)
             return ret;
@@ -69,11 +86,32 @@ static ssize_t tinux_md_status_show(struct device *dev,
     if (ret)
         return ret;
     if (a.power != b.power || a.iso != b.iso ||
+        memcmp(a.enable, b.enable, sizeof(a.enable)) ||
         memcmp(a.protection, b.protection, sizeof(a.protection)))
         return -EIO;
-    return sysfs_emit(buf, "req=%u ack=%u iso=%u infra1=%u infra=%u emi=%u\n",
+    return sysfs_emit(buf, "req=%u ack=%u iso=%u infra1=%u infra=%u "
+                      "emi=%u en=%u%u\n",
                       !!(a.power & PWR_ON_BIT), !!(a.power & MT6878_PWR_ACK),
-                      a.iso, a.protection[0], a.protection[1], a.protection[2]);
+                      a.iso, a.protection[0], a.protection[1], a.protection[2],
+                      a.enable[0], a.enable[1]);
+}
+
+/* Also check the same fields while UFS is in Hibern8. No PM get. */
+static int tinux_md_baseline(struct scpsys *spm)
+{
+    struct tinux_md_sample a;
+    int ret;
+
+    for (int i = 0; i < 2; i++) {
+        ret = tinux_md_read(spm, &a);
+        if (ret)
+            return ret;
+        if (a.power != (PWR_ON_BIT | MT6878_PWR_ACK) || a.iso ||
+            a.protection[0] || a.protection[1] || a.protection[2] ||
+            a.enable[0] || a.enable[1])
+            return -EIO;
+    }
+    return 0;
 }
 
 static DEVICE_ATTR(tinux_md_status, 0400, tinux_md_status_show, NULL);
@@ -114,4 +152,23 @@ static void tinux_md_register(struct scpsys *spm)
     dev_set_drvdata(dev, spm);
     if (devm_device_add_group(dev, &tinux_md_group))
         dev_set_drvdata(dev, NULL);
+}
+
+int tinux_md_frozen(struct device *dev);
+int tinux_md_frozen(struct device *dev)
+{
+    struct generic_pm_domain *domain;
+    struct scpsys_domain *pd;
+
+    if (!tinux_md_attached || task_pid_nr(current) != 1 || !dev->pm_domain)
+        return -EPERM;
+    domain = pd_to_genpd(dev->pm_domain);
+    if (domain->power_on != scpsys_power_on ||
+        domain->power_off != scpsys_power_off)
+        return -ENODEV;
+    pd = to_scpsys_domain(domain);
+    if (pd->scpsys->soc_data != &mt6878_scpsys_data ||
+        pd->scpsys->domains[MT6878_POWER_DOMAIN_MD] != domain)
+        return -ENODEV;
+    return tinux_md_baseline(pd->scpsys);
 }

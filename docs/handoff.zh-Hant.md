@@ -97,6 +97,8 @@
 
 ## RAM 供電對照
 
+下一輪用[被動掛接版](ram-window.md#paired-observations-during-passive-attach)核對兩個 INFRA 保護啟用位、數據機韌體的睡眠計數和六路時鐘狀態。只選一次 `RAM MD attach`，拍到 `TINUX_LP`、兩行 `TINUX_RC` 和休眠結果後還原兩項版。上一輪實機沒有這些欄位。若韌體計數不變，仍無法確定數據機睡了多久。這版禁止切換供電，請勿使用已停用的斷電映像。
+
 [實機保護版](ram-window.md#handset-control-result)已通過。電池供電、加密磁碟未解鎖，休眠 19.061 秒，前後兩次 GPT 重讀成功。26 MHz 與 Vcore 的關閉計數均為零。該版只在喚醒時記下數據機資源請求，無法判定整段休眠期間的狀態。這次已還原兩項選單的 CCCI 偵測版，並以 SSH 核對原核心與系統狀態。
 
 另一次[關閉數據機的 RAM 對照](ram-window.md#handset-shutdown-attempt)在拔線後黑屏。當時可能正在休眠，無法確認是否曾重啟。沒有確認最後完成的階段，也沒有可歸因的崩潰紀錄。無法確認數據機是否已斷電或系統是否已休眠。已用 Fastboot 還原兩項選單版，並透過 SSH 核對原核心、被動 CCCI、GNOME、UFS 重讀和 Btrfs 裝置錯誤計數。

@@ -2,6 +2,8 @@
 #include <assert.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdint.h>
 #include <string.h>
 #include <sys/types.h>
 
@@ -9,6 +11,7 @@
 
 struct mtk_ccci {
     struct device *dev;
+    struct { void *md_lp; } sleep;
     bool hif_on, md_domain_held, lk_modem_gone, md_domain;
     int state, topckgen, fsm_lock;
 };
@@ -28,7 +31,28 @@ static bool fault, late;
 #define mtk_ccci_md_pwr_ack(md) ack
 #define mtk_ccci_rt_enabled() 0
 #define sysfs_streq(x, y) (strcmp(x, y) == 0)
-#define sysfs_emit(buf, text) ((int)(strcpy(buf, text), strlen(text)))
+#define sysfs_emit(buf, ...) snprintf(buf, 128, __VA_ARGS__)
+#define DEVICE_ATTR(name, mode, show, store) \
+    ssize_t (*read_##name)(struct device *, struct device_attribute *, \
+                           char *) = show
+#define __iomem
+#define READ_ONCE(x) (x)
+#define WRITE_ONCE(x, y) ((x) = (y))
+#define upper_32_bits(x) ((u32)((x) >> 32))
+#define lower_32_bits(x) ((u32)(x))
+typedef uint32_t u32;
+typedef unsigned long long u64;
+static u64 record[64];
+static int reads, tear;
+static bool blocked;
+
+static u64 readq(void *ptr)
+{
+    size_t offset = (unsigned char *)ptr - (unsigned char *)record;
+
+    assert(offset == 0 || offset == 0x28 || offset == 0x38 || offset == 0x1f8);
+    return record[offset / 8] ^ (++reads == tear);
+}
 
 /* TINUX_HOST_BODY */
 
@@ -60,6 +84,12 @@ static int tinux_ufs_idle_window(int (*action)(void *), void *data)
     return tinux_guard(&hba, action, data);
 }
 
+int tinux_md_frozen(struct device *dev)
+{
+    assert(dev == &radio && disk.disabled && scsi.tag_set && radio.disabled);
+    return blocked ? -EIO : 0;
+}
+
 /* TINUX_MODEM_BODY */
 
 static void reset(void)
@@ -74,7 +104,9 @@ static void reset(void)
     ack = h8 = pid = 1;
     oob = power_ctrl = attempts = resume_pending = 0;
     tinux_verified = tinux_attempted = false;
-    fault = late = false;
+    fault = late = blocked = false;
+    reads = tear = 0;
+    tinux_lp = (struct tinux_lp_pair){0};
 }
 
 static int run(const char *mode)
@@ -91,9 +123,85 @@ static int run(const char *mode)
     reset(); change; assert(run("attach") < 0 && !tinux_verified); \
 } while (0)
 
+static void counters(u64 seq, u64 ticks, u64 usec)
+{
+    record[0] = (seq << 32) | 0x536c702e;
+    record[63] = (0x536c702eULL << 32) | seq;
+    record[5] = ticks;
+    record[7] = usec;
+}
+
+static void start_pair(void)
+{
+    reset();
+    modem.sleep.md_lp = record;
+    counters(42, 500, 100);
+    assert(run("attach") == 6);
+}
+
+static void finish_pair(const char *expected)
+{
+    char buf[128];
+
+    tinux_md_noirq(&modem, true);
+    assert(read_tinux_lp(&radio, NULL, buf) == (ssize_t)strlen(expected));
+    assert(!strcmp(buf, expected));
+}
+
+static void test_pair(void)
+{
+    char buf[128];
+    struct mtk_ccci other = {0};
+
+    start_pair();
+    tinux_md_noirq(&other, false);
+    assert(!reads && read_tinux_lp(&radio, NULL, buf) == -EIO);
+    tinux_md_noirq(&modem, false);
+    counters(43, 33268, 1000100);
+    finish_pair("updated ticks=32768 md_us=1000000\n");
+    assert(reads == 24);
+    pid = 2;
+    assert(read_tinux_lp(&radio, NULL, buf) == -EPERM);
+    pid = 1;
+    tinux_md_noirq(&modem, false);
+    assert(read_tinux_lp(&radio, NULL, buf) == -EIO);
+    for (int i = 1; i <= 24; i++) {
+        start_pair();
+        tear = i;
+        tinux_md_noirq(&modem, false);
+        finish_pair("invalid\n");
+    }
+    start_pair();
+    modem.sleep.md_lp = NULL;
+    tinux_md_noirq(&modem, false);
+    finish_pair("unmapped\n");
+    start_pair();
+    tinux_md_noirq(&modem, false);
+    finish_pair("unchanged\n");
+    start_pair();
+    tinux_md_noirq(&modem, false);
+    counters(43, 499, 101);
+    finish_pair("inconsistent\n");
+    start_pair();
+    tinux_md_noirq(&modem, false);
+    counters(42, 501, 101);
+    finish_pair("inconsistent\n");
+    start_pair();
+    tinux_md_noirq(&modem, false);
+    counters(43, 501, 25000101);
+    finish_pair("out-of-window\n");
+    start_pair();
+    modem.hif_on = true;
+    tinux_md_noirq(&modem, false);
+    assert(!reads && read_tinux_lp(&radio, NULL, buf) == -EIO);
+}
+
 int main(void)
 {
-    char result[16];
+    char result[128];
+
+    test_pair();
+    DENY(blocked = true);
 
     DENY(pid = 2);
     DENY(modem.md_domain = false);
@@ -126,6 +234,8 @@ int main(void)
     reset();
     modem.md_domain = false;
     assert(run("guard") == 5 && attempts == 1);
+    tinux_md_noirq(&modem, false);
+    assert(!reads && read_tinux_lp(&radio, NULL, result) == -EPERM);
     assert(run("guard") < 0 && attempts == 1);
     assert(tinux_window_show(&radio, NULL, result) == 3);
     reset();

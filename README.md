@@ -179,6 +179,11 @@ showed the AP clock request clear and four MD oscillator requests
 at both boundaries. [Offline fault tests](docs/network.md#checking-the-request-behind-each-protection-ack)
 caught failed bus protection writes even when the status matched.
 
+The next [passive RAM trial](docs/ram-window.md#paired-observations-during-passive-attach)
+compares modem firmware sleep counters with MD and UFS clock requests.
+Only the offline tests have exercised this comparison. The bootloader
+still owns the modem.
+
 The [offline handoff](docs/network.md#release-the-clock-before-publishing-ready)
 checks modem power and the CCIF clock reply before reporting READY.
 The [joint kernel test](docs/network.md#first-start-under-one-ufs-owner)

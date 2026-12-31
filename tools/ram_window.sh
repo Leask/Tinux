@@ -116,7 +116,40 @@ observe_md() {
     test -r "$2"
     IFS= read -r sample < "$2"
     echo "TINUX_MD $1 $sample"
-    test "$sample" = 'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0'
+    test "$sample" = 'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0 en=00'
+}
+
+# PID 1 alone may read the delta attribute. Check both RC rows before
+# printing any of the paired evidence, including the informational states.
+observe_pair() {
+    step=md-sleep
+    IFS= read -r lp < "$md/tinux_lp"
+    case "$lp" in
+        unmapped|invalid|unchanged|inconsistent|out-of-window) ;;
+        *)
+            printf '%s\n' "$lp" |
+                grep -Eq '^updated ticks=[0-9]{1,6} md_us=[0-9]{1,8}$'
+            ticks=${lp#updated ticks=}
+            test "${ticks%% *}" -le 819200
+            test "${lp##*md_us=}" -le 25000000
+            ;;
+    esac
+
+    step=rc-pair
+    rc_entry=$(clock_row /run/entry)
+    rc_wake=$(clock_row /run/wake)
+    echo "TINUX_LP $lp"
+    echo "TINUX_RC entry $rc_entry"
+    echo "TINUX_RC wake  $rc_wake"
+}
+
+clock_row() {
+    test "$(grep -cE '^tinux_rc([[:space:]]|$)' "$1")" = 1 || return 1
+    row=$(grep '^tinux_rc ' "$1") || return 1
+    test "${#row}" = 36 || return 1
+    printf '%s\n' "$row" | grep -Eq '^tinux_rc [01]{6}(/[01]{6}){3}$' ||
+        return 1
+    printf '%s\n' "${row#tinux_rc }"
 }
 
 confirm() {
@@ -257,4 +290,5 @@ test "$captured" = yes
     set -- /run/entry /run/wake 1
 @LPM@
 )
+if [ "$mode" = attach ]; then observe_pair; fi
 step=done

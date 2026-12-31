@@ -396,6 +396,13 @@ present and both off counters were zero. The restored two-entry probe
 matched both recovery copies. Keep the next ownership and failure
 recovery tests offline. Do not assume this validates an active start.
 
+The next [passive attachment](ram-window.md#paired-observations-during-passive-attach)
+adds the two INFRA enables, modem firmware counters and per-channel clock
+requests. Record `TINUX_LP`, both `TINUX_RC` rows and the full sleep result.
+The previous handset run predates these checks. An unchanged counter
+leaves the modem sleep duration unknown. Restore the two-entry probe
+after one attempt. Never select the retired shutdown image.
+
 The [diskless shutdown test](network.md#holding-the-domain-through-storage-release)
 reproduced a resume after verified power loss. A per-consumer runtime
 PM guard and a domain veto stopped the competing worker. A retained

@@ -69,6 +69,118 @@ static int tinux_frozen_window(struct device *dev, int (*verify)(void *),
 static bool tinux_attempted;
 static bool tinux_verified;
 
+/* Serlk maps LOW_POWER during probe. Only sample the two time counters
+ * and the publication guards. Do not start HIF or use the SiP service.
+ */
+struct tinux_lp_value {
+    u32 count;
+    u64 ticks;
+    u64 usec;
+};
+
+static bool tinux_lp_read(void __iomem *base, struct tinux_lp_value *v)
+{
+    u64 head = readq(base);
+    u64 tail = readq(base + 0x1f8);
+
+    if (lower_32_bits(head) != 0x536c702e ||
+        upper_32_bits(tail) != 0x536c702e ||
+        upper_32_bits(head) != lower_32_bits(tail))
+        return false;
+    v->count = upper_32_bits(head);
+    v->ticks = readq(base + 0x28);
+    v->usec = readq(base + 0x38);
+    return readq(base + 0x1f8) == tail && readq(base) == head;
+}
+
+static bool tinux_lp_sample(void __iomem *base, struct tinux_lp_value *v)
+{
+    struct tinux_lp_value again;
+
+    return tinux_lp_read(base, v) && tinux_lp_read(base, &again) &&
+           v->count == again.count && v->ticks == again.ticks &&
+           v->usec == again.usec;
+}
+
+struct tinux_lp_pair {
+    struct tinux_lp_value before;
+    struct tinux_lp_value after;
+    struct mtk_ccci *owner;
+    unsigned int samples;
+    bool mapped;
+    bool valid;
+};
+
+static struct tinux_lp_pair tinux_lp;
+
+/* One suspend pair only. Userspace is frozen around these PM callbacks.
+ * Extra calls (including PM retries) invalidate the observation.
+ */
+void tinux_md_noirq(struct mtk_ccci *md, bool wake);
+void tinux_md_noirq(struct mtk_ccci *md, bool wake)
+{
+    struct tinux_lp_pair *p = &tinux_lp;
+    void __iomem *base;
+
+    if (md != READ_ONCE(p->owner))
+        return;
+    if (p->samples != (wake ? 1 : 0) || !tinux_verified ||
+        !md->md_domain || md->state != MTK_CCCI_FSM_LK_OWNED ||
+        md->md_domain_held || md->lk_modem_gone || md->hif_on ||
+        power_ctrl || mtk_ccci_rt_enabled()) {
+        p->samples = 3;
+        return;
+    }
+    p->samples++;
+    base = md->sleep.md_lp;
+    if (!wake) {
+        p->mapped = !!base;
+        p->valid = base && tinux_lp_sample(base, &p->before);
+    } else {
+        p->valid = p->valid && base && tinux_lp_sample(base, &p->after);
+    }
+}
+
+/* A completed update can straddle the AP interval. Do not infer residency
+ * from a stale, torn, decreasing or implausibly long record.
+ */
+static ssize_t tinux_lp_report(const struct tinux_lp_pair *p, char *buf)
+{
+    const struct tinux_lp_value *b = &p->before;
+    const struct tinux_lp_value *a = &p->after;
+    u64 ticks, usec;
+
+    if (p->samples != 2)
+        return -EIO;
+    if (!p->mapped)
+        return sysfs_emit(buf, "unmapped\n");
+    if (!p->valid)
+        return sysfs_emit(buf, "invalid\n");
+    if (a->count == b->count && a->ticks == b->ticks && a->usec == b->usec)
+        return sysfs_emit(buf, "unchanged\n");
+    if (a->count <= b->count || a->ticks < b->ticks || a->usec < b->usec)
+        return sysfs_emit(buf, "inconsistent\n");
+    ticks = a->ticks - b->ticks;
+    usec = a->usec - b->usec;
+    if (ticks > 25 * 32768 || usec > 25000000)
+        return sysfs_emit(buf, "out-of-window\n");
+    return sysfs_emit(buf, "updated ticks=%llu md_us=%llu\n", ticks, usec);
+}
+
+static ssize_t tinux_lp_show(struct device *dev,
+                             struct device_attribute *attr, char *buf)
+{
+    struct mtk_ccci *md = dev_get_drvdata(dev);
+
+    if (task_pid_nr(current) != 1 || !md || md != READ_ONCE(tinux_lp.owner))
+        return -EPERM;
+    return tinux_lp_report(&tinux_lp, buf);
+}
+
+static DEVICE_ATTR(tinux_lp, 0400, tinux_lp_show, NULL);
+
+extern int tinux_md_frozen(struct device *dev);
+
 static int tinux_lk_ready(struct mtk_ccci *md)
 {
     if (power_ctrl || mtk_ccci_rt_enabled() || md->hif_on ||
@@ -85,6 +197,8 @@ static int tinux_guard_only(void *data)
 
     if (md->md_domain && !tinux_md_quiet(md->dev, true))
         return -EBUSY;
+    if (md->md_domain && tinux_md_frozen(md->dev))
+        return -EIO;
     return tinux_lk_ready(md);
 }
 
@@ -132,6 +246,8 @@ static ssize_t tinux_window_store(struct device *dev,
         if (!md->md_domain && sysfs_streq(buf, "guard"))
             ret = tinux_check_storage(md);
         tinux_verified = !ret;
+        if (tinux_verified && md->md_domain)
+            WRITE_ONCE(tinux_lp.owner, md);
     }
     mutex_unlock(&md->fsm_lock);
 out:
@@ -143,7 +259,7 @@ out:
 
 static DEVICE_ATTR_ADMIN_RW(tinux_window);
 static struct attribute *tinux_attrs[] = {
-    &dev_attr_tinux_window.attr, NULL
+    &dev_attr_tinux_window.attr, &dev_attr_tinux_lp.attr, NULL
 };
 static const struct attribute_group tinux_group = {
     .attrs = tinux_attrs,

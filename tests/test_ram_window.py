@@ -53,6 +53,116 @@ class WindowTest(unittest.TestCase):
                           'mtk_ccci_topckgen_md_clk(', 'regmap_write'):
             self.assertNotIn(forbidden, body)
 
+    def test_noirq_hooks(self):
+        from titan2_md_lab import sleep_hooks
+
+        sig = ('static int mtk_ccci_{}_noirq(struct device *dev)\n'
+               '{{\n\tstruct mtk_ccci *ccci = dev_get_drvdata(dev);\n'
+               '\n\tif (READ_ONCE(ccci->hif_on))\n\t\tstart();\n}}\n')
+        fixture = sig.format('suspend') + sig.format('resume')
+        patched = sleep_hooks(fixture)
+        for phase, wake in (('suspend', 'false'), ('resume', 'true')):
+            body = patched.split('mtk_ccci_' + phase + '_noirq(')[1].split('}')[0]
+            hook = f'tinux_md_noirq(ccci, {wake});'
+            self.assertEqual(body.count(hook), 1)
+            self.assertLess(body.index(hook), body.index('if (READ_ONCE'))
+        with self.assertRaises(ValueError):
+            sleep_hooks(sig.format('suspend'))
+
+    def test_rc_snapshots(self):
+        from titan2_md_lab import clock_snapshots
+
+        fixture = r"""
+#include <linux/interrupt.h>
+struct mtk_lpm_entry {
+};
+struct mtk_lpm_wake {
+};
+static void mtk_lpm_rc_names(struct mtk_lpm *lpm, bool cfg, u32 bit,
+                             struct seq_buf *s)
+{
+    for (unsigned i = 0; i < 14; ++i) {
+        unsigned v = readl(i, cfg);
+\t\tif (v & bit)
+            s->hits++;
+    }
+}
+static void mtk_lpm_log_rc(struct mtk_lpm *lpm, const char *when)
+{
+    struct seq_buf s = {0};
+\tif (!lpm->rc)
+\t\treturn;
+    mtk_lpm_rc_names(lpm, false, RC_REQ_FPM, &s);
+    mtk_lpm_rc_names(lpm, true, RC_CFG_SW_FPM_EN, &s);
+    mtk_lpm_rc_names(lpm, true, RC_CFG_SW_SRCLKEN_RC_EN, &s);
+}
+static ssize_t last_entry_show(void)
+{
+    struct mtk_lpm_entry e;
+\treturn seq_buf_used(&s);
+}
+static ssize_t last_wake_show(void)
+{
+    struct mtk_lpm_wake w;
+\treturn seq_buf_used(&s);
+}
+mtk_lpm_log_rc(lpm, "suspend entry");
+mtk_lpm_log_rc(lpm, "suspend wake up");
+""".replace(r'\t', '\t')
+        patched = clock_snapshots(fixture)
+        self.assertEqual(patched.count('readl('), 1)
+        self.assertEqual(patched.count('seq_buf_printf(&s, "tinux_rc '), 2)
+        self.assertIn('wake up", w.tinux_rc);', patched)
+        self.assertIn('entry", e.tinux_rc);', patched)
+        with self.assertRaises(ValueError):
+            clock_snapshots(fixture.replace('RC_REQ_FPM', 'unknown'))
+        code = patched[patched.index('static void mtk_lpm_rc_names('):
+                       patched.index('static ssize_t last_entry_show(')]
+        harness = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <string.h>
+typedef unsigned u32;
+#define BIT(i) (1U << (i))
+#define RC_REQ_FPM 1
+#define RC_CFG_SW_FPM_EN 2
+#define RC_CFG_SW_SRCLKEN_RC_EN 4
+struct mtk_lpm { int rc; };
+struct seq_buf { int hits; };
+static char *saved_command_line = " rdinit=/tinux-ram-test ";
+static int reads;
+static unsigned readl(unsigned i, bool cfg)
+{
+    reads++;
+    if (cfg || i == 0 || (i > 5 && i < 13))
+        return ~0U;
+    return i == 1 ? 1 : i == 2 ? 2 : i == 4 ? BIT(15) :
+           i == 13 ? BIT(13) : 0;
+}
+""" + code + r"""
+int main(void)
+{
+    struct mtk_lpm lpm = {1};
+    char buf[28];
+    mtk_lpm_log_rc(&lpm, "test", buf);
+    assert(reads == 42 && !strcmp(buf, "100000/010000/000100/000001"));
+    lpm.rc = 0;
+    mtk_lpm_log_rc(&lpm, "test", buf);
+    assert(reads == 42 && !*buf);
+    saved_command_line = " rdinit=/init ";
+    lpm.rc = 1;
+    mtk_lpm_log_rc(&lpm, "test", buf);
+    assert(reads == 84 && !*buf);
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'rc'
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                            '-Wno-unused-parameter', '-x', 'c', '-o', out, '-'],
+                           check=True, input=harness.encode())
+            subprocess.run([out], check=True, timeout=5)
+
     def test_faults(self):
         harness = Path(__file__).with_name('ram_window.c').read_text()
         host = (TOOLS / 'ufs_window.c').read_text()

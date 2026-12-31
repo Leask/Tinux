@@ -17,7 +17,7 @@ nonzero sample does not establish standby current or long-term reliability.
 | Manual third entry | Modem state | Expected evidence |
 | --- | --- | --- |
 | RAM UFS guard | Remains under LK control. No MD power domain in the test DTB. | `TINUX_WINDOW_OK guard`, two verified direct reads, both `TINUX_MD` samples and `TINUX_RAM_OK guard` |
-| RAM MD attach | Adds the Linux consumer and prevents MD power transitions. | `TINUX_WINDOW_OK attach`, unchanged LK observations, paired sleep counters, both direct reads and `TINUX_RAM_OK attach` |
+| RAM MD attach | Adds the Linux consumer and prevents MD power transitions. | `TINUX_WINDOW_OK attach`, unchanged LK observations, paired sleep counters, both direct reads, `TINUX_LP`, both `TINUX_RC` rows and `TINUX_RAM_OK attach` |
 | RAM MD power off (retired) | Conditional takeover of an already powered modem, then one shutdown. | `TINUX_WINDOW_OK off`, two verified direct reads and `TINUX_RAM_OK off` |
 
 The retired image let the RAM driver switch power domain 0. The pinned
@@ -102,7 +102,7 @@ PID 1 can request a sample. Normal Debian and USB Rescue have no
 observer interface.
 
 After each successful direct GPT comparison the RAM script checks
-the device again. The [provider](../tools/md_status.c) reads five
+the device again. The [provider](../tools/md_status.c) reads seven
 registers twice per sample, without polling, changing clocks or
 writing back. Only masked fields reach the console. The two samples
 bracket the requested sleep, with UFS already readable. They cannot
@@ -115,6 +115,7 @@ observe the power state during sleep.
 | `iso` | External buck isolation, both bits | 0 |
 | `infra1`, `infra` | Two infrastructure protection groups | 0, 0 |
 | `emi` | EMI protection, both bits | 0 |
+| `en` | INFRA 1 and INFRA enable bits in table order | 00 |
 
 For two-bit fields 1 or 2 means partial and 3 means both set. A stable
 contradiction is printed for diagnosis. Missing, unstable or unreadable
@@ -130,7 +131,7 @@ does not demonstrate modem firmware readiness, a safe ownership
 change or a recovery sequence after partial power loss.
 
 The lab build keeps the prior configuration and Wi-Fi DTB. The host
-fixture runs the actual C reader against five simulated offsets. It
+fixture runs the actual C reader against seven simulated offsets. It
 rejects each individual read error, a changing sample, a missing
 controller mapping, an attached domain and a different PID. Extra
 bits outside the masks are ignored. The encrypted VM suite exercises
@@ -169,7 +170,7 @@ shows whether private attachment alone changes the sleep path. It
 cannot qualify a power cycle, prove a safe retry or measure standby
 current.
 
-The ARM64 guest ran 27 boots for this profile and 12 for the encrypted
+The first ARM64 guest ran 27 boots for this profile and 12 for the encrypted
 retention suite. All 25 RAM cases reported zero writes and matched the
 entire synthetic user LUN byte for byte. The five attachment cases
 covered success, a busy domain, a transition attempt, an unexpected
@@ -177,6 +178,20 @@ EMI protection bit and a changed state after resume. The signed lab
 image was checked against the previous two-entry image for identical
 normal DTB, Debian and rescue scripts. These offline checks do not
 establish how the modem responds on the handset.
+
+### Paired observations during passive attach
+
+The attach trial still refuses every MD power transition. It does not acquire or release a runtime PM reference. The same provider checks the physical power and isolation bits twice while UFS is held in Hibern8. The two INFRA protection enables must both read zero (`en=00`), as must the three protection status fields. The EMI status is still checked. We omit its enable because the MT6878 [clock checker](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/957dac185efe46cbf6336b0fff9516d84c8cd78f/drivers/clk/mediatek/clkchk-mt6878.c) and [power domain table](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/957dac185efe46cbf6336b0fff9516d84c8cd78f/drivers/soc/mediatek/mtk-scpsys-mt6878.c#L107-L122) disagree about its location.
+
+Read the following lines from the same run after the post-wake GPT readback.
+
+- `TINUX_LP` compares the [Serlk LOW_POWER record](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L128-L183) at CCCI suspend and resume with interrupts disabled. Only the paired guards, record count and two aggregate counters are read from the existing mapping. An `updated` line reports deltas in 32 kHz ticks and modem microseconds. These are completed firmware updates that can straddle AP suspend. Do not equate them with the AP timer or subtract one from the other.
+- `unchanged` means no new completed record was seen. A modem still sleeping at resume may not have published its result yet. `unmapped`, `invalid`, `inconsistent` and `out-of-window` are inconclusive. A missing or repeated PM callback invalidates the pair. No fallback memory access is attempted.
+- `TINUX_RC` shows four groups of six bits, FPM request, acknowledgement, target and command in progress. Within each group read MD1, MD2, MD3, MDRF, MMW and UFS from left to right. These reuse [Serlk's per-channel reads](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L1104-L1124) and the [vendor field definitions](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/957dac185efe46cbf6336b0fff9516d84c8cd78f/drivers/misc/mediatek/clkbuf/src/src-data-v1.c#L340-L376). Channel 13 (UFS) lies outside the existing 13-bit latch. Entry and wake are live snapshots, so a busy or mismatched channel is not proof it stayed active for the whole sleep.
+
+Compare both snapshots with the SPM requests, the two off-duration counters and the deepest flag. A successful storage test alone cannot establish deep sleep or authorize a power transition. A missing firmware record cannot justify cutting power. Keep the [Serlk runtime PM handover](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L373-L413) separate until a dedicated, protected transition is reviewed.
+
+The paired build passed 32 ARM64 guest boots and 12 encrypted retention boots. All 30 RAM scenarios matched the entire synthetic user LUN with zero writes. The five new scenarios cover an absent mapping, an asserted enable with a clear status, an excessive counter delta, a duplicate channel row and a malformed channel row. These guests simulate PM replies. Hardware acceptance of the new fields is pending.
 
 ## Passive attachment on the handset
 

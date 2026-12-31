@@ -14,7 +14,7 @@ CONTROLLER = '/soc@0/syscon@1c001000/power-controller'
 DOMAIN = CONTROLLER + '/power-domain@0'
 LINK = 'mediatek,modem-power-domain'
 MARKER = 'tinux,ram-window'
-KERNEL = 'b46b497a23d0d8130a40a9d679593df4bf9e9166eeab8b15bcf5b14cacdbaa53'
+KERNEL = 'b9e4bba8bc5a07ec011fa55bf1f6b3d71dfbf24d983604de0e803f5d281e13c1'
 RESULTS = {'guard': b'lk', 'attach': b'attached', 'off': b'off'}
 TREES = {
     'attach': 'b1b16026da9b7b449e93583e605b4412e8ba8fca0d47f1d93e1110fcdb6361d1',
