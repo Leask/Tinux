@@ -389,3 +389,9 @@ profile allows only the passive case on a board. It keeps both provider
 and notifier interlocks and the original PLL and UFS checks. Hold the
 two-entry fallback for restoration. The lab driver no longer accepts
 the retired power-off command.
+
+One [handset attachment](ram-window.md#passive-attachment-on-the-handset)
+completed both readbacks and the suspend path. MD requests were still
+present and both off counters were zero. The restored two-entry probe
+matched both recovery copies. Keep the next ownership and failure
+recovery tests offline. Do not assume this validates an active start.

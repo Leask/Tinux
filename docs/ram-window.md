@@ -178,6 +178,36 @@ image was checked against the previous two-entry image for identical
 normal DTB, Debian and rescue scripts. These offline checks do not
 establish how the modem responds on the handset.
 
+## Passive attachment on the handset
+
+The single manual `RAM MD attach` run reached `TINUX_WINDOW_OK attach`,
+returned from suspend and ended at `TINUX_RAM_OK attach`. Both direct
+UFS readbacks passed. The inventory still covered three disks and
+77 partitions, all 80 block devices read-only. The screen transcription
+has some spelling errors. The final marker requires exact matches on
+both hardware samples and the same suspend sequence in the two records.
+
+| RAM profile | Timer ticks | Sleep | 26 MHz off ticks | Vcore off ticks | Deepest |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Earlier guard](#handset-lk-status-comparison) | 642,896 | 19.619 s | 0 | 0 | 0 |
+| Passive attachment | 627,554 | 19.151 s | 0 | 0 | 0 |
+
+On entry and return the MD power request and ACK were set. Isolation
+and all three protection masks were clear. Sequence 1 took the suspend
+path. MD requests included 26 MHz and Vcore at both sample points.
+The entry software request list was empty. No attempted domain switch
+was detected by the guards.
+
+Both runs showed zero residency. They used different lab kernels and
+each ran once. This establishes that private attachment alone did not
+suffice in the observed run. It cannot identify the sole blocker, prove
+that MD stayed powered throughout sleep or quantify energy use.
+
+The Mac restored the two-entry probe. The phone verified the complete
+read-only `boot_a` against both recovery copies. The original kernel,
+passive CCCI, encrypted root, Btrfs device counters, swap, Wi-Fi, SSH
+and graphical login passed the post-restore checks.
+
 ## Handset LK status comparison
 
 The operator selected the manual guard once. The text transcribed

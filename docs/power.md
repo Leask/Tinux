@@ -622,6 +622,11 @@ The CCCI handoff and the subsequent radio policy are separate steps.
 Reproduce a managed low-power comparison only after a verified start
 and an independent wake test. Keep the PLL abort guard enabled.
 
+The [passive attachment on the phone](ram-window.md#passive-attachment-on-the-handset)
+also showed zero off-time for both resources. Registering the power
+domain without starting the transport leaves the LK requests visible
+at entry and return. There is still no READY-state sleep sample.
+
 ### Passive CCCI sleep result
 
 With only the [modem probe](network.md#passive-modem-probe) added,

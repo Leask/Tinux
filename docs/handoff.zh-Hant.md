@@ -126,3 +126,5 @@
 [關閉工作佇列測試](network.md#cancellation-and-late-power-changes)已覆蓋取消先後順序、另一個使用者重新取得電源、過期通知、韌體回覆異常和時鐘操作失敗。只有持有者等工作結束並確認整個流程成功，才釋放模擬的 UFS 保護。取消時供電可能已改變。下一步仍須驗證最後檢查到切換完成期間的獨占控制，以及部分失敗後如何復原。[合成檔案測試](drivers.md#offline-modem-replay)與私人備份檢查分開進行，實機維持被動偵測。
 
 [電源域通知測試](network.md#distinguishing-domain-notifications-from-hardware-state)已區分上電失敗回退和正常關閉，兩種情況都可能收到 OFF。手動選單的 [RAM MD attach](ram-window.md#attaching-the-modem-domain-without-switching-it) 只驗證被動掛接。電源控制器和通知程式都會阻止數據機切換，保留 PLL 和 UFS 保護。實驗核心已移除舊版關閉指令。保留兩份可開機的兩項版以便還原。
+
+[實機掛接](ram-window.md#passive-attachment-on-the-handset)已通過兩次 UFS 讀回和定時喚醒。數據機請求仍在，兩項關閉計數均為零。還原後已核對兩份回退檔及實機整個 `boot_a`。下一步先離線驗證電源切換期間的控制權和失敗復原。主動啟動數據機仍待驗證。
