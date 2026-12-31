@@ -111,7 +111,8 @@ def source(root: Path, checked: bool = False) -> str:
     pos = fsm.index('static int mtk_ccci_md_pwr_ack(')
     ack = fsm[pos:fsm.index('\n}', pos) + 2]
     blocks = []
-    for token in ('SPM_MD_PWR_CON', 'SPM_MD_PWR_ACK'):
+    for token in ('SPM_MD_PWR_CON', 'SPM_MD_PWR_ACK',
+                  'TOPCKGEN_MD1_CLK_MOD', 'TOPCKGEN_MD1_CLK_MASK'):
         line, = [s for s in fsm.splitlines()
                  if s.split()[:2] == ['#define', token]]
         blocks.append(line)
@@ -136,6 +137,14 @@ def source(root: Path, checked: bool = False) -> str:
     marker = '/* TINUX_PROVIDER */'
     if template.count(marker) != 1:
         raise ValueError('expected a single provider insertion point')
+    clock = '/* TINUX_CCCI_CLOCK */'
+    pos = fsm.index('static int mtk_ccci_topckgen_md_clk(')
+    helper = fsm[pos:fsm.index('\n}', pos) + 2]
+    call = 'regmap_update_bits(ccci->topckgen,'
+    if template.count(clock) != 1 or helper.count(call) != 1:
+        raise ValueError('expected one modem clock update')
+    template = template.replace(clock, helper.replace(
+        call, 'test_clock_update(ccci,'))
     stop = '/* TINUX_CCCI_STOP */'
     if template.count(stop) != 1:
         raise ValueError('expected a single shutdown insertion point')

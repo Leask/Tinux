@@ -1203,6 +1203,45 @@ layout intact. The notification trace uses a separate test-only
 observer that permits simulated transitions. Only the passive denial
 path is in the lab kernel.
 
+#### Holding the domain through storage release
+
+The [diskless shutdown tests](../tests/ccci_notify.h) add a competing
+Linux worker after a synchronous put. In the control case it resumed
+the sole consumer after a valid off-state readback. This reproduced
+the race without any simulated firmware failure.
+
+The guarded cases arm a notifier before the put. Only the owner's
+single `PRE_OFF → OFF` sequence qualifies. The test then disables
+runtime PM for that consumer, rechecks the domain and performs the
+last simulated firmware, clock and storage operations. It keeps the
+notifier until runtime PM is enabled again. No worker waits inside a
+notifier. Only the owner closes the simulated UFS hold.
+
+| Injection | Observed result in KUnit |
+| --- | --- |
+| Resume between the put and disabling runtime PM | The notifier returned `-EPERM`. No flight or clock call ran. Storage stayed held. |
+| Resume before the flight call, between flight and clock calls, or after the first full readback | Each competing get returned `-EACCES`. The clean path released once. A get after release and removal of the veto succeeded. |
+| Extra no-resume reference or partial EMI protection at the last check | The owner retained the hold. Only the simulated holder dropped its reference. |
+| Firmware error or clock write error | The owner retained the hold. A firmware error skipped the clock write. |
+| Failed gate read, missing bit 8 or 9, or a bit lost between samples | Even after a successful write, storage stayed held. |
+| Worker get immediately after simulated UFS thaw | Runtime PM was still disabled. The get failed and the owner released exactly once. |
+| Extra no-resume reference or lost gate bit after thaw | The owner entered `STUCK`. Replaying a successful completion could neither release storage twice nor start a new epoch. |
+
+The generator extracts the pinned CCCI clock helper and its mask, and
+redirects the register update into a synthetic word. The test checks
+both gate bits twice and preserves an unrelated bit. It models the
+final call order separately from the unmodified CCCI shutdown replay.
+Firmware replies, register reads and storage release are simulated.
+A stuck hold is containment only. There is no automatic recovery.
+These checks cannot exclude a firmware write, handle device teardown,
+or make the final sample and a real UFS thaw atomic.
+
+The checked suite now has 80 cases including these 17. The reference
+suite has 43. With 48 other cases, **171** passed on each of one and
+four ARM64 virtual CPUs with lock checking enabled. Five additional
+boots per CPU count repeated all 80 checked cases. The installed and
+RAM kernels include none of the simulated shutdown paths.
+
 #### Keeping the modem domain on during sleep
 
 The [MT6878 domain description](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L198-L230)

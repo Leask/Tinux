@@ -128,3 +128,5 @@
 [電源域通知測試](network.md#distinguishing-domain-notifications-from-hardware-state)已區分上電失敗回退和正常關閉，兩種情況都可能收到 OFF。手動選單的 [RAM MD attach](ram-window.md#attaching-the-modem-domain-without-switching-it) 只驗證被動掛接。電源控制器和通知程式都會阻止數據機切換，保留 PLL 和 UFS 保護。實驗核心已移除舊版關閉指令。保留兩份可開機的兩項版以便還原。
 
 [實機掛接](ram-window.md#passive-attachment-on-the-handset)已通過兩次 UFS 讀回和定時喚醒。數據機請求仍在，兩項關閉計數均為零。還原後已核對兩份回退檔及實機整個 `boot_a`。下一步先離線驗證電源切換期間的控制權和失敗復原。主動啟動數據機仍待驗證。
+
+[無磁碟核心測試](network.md#holding-the-domain-through-storage-release)已重現確認斷電後又被另一個工作喚醒。單一裝置的執行期電源管理保護加上電源域通知攔截能阻止這次競爭。在交還儲存前發現故障，模擬保護會保留。交還後才發現錯誤，則禁止再次釋放與啟動。下一步離線驗證實際 UFS 釋放順序，以及部分切換失敗後的復原。

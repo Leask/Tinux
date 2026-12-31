@@ -65,6 +65,7 @@ struct mtk_ccci {
     bool md_domain_held;
     bool lk_modem_gone;
     unsigned int stop_count, firmware, gates;
+    u32 clock_value;
     unsigned int before_put;
     struct stop_work *pending;
 };
@@ -404,11 +405,17 @@ static void mtk_ccci_wdt_irq_stop(struct mtk_ccci *md)
         (res)->a0 = bank((md)->scpsys)->during_stop == FLIGHT_ERROR; \
     } while (0)
 
-static int mtk_ccci_topckgen_md_clk(struct mtk_ccci *md, bool enable)
+static int test_clock_update(struct mtk_ccci *md, u32 reg, u32 mask, u32 value)
 {
     md->gates++;
-    return bank(md->scpsys)->during_stop == GATE_ERROR ? -EIO : 0;
+    if (reg != TOPCKGEN_MD1_CLK_MOD || mask != TOPCKGEN_MD1_CLK_MASK ||
+        bank(md->scpsys)->during_stop == GATE_ERROR)
+        return -EIO;
+    md->clock_value = (md->clock_value & ~mask) | (value & mask);
+    return 0;
 }
+
+/* TINUX_CCCI_CLOCK */
 
 /* TINUX_CCCI_STOP */
 
@@ -615,7 +622,11 @@ enum path_kind {
     PASSIVE_DENIED, PASSIVE_MISSING, PASSIVE_SHARED,
     PASSIVE_WAKE, PASSIVE_CORRUPT, TRACK_OFF,
     TRACK_FAIL, TRACK_MISSED, TRACK_LOST_ON,
-    TRACK_RESTART
+    TRACK_RESTART,
+    TAIL_CONTROL, TAIL_EARLY, TAIL_CLEAN, TAIL_BEFORE, TAIL_BETWEEN,
+    TAIL_END, TAIL_REF, TAIL_EMI, TAIL_FIRMWARE, TAIL_CLOCK,
+    TAIL_READ_ERROR, TAIL_GATE_LOW, TAIL_GATE_HIGH, TAIL_GATE_LATE,
+    TAIL_RELEASED_GET, TAIL_RELEASED_REF, TAIL_RELEASED_GATE,
 };
 
 /* An error on the first Linux get is distinct from a restart after OFF.
@@ -831,7 +842,9 @@ static void exercise(struct kunit *test, enum failure fault,
     if (!ret) {
         pm_runtime_enable(dev);
 #if CHECK_ISO
-        if (path >= TRACK_OFF)
+        if (path >= TAIL_CONTROL)
+            test_tail(test, f, dev, path);
+        else if (path >= TRACK_OFF)
             observe_transition(test, f, dev, path);
         else if (path >= PASSIVE_STAY)
             passive_trial(test, f, dev, path);
@@ -921,6 +934,23 @@ PROVIDER_TEST(track_fail, NO_FAULT, TRACK_FAIL, VALID)
 PROVIDER_TEST(track_missed, NO_FAULT, TRACK_MISSED, VALID)
 PROVIDER_TEST(track_lost_on, NO_FAULT, TRACK_LOST_ON, VALID)
 PROVIDER_TEST(track_restart, NO_FAULT, TRACK_RESTART, VALID)
+PROVIDER_TEST(tail_control, NO_FAULT, TAIL_CONTROL, VALID)
+PROVIDER_TEST(tail_early, NO_FAULT, TAIL_EARLY, VALID)
+PROVIDER_TEST(tail_clean, NO_FAULT, TAIL_CLEAN, VALID)
+PROVIDER_TEST(tail_before, NO_FAULT, TAIL_BEFORE, VALID)
+PROVIDER_TEST(tail_between, NO_FAULT, TAIL_BETWEEN, VALID)
+PROVIDER_TEST(tail_end, NO_FAULT, TAIL_END, VALID)
+PROVIDER_TEST(tail_ref, NO_FAULT, TAIL_REF, VALID)
+PROVIDER_TEST(tail_emi, NO_FAULT, TAIL_EMI, VALID)
+PROVIDER_TEST(tail_firmware, NO_FAULT, TAIL_FIRMWARE, VALID)
+PROVIDER_TEST(tail_clock, NO_FAULT, TAIL_CLOCK, VALID)
+PROVIDER_TEST(tail_read_error, NO_FAULT, TAIL_READ_ERROR, VALID)
+PROVIDER_TEST(tail_gate_low, NO_FAULT, TAIL_GATE_LOW, VALID)
+PROVIDER_TEST(tail_gate_high, NO_FAULT, TAIL_GATE_HIGH, VALID)
+PROVIDER_TEST(tail_gate_late, NO_FAULT, TAIL_GATE_LATE, VALID)
+PROVIDER_TEST(tail_released_get, NO_FAULT, TAIL_RELEASED_GET, VALID)
+PROVIDER_TEST(tail_released_ref, NO_FAULT, TAIL_RELEASED_REF, VALID)
+PROVIDER_TEST(tail_released_gate, NO_FAULT, TAIL_RELEASED_GATE, VALID)
 PROVIDER_TEST(worker_join, NO_FAULT, JOIN_STOP, VALID)
 PROVIDER_TEST(worker_revoke, NO_FAULT, EARLY_STOP, VALID)
 PROVIDER_TEST(worker_committed, NO_FAULT, LATE_STOP, VALID)
@@ -988,6 +1018,23 @@ static struct kunit_case cases[] = {
     KUNIT_CASE(track_missed),
     KUNIT_CASE(track_lost_on),
     KUNIT_CASE(track_restart),
+    KUNIT_CASE(tail_control),
+    KUNIT_CASE(tail_early),
+    KUNIT_CASE(tail_clean),
+    KUNIT_CASE(tail_before),
+    KUNIT_CASE(tail_between),
+    KUNIT_CASE(tail_end),
+    KUNIT_CASE(tail_ref),
+    KUNIT_CASE(tail_emi),
+    KUNIT_CASE(tail_firmware),
+    KUNIT_CASE(tail_clock),
+    KUNIT_CASE(tail_read_error),
+    KUNIT_CASE(tail_gate_low),
+    KUNIT_CASE(tail_gate_high),
+    KUNIT_CASE(tail_gate_late),
+    KUNIT_CASE(tail_released_get),
+    KUNIT_CASE(tail_released_ref),
+    KUNIT_CASE(tail_released_gate),
     KUNIT_CASE(worker_join),
     KUNIT_CASE(worker_revoke),
     KUNIT_CASE(worker_committed),

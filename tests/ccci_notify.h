@@ -179,3 +179,210 @@ static void observe_transition(struct kunit *test, struct fixture *f,
     if (extra)
         pm_runtime_put_noidle(dev);
 }
+
+/*
+ * Diskless only. Try to resume the sole Linux consumer from a separate
+ * worker at a chosen boundary. Never wait inside a genpd notification.
+ */
+struct resume_attempt {
+    struct work_struct work;
+    struct device *dev;
+    int result;
+};
+
+static void try_resume(struct work_struct *work)
+{
+    struct resume_attempt *a = container_of(work, struct resume_attempt, work);
+
+    a->result = pm_runtime_resume_and_get(a->dev);
+    if (a->result >= 0)
+        pm_runtime_put_noidle(a->dev);
+}
+
+static int competing_get(struct device *dev)
+{
+    struct resume_attempt a = { .dev = dev, .result = -EINPROGRESS };
+
+    INIT_WORK_ONSTACK(&a.work, try_resume);
+    schedule_work(&a.work);
+    flush_work(&a.work);
+    destroy_work_on_stack(&a.work);
+    return a.result;
+}
+
+struct shutdown_tail {
+    struct fence_case c;
+    struct owner storage;
+    struct mtk_ccci md;
+    atomic_t veto;
+};
+
+/* Permit the owner's single shutdown. Keep the veto until after thaw. */
+static int tail_event(struct notifier_block *nb, unsigned long event,
+                      void *unused)
+{
+    struct fence_case *c = container_of(nb, struct fence_case, observer);
+    struct shutdown_tail *t = container_of(c, struct shutdown_tail, c);
+
+    if (current == c->owner &&
+        ((!c->sequence && event == GENPD_NOTIFY_PRE_OFF) ||
+         (c->sequence == GENPD_NOTIFY_PRE_OFF + 1 &&
+          event == GENPD_NOTIFY_OFF)))
+        return track_event(nb, event, unused);
+    atomic_set(&t->veto, 1);
+    return notifier_from_errno(-EPERM);
+}
+
+static bool tail_quiet(struct shutdown_tail *t)
+{
+    return !atomic_read(&t->veto) && t->c.sequence == OFF_OK &&
+           !t->c.invalid && tinux_md_quiet(t->c.dev, true) &&
+           confirmed(bank(t->md.scpsys), false);
+}
+
+/* Treat the mock register as independent of the write return code. */
+static bool gates_confirmed(const struct shutdown_tail *t)
+{
+    return t->c.phase != TAIL_READ_ERROR &&
+           (t->md.clock_value & TOPCKGEN_MD1_CLK_MASK) == TOPCKGEN_MD1_CLK_MASK;
+}
+
+/* Simulated final calls and owner release under the runtime PM guard. */
+static int finish_tail(void *data)
+{
+    struct shutdown_tail *t = data;
+    struct device *dev = t->c.dev;
+    struct fixture *f = bank(t->md.scpsys);
+    enum path_kind phase = t->c.phase;
+    struct arm_smccc_res res = {};
+
+    if (phase == TAIL_BEFORE)
+        KUNIT_EXPECT_EQ(t->c.test, competing_get(dev), -EACCES);
+    if (!tail_quiet(t))
+        return -EBUSY;
+    mtk_ccci_sip(&t->md, CCCI_SIP_MD_FLIGHT_MODE_SET, 1, 0, &res);
+    if (phase == TAIL_BETWEEN)
+        KUNIT_EXPECT_EQ(t->c.test, competing_get(dev), -EACCES);
+    if (res.a0 || !tail_quiet(t) || mtk_ccci_topckgen_md_clk(&t->md, false))
+        return -EIO;
+    if (phase == TAIL_GATE_LOW)
+        t->md.clock_value &= ~BIT(8);
+    if (phase == TAIL_GATE_HIGH)
+        t->md.clock_value &= ~BIT(9);
+    if (!gates_confirmed(t) || !tail_quiet(t))
+        return -EIO;
+
+    /* A fresh no-resume reference can still invalidate the last sample. */
+    if (phase == TAIL_END)
+        KUNIT_EXPECT_EQ(t->c.test, competing_get(dev), -EACCES);
+    if (phase == TAIL_REF)
+        pm_runtime_get_noresume(dev);
+    if (phase == TAIL_EMI)
+        f->read_fault = EMI_INCOMPLETE;
+    if (phase == TAIL_GATE_LATE)
+        t->md.clock_value &= ~BIT(8);
+    if (!gates_confirmed(t) || !tail_quiet(t))
+        return -EIO;
+    close_epoch(&t->storage, t->storage.epoch, true);
+
+    /* The storage thaw cannot be undone once published. */
+    if (phase == TAIL_RELEASED_GET)
+        KUNIT_EXPECT_EQ(t->c.test, competing_get(dev), -EACCES);
+    if (phase == TAIL_RELEASED_REF)
+        pm_runtime_get_noresume(dev);
+    if (phase == TAIL_RELEASED_GATE)
+        t->md.clock_value &= ~BIT(9);
+    return gates_confirmed(t) && tail_quiet(t) ? 0 : -EIO;
+}
+
+static void test_tail(struct kunit *test, struct fixture *f,
+                      struct device *dev, enum path_kind phase)
+{
+    struct shutdown_tail t = {
+        .c = { .test = test, .dev = dev, .phase = phase, .owner = current,
+               .observer.notifier_call = tail_event },
+        .md = { .dev = dev, .scpsys = f->spm.base, .clock_value = BIT(15) },
+        .storage = { .closed = true, .off = true },
+        .veto = ATOMIC_INIT(0),
+    };
+    struct owner *o = &t.storage;
+    bool pass = phase == TAIL_CLEAN || phase == TAIL_BEFORE ||
+                phase == TAIL_BETWEEN || phase == TAIL_END ||
+                phase == TAIL_RELEASED_GET;
+    bool late = phase == TAIL_RELEASED_REF || phase == TAIL_RELEASED_GATE;
+    bool thawed = pass || late;
+    bool extra = phase == TAIL_REF || phase == TAIL_RELEASED_REF;
+    unsigned int commands;
+    int ret;
+
+    KUNIT_ASSERT_TRUE(test, open_epoch(o));
+    KUNIT_ASSERT_EQ(test, finish(o, admit(o, o->epoch, HOLD), OK), COMPLETE);
+    close_epoch(o, o->epoch, false);
+    KUNIT_ASSERT_EQ(test, pm_runtime_resume_and_get(dev), 0);
+
+    if (phase == TAIL_CONTROL) {
+        /* A valid readback by itself cannot reserve the domain. */
+        KUNIT_ASSERT_EQ(test, pm_runtime_put_sync(dev), 0);
+        KUNIT_ASSERT_TRUE(test, confirmed(f, false));
+        KUNIT_EXPECT_EQ(test, competing_get(dev), 0);
+        KUNIT_EXPECT_TRUE(test, confirmed(f, true));
+        KUNIT_EXPECT_TRUE(test, o->blocked && !o->thaws);
+        return;
+    }
+
+    KUNIT_ASSERT_EQ(test, dev_pm_genpd_add_notifier(dev, &t.c.observer), 0);
+    ret = pm_runtime_put_sync(dev);
+    commands = f->commands;
+    KUNIT_EXPECT_EQ(test, ret, 0);
+    KUNIT_EXPECT_EQ(test, t.c.sequence, OFF_OK);
+    if (phase == TAIL_EARLY)
+        KUNIT_EXPECT_EQ(test, competing_get(dev), -EPERM);
+    if (phase == TAIL_FIRMWARE)
+        f->during_stop = FLIGHT_ERROR;
+    if (phase == TAIL_CLOCK)
+        f->during_stop = GATE_ERROR;
+    if (ret == 0 && !atomic_read(&t.veto) && t.c.sequence == OFF_OK)
+        ret = tinux_frozen_window(dev, finish_tail, &t);
+    else
+        ret = -EIO;
+
+    /* The single owner has not yet reopened admission. If the final
+     * checks failed after release, never issue a second thaw or start.
+     */
+    if (ret && o->thaws) {
+        o->stage = STUCK;
+        o->off = false;
+    }
+    KUNIT_EXPECT_EQ(test, dev_pm_genpd_remove_notifier(dev), 0);
+    KUNIT_EXPECT_EQ(test, atomic_read(&t.veto), phase == TAIL_EARLY);
+    KUNIT_EXPECT_EQ(test, f->commands, commands);
+    KUNIT_EXPECT_EQ(test, f->off_calls, 1);
+    KUNIT_EXPECT_FALSE(test, f->ack || f->requested);
+    KUNIT_EXPECT_TRUE(test, t.md.clock_value & BIT(15));
+    KUNIT_EXPECT_EQ(test, t.md.firmware, phase != TAIL_EARLY);
+    KUNIT_EXPECT_EQ(test, t.md.gates, phase != TAIL_EARLY &&
+                    phase != TAIL_FIRMWARE);
+    KUNIT_EXPECT_EQ(test, ret == 0, pass);
+    KUNIT_EXPECT_EQ(test, o->stage, late ? STUCK : pass ? IDLE : PROTECTED);
+    if (late)
+        close_epoch(o, o->epoch, true); /* Replay a stale success. */
+    KUNIT_EXPECT_EQ(test, o->puts, (unsigned int)thawed);
+    KUNIT_EXPECT_EQ(test, o->thaws, (unsigned int)thawed);
+    KUNIT_EXPECT_EQ(test, o->blocked, !thawed);
+    KUNIT_EXPECT_EQ(test, o->scaled, !thawed);
+    KUNIT_EXPECT_EQ(test, o->pm, !thawed);
+    KUNIT_EXPECT_EQ(test, open_epoch(o), pass);
+    KUNIT_EXPECT_TRUE(test, pm_runtime_enabled(dev));
+    KUNIT_EXPECT_EQ(test, atomic_read(&dev->power.usage_count), (int)extra);
+    if (extra)
+        pm_runtime_put_noidle(dev);
+    if (late) {
+        KUNIT_EXPECT_EQ(test, o->stage, STUCK);
+        KUNIT_EXPECT_FALSE(test, open_epoch(o));
+    }
+    if (pass) {
+        /* Prove the successful path did not leave PM disabled. */
+        KUNIT_EXPECT_EQ(test, competing_get(dev), 0);
+        KUNIT_EXPECT_TRUE(test, confirmed(f, true));
+    }
+}

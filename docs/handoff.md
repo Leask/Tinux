@@ -395,3 +395,11 @@ completed both readbacks and the suspend path. MD requests were still
 present and both off counters were zero. The restored two-entry probe
 matched both recovery copies. Keep the next ownership and failure
 recovery tests offline. Do not assume this validates an active start.
+
+The [diskless shutdown test](network.md#holding-the-domain-through-storage-release)
+reproduced a resume after verified power loss. A per-consumer runtime
+PM guard and a domain veto stopped the competing worker. A retained
+simulated storage hold still needs a recovery protocol. A late fault
+after simulated release now prevents a second release and blocks the
+next start. Test the real UFS release ordering under fault injection
+before considering any active hardware transition.
