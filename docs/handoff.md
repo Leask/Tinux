@@ -413,6 +413,8 @@ and other active clients at entry. Both off counters stayed at zero.
 The [calibration packet tests](network.md#calibration-packets-and-ambiguous-delivery)
 now exercise a dedicated owner and uncertain replies in a diskless
 kernel. The need for this calibration opcode on the handset is unknown.
-Next check transport admission through the entire handoff after provider
-errors. Keep the passive probe, both recovery copies and the two-entry
-menu. No live handoff or radio operation is implied.
+The [first-start replay](network.md#release-the-clock-before-publishing-ready)
+now delays transport and READY, handles failed power checks and refuses
+repeat commands. The provider and FSM still run in separate fixtures.
+Join them under one UFS owner before considering active hardware.
+Keep the passive probe, both recovery copies and the two-entry menu. No live handoff or radio operation is implied.

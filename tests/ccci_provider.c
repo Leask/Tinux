@@ -287,39 +287,14 @@ static int observed_on(struct generic_pm_domain *pd)
     return f->last;
 }
 
-/* Compare the guard fields in the synthetic bank, including both ISO bits. */
-static bool matches_power(struct fixture *f, bool on)
-{
-    const struct scpsys_domain_data *data = f->pd.data;
-    u32 power = PWR_ON_BIT | data->sta_mask;
-    u32 iso = data->ext_buck_iso_mask;
-    u32 value;
-
-    if (regmap_read(f->spm.base, data->ctl_offs, &value) ||
-        (value & power) != (on ? power : 0) ||
-        regmap_read(f->spm.base, data->ext_buck_iso_offs, &value) ||
-        (value & iso) != (on ? 0 : iso))
-        return false;
-    for (int i = 0; i < 3; i++) {
-        const struct scpsys_bus_prot_data *b = &data->bp_cfg[i];
-        struct regmap *map = scpsys_bus_protect_get_sta_regmap(&f->pd, b);
-        u32 mask = b->bus_prot_sta_mask;
-
-        if (!mask || regmap_read(map, b->bus_prot_sta, &value) ||
-            (value & mask) != (on ? 0 : mask))
-            return false;
-    }
-    return true;
-}
+/* TINUX_MD_FIELDS */
 
 static bool confirmed(struct fixture *f, bool on)
 {
     struct mtk_ccci md = { .scpsys = f->spm.base };
 
-    return !f->last && f->pd.powered == on &&
-           f->pd.genpd.status == (on ? GENPD_STATE_ON : GENPD_STATE_OFF) &&
-           mtk_ccci_md_pwr_ack(&md) == on &&
-           matches_power(f, on) && matches_power(f, on);
+    return !f->last && mtk_ccci_md_pwr_ack(&md) == on &&
+           tinux_md_confirm(&f->pd, on);
 }
 
 /*
@@ -818,7 +793,7 @@ static void exercise(struct kunit *test, enum failure fault,
     f->pd.num_subsys_clks = 1;
     f->pd.data = &mt6878_scpsys_data.domains_data[MT6878_POWER_DOMAIN_MD];
     /* The handset's LK baseline precedes any power writes. */
-    KUNIT_ASSERT_TRUE(test, matches_power(f, true));
+    KUNIT_ASSERT_TRUE(test, tinux_md_fields(&f->pd, true));
     pd = &f->pd.genpd;
     pd->name = "md";
     pd->power_on = observed_on;

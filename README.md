@@ -168,6 +168,8 @@ The [UFS release test](docs/network.md#joining-modem-shutdown-to-ufs-release)
 and [modem helper checks](docs/network.md#checking-the-helpers-before-modem-startup)
 passed in isolated ARM64 guests. An [installed suspend](docs/power.md#passive-debian-entry-votes-on-the-handset)
 lasted 13.587 s in MCUSYS with no 26 MHz or Vcore off time.
+The [offline handoff](docs/network.md#release-the-clock-before-publishing-ready)
+checks modem power and the CCIF clock reply before reporting READY.
 Cellular service remains untested.
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

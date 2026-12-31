@@ -1403,7 +1403,7 @@ TF-A, runtime PM, locks, interrupt delivery, time, packets, port
 registration, transport and the DPMAIF hooks. It invokes the callbacks
 in PM order. It never loads the driver or opens a device.
 
-Both the pinned code and the experimental variant matched all 42 expected
+In the original run, the pinned code and the variant matched 42 expected
 outcomes on the host and in an offline Debian ARM64 guest. The candidate
 CCCI directory compiled for ARM64 with the board configuration. The VM
 did not boot the candidate. Attachment, deferred probe and cleanup took
@@ -1415,7 +1415,7 @@ records successful enables, and the caller can continue with an empty
 mask. A nonzero clock release reply also leaves the driver's request
 flag clear. The reply's meaning on this handset is unknown.
 
-The offline variant combines the existing [first-start checks](../tests/ccci_candidate.py)
+The original offline variant combines the existing [first-start checks](../tests/ccci_candidate.py)
 with a [sleep check](../tests/ccci_standby.h). It blocks active suspend
 if the second boot ROM wait timed out, the boot or clock release reply
 is uncertain, the domain reference is missing or the boot request is
@@ -1430,6 +1430,69 @@ This experiment cannot verify real wake delivery, service readiness,
 calibration, physical clock gating or the earlier shutdown outcome. It does not
 cover all interrupt races, data-channel wake or recovery after an
 uncertain disarm. Keep it out of boot images.
+
+#### Release the clock before publishing READY
+
+The [pinned HS2 path](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L543-L600)
+sets READY and calls port registration while the caller still owns the
+CCIF boot clock request. The caller then asks TF-A to release it.
+The release helper logs the response and clears its flag even on a
+nonzero reply. A reader racing the FSM lock can see a partial record.
+The [installed reader](../tools/titan2_md_sleep.py) already rejects
+`busy:` and a held request. Even a complete upstream report of a
+released request cannot establish how the firmware answered.
+[Port registration](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_port.c)
+can skip a failed port and still succeed. Check actual ports separately.
+
+The new [offline first-start variant](../tests/ccci_standby.py) keeps
+Serlk's handshake order and changes when the data paths become available.
+
+1. Initialize rings and clear software sequence numbers before arming
+   IRQs. Keep ring I/O disabled through the two power transitions.
+   Stop if a channel is already latched before takeover or before
+   releasing the boot vector. After an acknowledged boot request, enter
+   WAIT_HS1 and enable processing without clearing the latch again.
+   The test injects a valid HS1 notification during the boot request.
+2. Check the provider after the synchronous put, after closing the MD
+   clock gates, after the new runtime PM get, before the boot vector,
+   and after the CCIF clock reply. The [shared check](../tests/ccci_fields.h)
+   compares provider power state and genpd state, then reads request,
+   ACK, both isolation bits and the three bus protection groups twice.
+   Reject a failed read, partial protection or mismatched state.
+3. Keep the normal 30 s inactivity timeout during HS2. The replay adds
+   a 90 s total budget from runtime data submission. This experimental
+   limit admits the 62 s file exchange and stops a 100 s stream of helper
+   traffic. It cannot interrupt a blocked synchronous call.
+4. After HS2, request CCIF clock release once. A nonzero reply is
+   ambiguous. Preserve the outstanding flag and do not retry. Require
+   clean power and PM observations and no pending watchdog or exception
+   before announcing READY or attempting port registration.
+5. On failure from the first switch boundary onwards, stop IRQ delivery
+   and HIF work, mark the attempt failed and retain its outstanding
+   resources. Skip the ordinary reset and second power-off path.
+   Reject subsequent start, stop, FSM writes and sleep preparation.
+   Rejecting late suspend alone would still run resume callbacks.
+
+The unmodified driver and candidate each matched 59 expected scenarios
+on the host and in an isolated ARM64 Debian guest under ASan and UBSan.
+This includes upstream behavior that would be unsafe to treat as a
+successful takeover. Reproduce with the same standby runner above.
+The [FSM fixture](../tests/ccci_standby.c) injects the provider verdict,
+IRQ notifications, watchdog and firmware replies. The separate diskless
+KUnit suites run the shared readback against simulated registers. The
+CCCI and MT6878 provider objects compiled with warnings as errors on
+ARM64. The CCCI object's reference and the provider's definition of
+`tinux_md_verified` were checked in the objects. For this type check
+use `ccci_standby.provider(root)` and `ccci_standby.sources(root, True)`
+on pristine pinned inputs and write the results to a disposable build
+copy. Both objects must be built in. No handset image was made.
+
+These two tests still need joining under a single storage owner.
+Two matching snapshots cannot reserve the domain, exclude a late
+interrupt or drain a concurrent sender. The lab has no active DPMAIF,
+userspace clients or real firmware. Retaining locks after an uncertain
+result only contains the fault in the fixture. It is not a recovery
+strategy for a mounted root disk. Keep the board driver passive.
 
 #### Checking the helpers before modem startup
 

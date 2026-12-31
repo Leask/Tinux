@@ -108,7 +108,7 @@ static void passive_trial(struct kunit *test, struct fixture *f,
     KUNIT_EXPECT_EQ(test, f->off_calls, 0);
     KUNIT_EXPECT_EQ(test, f->trace, 0);
     KUNIT_EXPECT_EQ(test, pd->status, GENPD_STATE_OFF);
-    KUNIT_EXPECT_TRUE(test, matches_power(f, true));
+    KUNIT_EXPECT_TRUE(test, tinux_md_fields(&f->pd, true));
     tinux_unwatch(dev);
     KUNIT_EXPECT_EQ(test, dev_pm_genpd_remove_notifier(dev), -ENODEV);
     atomic_set(&tinux_md_event, 0);

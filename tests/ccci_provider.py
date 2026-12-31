@@ -90,7 +90,7 @@ def notifications() -> str:
     return fixture.replace(marker, fragment)
 
 
-def source(root: Path, checked: bool = False) -> str:
+def verified(root: Path) -> dict[Path, str]:
     """Verify the callback bodies and the three headers of the domain table."""
     files = {}
     for name, digest in PINS.items():
@@ -101,6 +101,15 @@ def source(root: Path, checked: bool = False) -> str:
         if sha256(data).hexdigest() != digest:
             raise ValueError(f'unrecognized source for {name}')
         files[name] = data.decode()
+    return files
+
+
+def fields() -> str:
+    return Path(__file__).with_name('ccci_fields.h').read_text()
+
+
+def source(root: Path, checked: bool = False) -> str:
+    files = verified(root)
     code = files[DRIVER]
 
     def section(start: str, stop: str) -> str:
@@ -134,6 +143,10 @@ def source(root: Path, checked: bool = False) -> str:
                 'static bool scpsys_domain_data_is_on('),
     ])
     template = Path(__file__).with_suffix('.c').read_text()
+    proof = '/* TINUX_MD_FIELDS */'
+    if template.count(proof) != 1:
+        raise ValueError('expected a single MD readback insertion')
+    template = template.replace(proof, fields())
     marker = '/* TINUX_PROVIDER */'
     if template.count(marker) != 1:
         raise ValueError('expected a single provider insertion point')

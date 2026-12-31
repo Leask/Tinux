@@ -131,4 +131,4 @@
 
 [無磁碟核心測試](network.md#holding-the-domain-through-storage-release)已重現確認斷電後又被另一個工作喚醒。單一裝置的執行期電源管理保護加上電源域通知攔截能阻止這次競爭。在交還儲存前發現故障，模擬保護會保留。交還後才發現錯誤，則禁止再次釋放與啟動。[整合測試](network.md#joining-modem-shutdown-to-ufs-release)已用 Linux 實際的 UFS 釋放流程驗證鎖、佇列與最後一次電源管理釋放失敗。[檔案與 RPC 服務](network.md#checking-the-helpers-before-modem-startup)已在 ARM64 虛擬機回覆合成資料請求。硬體與校準資料都由測試環境模擬，部分切換失敗後如何安全恢復實體儲存仍待解決。
 
-[實機量測](power.md#passive-debian-entry-votes-on-the-handset)記錄到一次 13.587 秒的 MCUSYS 休眠。電源管理器在入睡前採納了數據機的八項請求，其他裝置也在請求資源。26 MHz 與 Vcore 的關閉計數仍為零。[校準封包測試](network.md#calibration-packets-and-ambiguous-delivery)已在無磁碟虛擬機驗證跨封包的鎖定和回覆遺失處理，實機韌體是否需要這個操作碼還不確定。下一步核對電源切換結果不明時，整個交接流程能否阻止後續傳輸。保留被動偵測、兩份回退檔與原有兩項選單。尚未在實機啟動數據機服務或行動網路。
+[實機量測](power.md#passive-debian-entry-votes-on-the-handset)記錄到一次 13.587 秒的 MCUSYS 休眠。電源管理器在入睡前採納了數據機的八項請求，其他裝置也在請求資源。26 MHz 與 Vcore 的關閉計數仍為零。[校準封包測試](network.md#calibration-packets-and-ambiguous-delivery)已在無磁碟虛擬機驗證跨封包的鎖定和回覆遺失處理，實機韌體是否需要這個操作碼還不確定。[啟動流程測試](network.md#release-the-clock-before-publishing-ready)已涵蓋五處電源讀回失敗、時鐘回覆不明和握手逾時，失敗後拒絕重試。下一步要在同一個 UFS 保護範圍內整合電源驅動與數據機狀態機。保留被動偵測、兩份回退檔與原有兩項選單。尚未在實機啟動數據機服務或行動網路。

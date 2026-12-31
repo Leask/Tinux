@@ -404,7 +404,10 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   with one UFS owner across requests and a lost response in a diskless guest.
 - [x] Measure [which requests count](power.md#passive-debian-entry-votes-on-the-handset)
   and compare the three firmware constraints during an installed sleep.
-- [ ] Block further modem transport after an uncertain provider result across the full handoff.
+- [x] [Delay transport and READY](network.md#release-the-clock-before-publishing-ready)
+  in the offline first-start replay. Reject faults at five provider checks.
+- [ ] Run the first-start replay with the real kernel PM callbacks and one
+  storage owner. Test races with in-flight senders and the fault return path.
 - [ ] Verify physical wake routing before relying on incoming calls.
 - [ ] Require independent transition evidence and recovery after partial
   protection. The [shutdown attempt](ram-window.md#handset-shutdown-attempt)
