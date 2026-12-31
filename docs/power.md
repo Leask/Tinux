@@ -765,10 +765,12 @@ computer and the two typing results separately.
 The [RAM-only UFS and modem protocol](ram-window.md) adds a matched
 battery-only control and a separate MD shutdown trial. Use the passive
 probe as the fallback. The [handset control](ram-window.md#handset-control-result)
-slept for 19.061 seconds with zero 26 MHz and Vcore off ticks. The
+slept for 19.061 seconds. A [second control](ram-window.md#handset-guard-after-apu-initialization)
+waited for automatic APU deep idle and slept for 18.747 seconds. Both
+recorded zero 26 MHz and Vcore off ticks. The
 [shutdown trial](ram-window.md#handset-shutdown-attempt) rebooted
 without a usable measurement. Keep that profile out of board builds.
-Neither trial forms part of the installed power policy.
+The installed power policy excludes all three tests.
 
 ## Cellular standby on Debian
 

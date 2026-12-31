@@ -280,7 +280,7 @@ Expect Debian 13, hostname `Tinux`, the first account (UID 1000 in the guest), l
 The [RAM control](ram-window.md#handset-control-result) passed on the
 handset. It slept for 19.061 seconds and passed both GPT readbacks.
 The 26 MHz and Vcore counters remained at zero. The two-entry CCCI probe
-was restored and verified over SSH. The control recorded MD requests
+was restored and verified over SSH. The original control recorded MD requests
 at wake only. Do not infer continuous demand.
 
 The separate [shutdown trial](ram-window.md#handset-shutdown-attempt)
@@ -313,16 +313,19 @@ locks, stale bindings and unconfirmed reference clocks on synthetic
 devices. The driver can return success in two simulated cases without
 evidence that the clock is on. The RAM lab now requires both bits
 clear in the driver's final sample before accepting a gated clock.
-This change has only been tested offline. Next address real teardown, waiting
-outside the drain loop and independent clock verification.
-Do not retry the transition. The guard markers and paired sleep checks
-need separate approval for physical validation.
+Next address real teardown, waiting outside the drain loop and independent
+clock verification. Do not retry the modem power transition.
 
 The [reset investigation](ram-window.md#checking-the-reset-against-the-restored-boots)
 matched the two restored boots. All 35 retained Debian boots had the same
 initial SPM latch. No crash record identified the RAM trial. The RAM
 script now waits for the automatic APU deep idle stage before prompting
 for USB removal. The resulting kernel and 19 virtual boots passed offline.
-The installed system only had read-only checks. See the
+The [revised handset guard](ram-window.md#handset-guard-after-apu-initialization)
+then passed once. GPT readback passed before and after 18.747 seconds
+of sleep. The paired records showed zero 26 MHz and Vcore off ticks and
+`deepest=0`. Fastboot restored the two-entry probe. The full `boot_a`
+hash matched both signed copies and SSH confirmed a healthy system.
+See the
 [domain tests](network.md#runtime-pm-versus-modem-power) before changing
 the modem handoff. The old shutdown path stays disabled.

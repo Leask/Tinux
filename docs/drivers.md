@@ -379,6 +379,9 @@ firmware, memory or interrupts. Keep all seven files off the handset.
 - [x] Compare [recovered boot markers](ram-window.md#checking-the-reset-against-the-restored-boots),
   require APU readiness in the RAM test and exercise both
   [runtime PM calls](network.md#runtime-pm-versus-modem-power) in isolation.
+- [x] Verify the [revised RAM guard](ram-window.md#handset-guard-after-apu-initialization)
+  on the handset and compare the restored partition against both copies.
+  Both clock-off counters and `deepest` stayed at zero.
 - [ ] Identify the cause of the [unexpected reset](ram-window.md#handset-shutdown-attempt).
   Keep the shutdown profile excluded from board builds.
 - [ ] Prepare an installable version with upgrade and removal tests.

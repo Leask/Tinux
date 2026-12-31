@@ -146,10 +146,12 @@ A [read-only CCIF check](docs/network.md#passive-ccif-preflight) passed.
 offline. [Kernel tests](docs/network.md#ufs-runtime-pm-and-cancellation)
 reproduced a child resume inside the idle window and exercised active
 queue handling on synthetic devices. The handset has [five UFS runtime
-PM links](docs/network.md#handset-ufs-power-topology). Clock checks and
-WLUN removal tests remain offline. The [RAM suspend test](docs/ram-window.md#apu-readiness-before-the-ram-window)
-now waits for APU deep idle. The reset remains unexplained and cellular
-service remains untested.
+PM links](docs/network.md#handset-ufs-power-topology). WLUN removal tests
+remain offline. The [revised RAM guard](docs/ram-window.md#handset-guard-after-apu-initialization)
+waited for APU deep idle and passed both UFS readbacks on the handset.
+During 18.747 seconds of sleep, the 26 MHz and Vcore off-time counters
+both stayed at zero.
+The shutdown reset remains unexplained and cellular service remains untested.
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.

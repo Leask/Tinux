@@ -888,7 +888,8 @@ the link is in Hibern8. It discards stale evidence on entry. A cache
 hit, a timeout, an active link, both bits set or an all-ones read leaves
 the guard closed. No extra register access is needed. The patched UFS
 and CCCI objects also compiled against the handset configuration in a
-separate ARM64 guest. The new guard has only run in simulation.
+separate ARM64 guest. The [passive RAM guard](ram-window.md#handset-guard-after-apu-initialization)
+also passed once on the handset with the revised clock check.
 
 The worker cannot answer a real modem RPC. Trylocks address lock admission
 only. Quiescing and the real clock hold may still block. The tests cannot
@@ -1039,7 +1040,8 @@ for a Bluetooth keyboard or cellular data.
 
 ## Modem power experiment
 
-The [RAM guard](ram-window.md#handset-control-result) passed. The
+The [original](ram-window.md#handset-control-result) and
+[revised](ram-window.md#handset-guard-after-apu-initialization) RAM guards passed. The
 [shutdown trial](ram-window.md#handset-shutdown-attempt) rebooted
 unexpectedly and is excluded from board builds. The restored CCCI
 profile remains passive. Neither test enables RPC, CCIF transport,

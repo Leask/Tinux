@@ -101,12 +101,14 @@
 
 另一次[關閉數據機的 RAM 對照](ram-window.md#handset-shutdown-attempt)在拔線後意外重啟。沒有確認最後完成的階段，也沒有可歸因的崩潰紀錄。無法確認數據機是否已斷電或系統是否已休眠。已用 Fastboot 還原兩項選單版，並透過 SSH 核對原核心、被動 CCCI、GNOME、UFS 重讀和 Btrfs 裝置錯誤計數。
 
-請勿重試失敗映像。建置工具已拒絕產生該實機版本。新版保護測試增加畫面標記，分別核對入睡和喚醒時的請求，尚待另行核准實機驗證。維持數據機供電控制關閉，不啟動數據機、不讀 SIM、不註冊行動網路。
+請勿重試失敗映像。建置工具已拒絕產生該實機版本。新版保護測試已分別核對入睡和喚醒時的請求。維持數據機供電控制關閉，不啟動數據機、不讀 SIM、不註冊行動網路。
 
 還原後已在實機通過 [CCIF 唯讀檢查](network.md#passive-ccif-preflight)。三區的空間及邊界均符合需求。六組時鐘沒有 Linux 引用，硬體閘門狀態仍未知。原廠模組使用的閒置請求與 Serlk 一致。主機與 ARM64 虛擬機已完成[首次接管模擬](network.md#offline-first-handoff)，原版 17 個情境，候選版 27 個情境。兩個後期故障中，UFS 已回報失敗並釋放鎖，數據機狀態仍停在 STARTING，且仍持有 CCIF 時鐘請求。後續的[復原模擬](network.md#partial-handoff-recovery)在主機和 ARM64 虛擬機通過 49 個情境。先前兩個故障都能結束在 FAILED，釋放一次時鐘請求。若韌體未確認釋放，仍會保留未完成標記。另有獨立的[校準請求測試](network.md#calibration-request-lifetime)，在單核心和四核心 ARM64 虛擬機各通過四個 KUnit 情境，尚未接入實際 UFS 或數據機。
 
 [原廠模組檢查](network.md#ccif-clock-return-values)確認兩種時鐘操作都記錄回傳值，數值的實際含義尚未確定。[UFS 核心測試](network.md#ufs-runtime-pm-and-cancellation)在單核心和四核心 ARM64 虛擬機各通過 35 個情境，重現主控制器看似閒置時子裝置仍能喚醒。保留休眠狀態檢查供 RAM 診斷。校準改在合成裝置保持清醒時測試，已核對命令排空、取消與恢復派送。
 
-[實機唯讀核對](network.md#handset-ufs-power-topology)確認五條 UFS 電源管理連結都存在，需從 `/sys/class/devlink` 讀取。這台手機缺少個別裝置的捷徑，先前只查捷徑會漏報。[合成裝置測試](network.md#active-wlun-admission)涵蓋 WLUN 引用、解除驅動綁定、移除與鎖衝突。兩種模擬情境中，驅動回報成功，但時鐘沒有開啟的證據，測試流程都拒絕放行。RAM 測試版改用驅動最後一次讀值，只有請求和回覆位都清零且連線進入 Hibern8，才承認時鐘已關閉。這項修正僅通過離線驗證。下一步仍需驗證實際裝置移除、排空以外的等待上限與時鐘穩定性。實機意外重啟原因未明，不重試切換數據機電源。
+[實機唯讀核對](network.md#handset-ufs-power-topology)確認五條 UFS 電源管理連結都存在，需從 `/sys/class/devlink` 讀取。這台手機缺少個別裝置的捷徑，先前只查捷徑會漏報。[合成裝置測試](network.md#active-wlun-admission)涵蓋 WLUN 引用、解除驅動綁定、移除與鎖衝突。兩種模擬情境中，驅動回報成功，但時鐘沒有開啟的證據，測試流程都拒絕放行。RAM 測試版改用驅動最後一次讀值，只有請求和回覆位都清零且連線進入 Hibern8，才承認時鐘已關閉。新版 RAM 保護測試已在實機通過這項檢查。下一步仍需驗證實際裝置移除、排空以外的等待上限與時鐘穩定性。實機意外重啟原因未明，不重試切換數據機電源。
 
-[重啟調查](ram-window.md#checking-the-reset-against-the-restored-boots)已核對兩次還原開機。35 次 Debian 開機的 SPM 初始紀錄完全相同，沒有可歸屬到失敗測試的崩潰紀錄。舊 RAM 測試可能早於 APU 自動初始化要求休眠。新版在提示拔線之前等候 APU 完成深度閒置，並在後續三處複查。新版核心完成 19 次虛擬開機。實機只做唯讀核對，未驗證新版休眠。請先讀[電源域對照](network.md#runtime-pm-versus-modem-power)，保留數據機切換停用。
+[重啟調查](ram-window.md#checking-the-reset-against-the-restored-boots)已核對兩次還原開機。35 次 Debian 開機的 SPM 初始紀錄完全相同，沒有可歸屬到失敗測試的崩潰紀錄。舊 RAM 測試可能早於 APU 自動初始化要求休眠。新版在提示拔線之前等候 APU 完成深度閒置，並在後續三處複查。新版核心完成 19 次虛擬開機。請先讀[電源域對照](network.md#runtime-pm-versus-modem-power)，保持數據機電源切換停用。
+
+[新版 RAM 實測](ram-window.md#handset-guard-after-apu-initialization)在 APU 就緒後才提示拔線，休眠 18.747 秒，兩次 UFS 讀回都通過。26 MHz 和 Vcore 關閉計數與 `deepest` 均為零。數據機仍由原廠引導程式管理。Fastboot 已寫回兩項版，測試前後的完整 `boot_a` 雜湊均與兩份備份一致。已透過 SSH 核對原核心、加密掛載、交換檔及 GNOME，沒有殘留鬧鐘或失敗服務。

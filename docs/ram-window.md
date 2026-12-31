@@ -42,8 +42,8 @@ also clears its software enable flag on a timeout. The revised guard
 requires a completed release with both request and acknowledgement clear
 in the last sample and the link in Hibern8. It reuses the sample taken
 while the hardware is accessible. This [stricter check](network.md#active-wlun-admission)
-was tested offline after the handset trials below. Neither the old nor
-the new marker independently measures clock frequency.
+passed on the [revised handset run](#handset-guard-after-apu-initialization).
+Neither marker independently measures clock frequency.
 
 The kernel synchronizes runtime PM, rechecks the suspended state, prevents
 scans and dispatch, and checks for pending requests and tasks, link
@@ -183,7 +183,7 @@ request at the power-off site. Keep power switching disabled until
 storage coordination and partial handoff recovery are validated.
 
 The revised passive guard displays the checkpoints below. They were
-added after the reset and have only been tested in emulation.
+added after the reset. See the [handset result](#handset-guard-after-apu-initialization).
 
 | Last marker | What it confirms |
 | --- | --- |
@@ -259,7 +259,47 @@ lost at each recheck and replacement of our RTC alarm. A replacement
 alarm remains untouched and the test reports `TINUX_RTC_BUSY` and
 `TINUX_REJECT rtc-disarm`. The separate 12-boot encrypted storage suite
 also passed, including two installed boots and a final Rescue boot.
-No physical suspend was attempted here.
+
+## Handset guard after APU initialization
+
+On the standard Titan 2 (V01.00.14), the operator selected the revised
+RAM guard once. The Mac temporarily replaced only `boot_a`. The test
+kept modem ownership with LK and the encrypted root closed.
+
+The operator's screen transcription ended with `TINUX_RAM_OK guard`.
+Both direct GPT readbacks passed, one before suspend and one after
+resume. The inventory still showed three disks and 77 partitions, all
+80 nodes read-only. The screen went dark after unplugging and lit again
+with the result. The matching entry and wake reports establish that
+suspend returned.
+
+| Observation | Revised guard |
+| --- | --- |
+| Automatic APU deep idle | Poll count appears to be 24 |
+| Paired sequence and firmware path | 1, `suspend` |
+| RTC target | 20 s |
+| SPM timer | 614,315 ticks at 32,768 Hz, or 18,747 ms truncated |
+| 26 MHz and Vcore off time | 0 ticks each |
+| Deepest state | 0 |
+
+Poll 24 would mean 23 one-second waits before the unplug prompt.
+This count is approximate because the transcription has character
+errors. Both request lines appear to include MD and the entry software
+request line appears to report `none`. The exact interrupt name and per-resource
+spellings remain unverified. The snapshots cannot establish whether
+the modem requested power throughout sleep.
+
+Waiting for the APU and passing the stricter UFS check still produced
+zero measured off time, as in the [first control](#handset-control-result).
+Neither run identifies a sole blocker or explains the separate shutdown
+reset. The shutdown profile remains excluded.
+
+Fastboot restored the signed two-entry image. A read-only SHA-256 check
+of the full `boot_a` partition matched both fallback copies before the
+trial and after recovery. A fresh SSH session confirmed the original
+kernel, passive CCCI, no lab interface or pending alarm, UFS readback,
+encrypted Btrfs mounts, swap and GNOME. The kernel error, failed unit
+and Btrfs device error counts were zero.
 
 ## Paired sleep measurements
 
