@@ -36,6 +36,23 @@ def clock_source(root: Path) -> tuple[str, str]:
     return '\n'.join(registers), host[begin:end]
 
 
+def observe_resume(block: str) -> str:
+    """Observe release points without reimplementing UFS queue ordering."""
+    start = block.index('void ufshcd_resume_command_processing(')
+    end = block.index('\n}', start)
+    body = block[start:end]
+    targets = (
+        ('up_write(&hba->clk_scaling_lock);', 'SCALE_UNLOCKED'),
+        ('blk_mq_unquiesce_tagset(&hba->host->tag_set);', 'QUEUES_RESUMED'),
+        ('mutex_unlock(&hba->host->scan_mutex);', 'SCAN_UNLOCKED'),
+    )
+    for call, stage in targets:
+        if body.count(call) != 1:
+            raise ValueError('unexpected UFS release helper')
+        body = body.replace(call, call + f'\n\trelease_step(hba, {stage});')
+    return block[:start] + body + block[end:]
+
+
 def source(root: Path) -> str:
     core = pinned(root / CORE, PIN, 'UFS core')
     registers, clock = clock_source(root)
@@ -45,7 +62,7 @@ def source(root: Path) -> str:
     guard = host[host.index('static bool tinux_idle('):
                  host.rindex('int tinux_ufs_idle_window(')]
     unit = (HERE / 'ufs_workqueue.c').read_text()
-    sections = [('GUARD', guard), ('DRAIN', core[begin:end]),
+    sections = [('GUARD', guard), ('DRAIN', observe_resume(core[begin:end])),
                 ('REGS', registers), ('CLOCK', clock),
                 ('LAB_CLOCK', record_gated_clock(clock))]
     for tag, body in sections:

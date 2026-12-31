@@ -836,3 +836,31 @@ to sleep. This policy is a design target. On the restored phone the
 reader recognized the passive FSM and both initial LPM records at
 sequence zero. Paired intervals and READY behavior have only synthetic
 coverage. The reader does not enable telephony.
+
+### Which requests count at suspend entry
+
+The installed-system reader now includes Serlk's
+[request decoder](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L1842-L1883)
+for both snapshots. `entry_spm_honours` gives the requests that the
+power manager takes into account. `entry_spm_masked` gives the ignored
+ones. For MD the reader also cross-checks each decoded list against
+bits 24–31 of word 9 and bit 0 of word 10 in both 13-word arrays.
+An asserted source mask bit enables the corresponding request. Other
+requesters can have multiple channels for one resource, so the same
+name can legitimately occur in both lists. Keep the wake snapshot
+separate. A modem that just woke the processor may already have new
+requests. Two snapshots cannot establish continuous activity.
+
+For each of `vcore`, `bus26m` and `syspll`, compare the entry constraint
+flags, check and block masks and named clock gates or PLLs against
+[firmware entries and residency](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2007-L2029).
+The reader subtracts the two [suspend_stat](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2703-L2735)
+samples for MCUSYS, 26 MHz and Vcore. Keep these cumulative counters
+separate from idle statistics. Each duration has already been truncated
+to milliseconds. Use the paired 32,768 Hz off ticks for percentages.
+`deepest` is a flag. A positive value alone gives no duration.
+
+A missing record, inconsistent MD decoding, a counter decrease or a
+second suspend invalidates the comparison. The earlier RAM results
+contain raw requests and off ticks only. Their mask state is unknown.
+Never change a mask to manufacture residency.

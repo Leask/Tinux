@@ -129,4 +129,6 @@
 
 [實機掛接](ram-window.md#passive-attachment-on-the-handset)已通過兩次 UFS 讀回和定時喚醒。數據機請求仍在，兩項關閉計數均為零。還原後已核對兩份回退檔及實機整個 `boot_a`。下一步先離線驗證電源切換期間的控制權和失敗復原。主動啟動數據機仍待驗證。
 
-[無磁碟核心測試](network.md#holding-the-domain-through-storage-release)已重現確認斷電後又被另一個工作喚醒。單一裝置的執行期電源管理保護加上電源域通知攔截能阻止這次競爭。在交還儲存前發現故障，模擬保護會保留。交還後才發現錯誤，則禁止再次釋放與啟動。下一步離線驗證實際 UFS 釋放順序，以及部分切換失敗後的復原。
+[無磁碟核心測試](network.md#holding-the-domain-through-storage-release)已重現確認斷電後又被另一個工作喚醒。單一裝置的執行期電源管理保護加上電源域通知攔截能阻止這次競爭。在交還儲存前發現故障，模擬保護會保留。交還後才發現錯誤，則禁止再次釋放與啟動。[整合測試](network.md#joining-modem-shutdown-to-ufs-release)已用 Linux 實際的 UFS 釋放流程驗證鎖、佇列與最後一次電源管理釋放失敗。[檔案與 RPC 服務](network.md#checking-the-helpers-before-modem-startup)已在 ARM64 虛擬機回覆合成資料請求。硬體與校準資料都由測試環境模擬，部分切換失敗後如何安全恢復實體儲存仍待解決。
+
+下一步先用[已安裝系統的讀取工具](power.md#which-requests-count-at-suspend-entry)辨識電源管理器在入睡時採納的請求。保留被動偵測、兩份回退檔與原有兩項選單。尚未在實機啟動數據機服務或行動網路。

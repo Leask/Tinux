@@ -396,6 +396,12 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   with the pinned provider in diskless KUnit. Keep the change out of phone builds.
 - [x] Exercise [CCCI and the MD provider together](network.md#joining-ccci-to-the-provider-test)
   in KUnit with simulated firmware and a synchronous completion check.
+- [x] [Exercise the pinned UFS release sequence](network.md#joining-modem-shutdown-to-ufs-release)
+  during a protected shutdown with synthetic devices and late failures.
+- [x] [Check FS and RPC readiness](network.md#checking-the-helpers-before-modem-startup)
+  with synthetic ports and a calibration container on ARM64.
+- [ ] Measure [which requests count](power.md#which-requests-count-at-suspend-entry)
+  and compare the three firmware constraints during an installed sleep.
 - [ ] Block further modem transport after an uncertain provider result across the full handoff.
 - [ ] Verify physical wake routing before relying on incoming calls.
 - [ ] Require independent transition evidence and recovery after partial
@@ -423,8 +429,8 @@ firmware, memory or interrupts. Keep all seven files off the handset.
 ### Offline modem replay
 
 In the same type of [offline Debian ARM64 guest](network.md#arm64-plugin-baseline),
-use an unprivileged account with `build-essential`, `libasound2-dev` and
-`python3`. Pass the [pinned source archive](https://codeload.github.com/Serlk/titan2-tools/tar.gz/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2)
+use an unprivileged account with `build-essential`, `libasound2-dev`,
+`libsystemd0` and `python3`. Pass the [pinned source archive](https://codeload.github.com/Serlk/titan2-tools/tar.gz/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2)
 to `sh tests/radio_replay.sh "$ARCHIVE"`. The [test](../tests/radio_replay.sh)
 uses synthetic data. AddressSanitizer and UndefinedBehaviorSanitizer
 builds reported zero failures across 6,941 filesystem checks, 810 RPC

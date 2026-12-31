@@ -74,6 +74,7 @@
 !/tests/ufs_kunit.py
 !/tests/ufs_workqueue.c
 !/tests/ufs_wlun.h
+!/tests/ufs_join.h
 !/tests/ccci_candidate.py
 !/tests/ccci_recovery.c
 !/tests/ccci_faults.h
@@ -90,6 +91,7 @@
 !/tests/ram_window_qemu.py
 !/tests/peripherals_arm64.sh
 !/tests/radio_replay.sh
+!/tests/modem_ready.py
 !/tests/sensor_modules.py
 !/tests/sensor_init.py
 !/tests/sensor_order.sh
@@ -159,6 +161,7 @@
 !/tools/titan2_ir.py
 !/tools/titan2_sspm.py
 !/tools/titan2_ccci.py
+!/tools/titan2_modem_helpers.py
 !/tools/titan2_md_lab.py
 !/tools/ram_window.py
 !/tools/ram_window.sh

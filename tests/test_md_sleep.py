@@ -19,6 +19,101 @@ last wake-up packet: private
 """
 
 
+def snapshot(requests, mask, active, ignored):
+    def registers(bits):
+        values = [0] * 13
+        values[9] = (bits & 255) << 24
+        values[10] = bits >> 8
+        return ' '.join(f'0x{value:08x}' for value in values)
+
+    return (f'seq 3\nreq_sta {registers(requests)}\n'
+            f'src_mask {registers(mask)}\n'
+            f'spm_honours {active}\nspm_masked {ignored}\n')
+
+
+ENTRY = (snapshot(0x1ef, 0x180, 'md(vcore,vrf18)',
+                  'md(apsrc,ddren,emi,infra,26m,26m1)')
+         + 'requests md(apsrc,ddren,emi,infra,26m,26m1,vcore,vrf18)\n'
+         + 'sw_requests none\n'
+         + 'vcore sw=1 fw=1 forced=0 check=0x7 block=0x1 cg0\n'
+         + 'bus26m sw=1 fw=1 forced=0 check=0x0 block=0x0 -\n'
+         + 'syspll sw=1 fw=1 forced=0 check=0x0 block=0x0 -\n')
+WAKE = (snapshot(0x20, 0x1ff, 'md(26m)', 'none')
+        + 'timer_out 655360\nslept_ms 20000\nabort_reason 0\n'
+        + '26m_off_ticks 327680\nvcore_off_ticks 0\ndeepest 0\n'
+        + 'bl31_path suspend\nsources EINT_EVENT_B\nrequests md(26m)\n'
+        + 'rc_vcore entered 0 residency_ms 0\n'
+        + 'rc_bus26m entered 1 residency_ms 10000\n'
+        + 'rc_syspll entered 0 residency_ms 0\n')
+STAT = 'mcusys 2 16.301\n26m 1 1.092\nvcore 0 0.000\n'
+
+
+class PowerReportTest(unittest.TestCase):
+    def test_split_md_votes(self):
+        report = '\n'.join(md.constraints(ENTRY, WAKE, 3))
+        self.assertIn('entry_spm_honours md(vcore,vrf18)\n', report)
+        self.assertIn('entry_spm_masked md(apsrc,ddren,emi,infra,26m,26m1)',
+                      report)
+        self.assertIn('wake_spm_honours md(26m)\n', report)
+        self.assertIn('block=0x1 cg0 entered 0', report)
+        self.assertNotIn('0x00000000', report)
+        votes = md.votes(snapshot(0, 0, 'ccif(apsrc)', 'ccif(apsrc)'), 'wake')
+        self.assertEqual(votes, ['wake_spm_honours ccif(apsrc)',
+                                 'wake_spm_masked ccif(apsrc)'])
+
+    def test_invalid_evidence(self):
+        for bad in (
+            ENTRY.replace('seq 3', 'seq 4'),
+            ENTRY.replace('sw=1', 'sw=2'),
+            ENTRY.replace('md(vcore,vrf18)', 'md(vcore)'),
+            ENTRY.replace('emi,infra,26m,26m1)', 'emi,infra)'),
+            ENTRY.replace('0x00000000 ', '', 1),
+            ENTRY.replace('0xef000000', '0x00000000'),
+            ENTRY.replace('0x80000000', '0xff000000'),
+            ENTRY + 'spm_masked none\n',
+            ENTRY + 'vcore\n',
+        ):
+            with self.assertRaises(ValueError):
+                md.constraints(bad, WAKE, 3)
+        for bad in (WAKE.replace('seq 3', 'seq 4'),
+                    WAKE.replace('entered 1', 'entered -1')):
+            with self.assertRaises(ValueError):
+                md.constraints(ENTRY, bad, 3)
+
+    def test_firmware_stats(self):
+        with patch.object(md, 'LPM') as lpm:
+            lpm.__truediv__.return_value.read_text.side_effect = [
+                STAT, STAT.replace('1 1.092', '2 11.092'),
+                STAT.replace('16.301', '16.3'), STAT + '26m 2 4.200\n']
+            start, end = md.statistics(), md.statistics()
+            self.assertIn('suspend_26m count_delta 1 ms_delta 10000',
+                          md.deltas(start, end))
+            with self.assertRaises(ValueError):
+                md.deltas(end, start)
+            for _ in range(2):
+                with self.assertRaises(ValueError):
+                    md.statistics()
+
+    def test_passive_interval(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for key, data in [('last_entry', ENTRY), ('last_wake', WAKE),
+                              ('suspend_stat', STAT),
+                              ('fsm', READY.replace('ready', 'lk-owned'))]:
+                (root / key).write_text(data)
+            end = (3, 0, 3)
+            with patch.object(md, 'LPM', root), \
+                    patch.object(md, 'FSM', root / 'fsm'), \
+                    patch.object(md, 'counts', side_effect=[(2, 0, 2)] * 2
+                                 + [end] * 3):
+                report = md.observe()
+            self.assertIn('md_state lk-owned md_sleep_ms unavailable', report)
+            self.assertIn('26m_off_ticks 327680 (50.00%)', report)
+            self.assertNotIn('private', report)
+
+
 class SleepTest(unittest.TestCase):
     def setUp(self):
         self.after = md.parse(READY)
@@ -69,8 +164,11 @@ class SleepTest(unittest.TestCase):
         for final in (end, (4, 0, 4)):
             with patch.object(md, 'counts', side_effect=[
                     start, start, end, end, final]), \
+                    patch.object(md, 'LPM') as lpm, \
                     patch.object(md, 'FSM') as fsm, \
                     patch.object(md.subprocess, 'run') as reader:
+                lpm.__truediv__.return_value.read_text.side_effect = [
+                    STAT, ENTRY, WAKE, STAT]
                 fsm.read_text.side_effect = [
                     READY.replace('5 suspends', '4 suspends'), READY]
                 reader.return_value.stdout = 'seq 3 bl31_path suspend\n'

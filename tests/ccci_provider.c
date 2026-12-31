@@ -627,6 +627,8 @@ enum path_kind {
     TAIL_END, TAIL_REF, TAIL_EMI, TAIL_FIRMWARE, TAIL_CLOCK,
     TAIL_READ_ERROR, TAIL_GATE_LOW, TAIL_GATE_HIGH, TAIL_GATE_LATE,
     TAIL_RELEASED_GET, TAIL_RELEASED_REF, TAIL_RELEASED_GATE,
+    TAIL_SCALE_GET, TAIL_QUEUES_GET, TAIL_SCAN_GET, TAIL_PM_GET,
+    TAIL_SCALE_REF, TAIL_QUEUE_GATE, TAIL_PUT_ERROR,
 };
 
 /* An error on the first Linux get is distinct from a restart after OFF.
@@ -951,6 +953,13 @@ PROVIDER_TEST(tail_gate_late, NO_FAULT, TAIL_GATE_LATE, VALID)
 PROVIDER_TEST(tail_released_get, NO_FAULT, TAIL_RELEASED_GET, VALID)
 PROVIDER_TEST(tail_released_ref, NO_FAULT, TAIL_RELEASED_REF, VALID)
 PROVIDER_TEST(tail_released_gate, NO_FAULT, TAIL_RELEASED_GATE, VALID)
+PROVIDER_TEST(tail_scale_get, NO_FAULT, TAIL_SCALE_GET, VALID)
+PROVIDER_TEST(tail_queues_get, NO_FAULT, TAIL_QUEUES_GET, VALID)
+PROVIDER_TEST(tail_scan_get, NO_FAULT, TAIL_SCAN_GET, VALID)
+PROVIDER_TEST(tail_pm_get, NO_FAULT, TAIL_PM_GET, VALID)
+PROVIDER_TEST(tail_scale_ref, NO_FAULT, TAIL_SCALE_REF, VALID)
+PROVIDER_TEST(tail_queue_gate, NO_FAULT, TAIL_QUEUE_GATE, VALID)
+PROVIDER_TEST(tail_put_error, NO_FAULT, TAIL_PUT_ERROR, VALID)
 PROVIDER_TEST(worker_join, NO_FAULT, JOIN_STOP, VALID)
 PROVIDER_TEST(worker_revoke, NO_FAULT, EARLY_STOP, VALID)
 PROVIDER_TEST(worker_committed, NO_FAULT, LATE_STOP, VALID)
@@ -1035,6 +1044,13 @@ static struct kunit_case cases[] = {
     KUNIT_CASE(tail_released_get),
     KUNIT_CASE(tail_released_ref),
     KUNIT_CASE(tail_released_gate),
+    KUNIT_CASE(tail_scale_get),
+    KUNIT_CASE(tail_queues_get),
+    KUNIT_CASE(tail_scan_get),
+    KUNIT_CASE(tail_pm_get),
+    KUNIT_CASE(tail_scale_ref),
+    KUNIT_CASE(tail_queue_gate),
+    KUNIT_CASE(tail_put_error),
     KUNIT_CASE(worker_join),
     KUNIT_CASE(worker_revoke),
     KUNIT_CASE(worker_committed),

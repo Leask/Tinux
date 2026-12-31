@@ -164,7 +164,9 @@ clock-off counters remained zero.
 The [passive attachment trial](docs/ram-window.md#passive-attachment-on-the-handset)
 passed both storage checks on the phone. Both counters were still zero
 after 19.151 seconds. The two-entry probe was restored and verified.
-Cellular service remains untested.
+The [UFS release test](docs/network.md#joining-modem-shutdown-to-ufs-release)
+and [modem helper checks](docs/network.md#checking-the-helpers-before-modem-startup)
+passed in isolated ARM64 guests. Cellular service remains untested.
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.

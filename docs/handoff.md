@@ -401,5 +401,13 @@ reproduced a resume after verified power loss. A per-consumer runtime
 PM guard and a domain veto stopped the competing worker. A retained
 simulated storage hold still needs a recovery protocol. A late fault
 after simulated release now prevents a second release and blocks the
-next start. Test the real UFS release ordering under fault injection
-before considering any active hardware transition.
+next start. The [joint test](network.md#joining-modem-shutdown-to-ufs-release)
+now covers the pinned UFS release sequence, including a failing PM put.
+The [FS and RPC helpers](network.md#checking-the-helpers-before-modem-startup)
+answered synthetic requests on ARM64. Both remain offline. Recovery
+with a live peer and a retained storage hold is unresolved.
+
+Use the [installed reader](power.md#which-requests-count-at-suspend-entry)
+to check which entry requests the SPM honours before attempting another
+power transition. Keep the current passive probe, both recovery copies
+and the two-entry menu. No live handoff or radio operation is implied.

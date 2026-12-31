@@ -791,7 +791,7 @@ kernel source directory and prepare the extra test before building.
 
 ```sh
 python3 -IB tests/ufs_kunit.py "$src" > "$src/lib/kunit/ufs_workqueue.c"
-cp tests/ccci_owner.h tests/ufs_wlun.h "$src/lib/kunit/"
+cp tests/ccci_owner.h tests/ufs_wlun.h tests/ufs_join.h "$src/lib/kunit/"
 echo 'obj-y += ufs_workqueue.o' >> "$src/lib/kunit/Makefile"
 ```
 
@@ -1052,7 +1052,8 @@ clocks have been dropped. This code only runs in the diskless model.
 
 Use the same build as above. Generate a second translation unit with
 `python3 -IB tests/ccci_provider.py --checked-isolation src >src/lib/kunit/ccci_checked.c`.
-Include `ccci_checked.o` alongside `ccci_provider.o` and run the
+Include `ccci_checked.o`, `ccci_provider.o` and `ufs_workqueue.o` in the same
+built-in kernel. Copy `tests/ufs_join.h` into `src/lib/kunit/` and run the
 `tinux-md-checked` and `tinux-md-provider` suites separately.
 
 Each variant ran the 17 original cases, four extra verification
@@ -1236,11 +1237,39 @@ A stuck hold is containment only. There is no automatic recovery.
 These checks cannot exclude a firmware write, handle device teardown,
 or make the final sample and a real UFS thaw atomic.
 
-The checked suite now has 80 cases including these 17. The reference
+The first run covered 80 checked cases including these 17. The reference
 suite has 43. With 48 other cases, **171** passed on each of one and
 four ARM64 virtual CPUs with lock checking enabled. Five additional
 boots per CPU count repeated all 80 checked cases. The installed and
 RAM kernels include none of the simulated shutdown paths.
+
+#### Joining modem shutdown to UFS release
+
+The [shared KUnit fixture](../tests/ufs_join.h) now connects 23 guarded
+shutdown cases to the pinned kernel's UFS command pause and resume
+helpers. The unguarded control remains separate. The
+[generator](../tests/ufs_kunit.py) inserts observation points in the
+verified source. The owner pauses two Linux block queues, keeps a
+synthetic clock hold through the release and holds a runtime reference on
+a synthetic storage child. The MD put still uses `pm_runtime_put_sync`.
+Only the storage child uses `pm_runtime_put_sync_suspend`.
+
+The four checkpoints follow the scaling unlock, tag set restart, SCSI
+scan unlock and storage PM put. At each one, a separate worker requesting
+a modem resume got `-EACCES` and the owner had yet to report completion.
+The last three cases inject a no-resume reference after scaling, a lost
+modem clock gate after queue restart or a failing storage PM put. Each
+blocks another start. Once queue release begins the owner cannot
+retract it. The failing put consumes the reference exactly once.
+
+The diskless ARM64 guest passed 87 checked, 43 reference, nine domain,
+four owner and 35 UFS cases on **each** of one and four virtual CPUs.
+Five more boots per CPU count passed all 87 checked cases with lockdep
+and atomic sleep checks enabled. Queueing and locks use Linux code.
+Controllers, provider registers, storage, clocks and firmware are
+synthetic. Fixture teardown can discard a retained hold because there
+is no media or live peer. A live controller still needs recovery after
+a partial transition. Keep this experiment out of board kernels.
 
 #### Keeping the modem domain on during sleep
 
@@ -1341,6 +1370,44 @@ This experiment cannot verify real wake delivery, service readiness,
 calibration, physical clock gating or the earlier shutdown outcome. It does not
 cover all interrupt races, data-channel wake or recovery after an
 uncertain disarm. Keep it out of boot images.
+
+#### Checking the helpers before modem startup
+
+Serlk starts the two services before the handshake. In the pinned
+[RPC loop](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/ccci-rpcd/src/main.c#L190-L222)
+the process can keep serving even when every DRDI initialization
+will fail. The [Tinux build adapter](../tools/titan2_modem_helpers.py)
+uses the same foreground loops with an explicit Debian
+[service notification](https://manpages.debian.org/trixie/libsystemd-dev/sd_notify.3.en.html).
+Generate each replacement `main.c` in a disposable copy of the pinned
+archive as in [radio replay](../tests/radio_replay.sh). Never redirect
+the generator over its own input.
+
+- The file daemon verifies that both NVDATA drives opened, then uses
+  Serlk's confined file operations to check the read-only reference and
+  the merged view. A missing, hidden or wrong-sized reference prevents
+  readiness. This is a structural check of a known release. It cannot
+  certify the contents of a backup or repair an overlay.
+- The RPC daemon requires the modem container, a bounded `md1drdi`
+  section and a successful 65,536-byte mapping on its open port.
+  Raw input and different window sizes are rejected for the service.
+  The image must remain an immutable private copy for later COPY calls.
+- Each main process sends `READY=1` only after opening its own port.
+  An absent or failed notification stops that instance. Replay mode
+  never sends readiness. For a future supervised start use
+  [Type=notify and NotifyAccess=main](https://manpages.debian.org/trixie/systemd/systemd.service.5.en.html)
+  with a bounded start interval and no automatic restart. Require
+  both live services. A notification does not establish that a process
+  will stay alive or a real modem will reach HS2.
+
+The [offline test](../tests/modem_ready.py) verifies the sending PIDs,
+makes the actual daemons answer GetDrive and DRDI INIT/COPY on two
+pseudo-terminals, and compares the entire synthetic window. Only the
+positive mapping fixture substitutes a file for the driver's memory.
+The other RPC binary exercises the real failed mapping on a PTY. All
+ten refusal cases exited without a notification. This ran as an
+unprivileged user in an isolated ARM64 guest with a datagram receiver.
+No service was installed and no modem was started.
 
 #### Separating modem boot from registration
 

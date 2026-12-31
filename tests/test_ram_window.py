@@ -81,6 +81,14 @@ class WindowTest(unittest.TestCase):
             core = root / ufs_kunit.CORE
             core.parent.mkdir(parents=True)
             body = 'static u32 ufshcd_pending_cmds(void) { return 0; }\n'
+            body += (
+                'void ufshcd_resume_command_processing(struct ufs_hba *hba)\n'
+                '{\n'
+                '    up_write(&hba->clk_scaling_lock);\n'
+                '    blk_mq_unquiesce_tagset(&hba->host->tag_set);\n'
+                '    mutex_unlock(&hba->host->scan_mutex);\n'
+                '}\n'
+            )
             fixture = ('OUTSIDE_FRAGMENT\n' + body +
                        '/**\n * ufshcd_scale_gear - OUTSIDE_FRAGMENT\n').encode()
             core.write_bytes(fixture)
@@ -100,7 +108,13 @@ class WindowTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'pinned UFS core'):
                     ufs_kunit.source(root)
 
-        self.assertEqual(unit.count(body), 1)
+        self.assertEqual(unit.count(ufs_kunit.observe_resume(body)), 1)
+        for step in ('SCALE_UNLOCKED', 'QUEUES_RESUMED', 'SCAN_UNLOCKED'):
+            self.assertEqual(unit.count(f'release_step(hba, {step});'), 1)
+        for bad in ('', 'mutex_unlock(&hba->host->scan_mutex);' * 2):
+            broken = body.replace('mutex_unlock(&hba->host->scan_mutex);', bad)
+            with self.assertRaises(ValueError):
+                ufs_kunit.observe_resume(broken)
         self.assertEqual(unit.count('static int tinux_guard('), 1)
         self.assertNotIn('OUTSIDE_FRAGMENT', unit)
         self.assertNotIn('int tinux_ufs_idle_window(', unit)

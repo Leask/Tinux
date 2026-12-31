@@ -9,6 +9,7 @@
 #include <ufs/ufshcd.h>
 
 #include "ccci_owner.h"
+#include "ufs_join.h"
 
 #if !IS_ENABLED(CONFIG_KUNIT) || IS_ENABLED(CONFIG_SCSI_UFSHCD) || \
     IS_ENABLED(CONFIG_ARCH_MEDIATEK) || IS_ENABLED(CONFIG_MTK_CCCI)
@@ -34,6 +35,7 @@ struct trial {
     struct device *child, *leaf;
     struct scsi_device *sdev;
     struct owner owner;
+    struct ufs_join *join;
     u64 ticket;
     unsigned int holds, drops, reads, grants;
     u32 doorbell, clock_sample, clock_write;
@@ -64,7 +66,9 @@ static int resume_child(struct device *dev)
 
 static int suspend_child(struct device *dev)
 {
-    return 0;
+    struct trial *t = dev_get_drvdata(dev);
+
+    return t->join && t->join->fail_put ? -EIO : 0;
 }
 
 static const struct dev_pm_ops child_pm = {
@@ -448,7 +452,115 @@ void ufshcd_resume_command_processing(struct ufs_hba *hba);
 #define ufshcd_readl(hba, reg) read_doorbell(hba, reg)
 #define ufshcd_hold(hba) (from_host(hba)->holds++)
 #define ufshcd_release(hba) (from_host(hba)->drops++)
+/*
+ * Exercise the pinned resume helper, including its irreversible queue
+ * restart. The observer cannot change the order or skip any operation.
+ */
+static void release_step(struct ufs_hba *hba, enum release_step step)
+{
+    struct trial *t = from_host(hba);
+    struct ufs_join *join = t->join;
+    struct kunit *test = t->test;
+    unsigned int depth = step < QUEUES_RESUMED;
+
+    if (!join)
+        return;
+    KUNIT_EXPECT_PTR_EQ(test, current, join->owner);
+    KUNIT_EXPECT_EQ(test, step, join->step + 1);
+    KUNIT_EXPECT_FALSE(test, rwsem_is_locked(&hba->clk_scaling_lock));
+    KUNIT_EXPECT_EQ(test, mutex_is_locked(&hba->host->scan_mutex),
+                    step < SCAN_UNLOCKED);
+    KUNIT_EXPECT_EQ(test, atomic_read(&t->child->power.usage_count),
+                    step < PM_DROPPED);
+    check_depth(t, depth, depth);
+    join->step = step;
+    join->observe(join, step);
+}
+
 /* TINUX_DRAIN */
+
+/* One task owns scan, dispatch, scaling and the extra mock clock hold.
+ * The PM device is a synthetic child, not a physical UFS device WLUN.
+ */
+int tinux_test_pause(struct kunit *test, struct ufs_join *join)
+{
+    struct trial *t;
+    int ret;
+
+    if (!join || !join->observe || join->owner || test->priv)
+        return -EINVAL;
+    ret = init_trial(test);
+    if (ret)
+        return ret;
+    t = test->priv;
+    ret = pm_runtime_resume_and_get(t->child);
+    if (ret < 0)
+        return ret;
+    ufshcd_set_ufs_dev_active(&t->hba);
+    ufshcd_set_link_active(&t->hba);
+    ret = ufshcd_pause_command_processing(&t->hba, 20000);
+    if (ret) {
+        pm_runtime_put_sync_suspend(t->child);
+        return ret;
+    }
+
+    ufshcd_hold(&t->hba);
+    KUNIT_EXPECT_EQ(test, t->holds, t->drops + 1);
+    join->owner = current;
+    join->held = true;
+    t->join = join;
+    return 0;
+}
+
+int tinux_test_resume(struct kunit *test, struct ufs_join *join)
+{
+    struct trial *t = test->priv;
+    int ret;
+
+    if (!t || !join || t->join != join || current != join->owner)
+        return -EPERM;
+    if (!join->held || join->step)
+        return -EALREADY;
+    lockdep_assert_held(&t->hba.host->scan_mutex);
+    lockdep_assert_held_write(&t->hba.clk_scaling_lock);
+    check_depth(t, 1, 1);
+    join->held = false;
+    ufshcd_resume_command_processing(&t->hba);
+    ufshcd_release(&t->hba);
+    ret = pm_runtime_put_sync_suspend(t->child);
+    release_step(&t->hba, PM_DROPPED);
+    return ret < 0 ? ret : 0;
+}
+
+void tinux_test_dispose(struct kunit *test, struct ufs_join *join, bool held)
+{
+    struct trial *t = test->priv;
+
+    KUNIT_EXPECT_EQ(test, join->held, held);
+    KUNIT_EXPECT_EQ(test, join->step, held ? 0 : PM_DROPPED);
+    KUNIT_EXPECT_EQ(test, t->holds, 2);
+    KUNIT_EXPECT_EQ(test, t->drops, held ? 1 : 2);
+    check_depth(t, held, held);
+
+    /* Fixture cleanup only. No disk exists and no peer can send I/O. */
+    t->join = NULL;
+    if (join->held) {
+        ufshcd_resume_command_processing(&t->hba);
+        ufshcd_release(&t->hba);
+        KUNIT_EXPECT_GE(test, pm_runtime_put_sync_suspend(t->child), 0);
+    } else if (join->fail_put) {
+        KUNIT_EXPECT_EQ(test, atomic_read(&t->child->power.usage_count), 0);
+        KUNIT_EXPECT_NE(test, t->child->power.runtime_error, 0);
+        /* No second put. Reset the failed synthetic device at teardown. */
+        pm_runtime_disable(t->child);
+        KUNIT_EXPECT_EQ(test, pm_runtime_set_suspended(t->child), 0);
+        pm_runtime_enable(t->child);
+    }
+    pm_runtime_barrier(t->hba.dev);
+    KUNIT_EXPECT_GE(test, pm_runtime_suspend(t->hba.dev), 0);
+    KUNIT_EXPECT_EQ(test, t->holds, t->drops);
+    check_exit(t, 0);
+}
 #undef ufshcd_readl
 
 /* TINUX_REGS */

@@ -72,6 +72,95 @@ def compare(before: Snapshot, after: Snapshot) -> str:
             f'md_entry {after.at_entry} md_sleep_ms {elapsed}')
 
 
+# The MT6878 source mask uses positive polarity. Each MD vote occupies
+# one bit, unlike e.g. the aggregate CCIF and multicore fields.
+MD_LINES = ('apsrc', 'ddren', 'emi', 'infra', 'pmic', '26m', '26m1',
+            'vcore', 'vrf18')
+STATES = ('mcusys', '26m', 'vcore')
+
+
+def field(record: str, label: str) -> str:
+    rows = [line for line in record.splitlines()
+            if line.split(maxsplit=1)[:1] == [label]]
+    if len(rows) != 1 or not rows[0].startswith(label + ' '):
+        raise ValueError('missing or duplicate LPM field')
+    return rows[0][len(label) + 1:]
+
+
+def md_bits(record: str, label: str) -> int:
+    words = field(record, label).split()
+    if len(words) != 13 or any(not re.fullmatch('0x[0-9a-f]{8}', word)
+                               for word in words):
+        raise ValueError('invalid MT6878 resource registers')
+    return (int(words[9], 16) >> 24) | ((int(words[10], 16) & 1) << 8)
+
+
+def votes(record: str, phase: str) -> list[str]:
+    """Cross-check only MD against the register words. Never export the dump."""
+    asserted = md_bits(record, 'req_sta')
+    enabled = md_bits(record, 'src_mask')
+    lines = []
+    for name, bits in [('honours', asserted & enabled),
+                       ('masked', asserted & ~enabled)]:
+        value = field(record, 'spm_' + name)
+        groups = [] if value == 'none' else value.split(' ')
+        seen = set()
+        for group in groups:
+            match = re.fullmatch(r'([a-z0-9_]+)\(([a-z0-9]+(?:,[a-z0-9]+)*)\)',
+                                 group)
+            if not match or match[1] in seen:
+                raise ValueError('invalid SPM requester')
+            seen.add(match[1])
+        expected = [res for i, res in enumerate(MD_LINES) if bits & (1 << i)]
+        actual = [g for g in groups if g.startswith('md(')]
+        if actual != (['md(' + ','.join(expected) + ')'] if expected else []):
+            raise ValueError('inconsistent MD votes')
+        lines.append(f'{phase}_spm_{name} {value}')
+    return lines
+
+
+def constraints(entry: str, wake: str, seq: int) -> list[str]:
+    lines = []
+    for text, phase in [(entry, 'entry'), (wake, 'wake')]:
+        if field(text, 'seq') != str(seq):
+            raise ValueError('stale sleep snapshot')
+        lines.extend(votes(text, phase))
+    for name in ('vcore', 'bus26m', 'syspll'):
+        detail = field(entry, name)
+        result = field(wake, 'rc_' + name)
+        if not re.fullmatch(
+                r'sw=[01] fw=[01] forced=[01] check=0x[0-9a-f]+ '
+                r'block=0x[0-9a-f]+ [A-Za-z0-9_,-]+', detail):
+            raise ValueError('invalid entry constraint')
+        if not re.fullmatch(r'entered [0-9]+ residency_ms [0-9]+', result):
+            raise ValueError('invalid wake constraint')
+        lines.append(f'rc_{name} {detail} {result}')
+    return lines
+
+
+def statistics() -> dict[str, tuple[int, int]]:
+    text = (LPM / 'suspend_stat').read_text()
+    values = {}
+    for state in STATES:
+        pair = re.fullmatch(r'([0-9]+) ([0-9]+)\.([0-9]{3})', field(text, state))
+        if not pair:
+            raise ValueError('invalid suspend statistics')
+        values[state] = (int(pair[1]), 1000 * int(pair[2]) + int(pair[3]))
+    return values
+
+
+def deltas(start: dict[str, tuple[int, int]],
+           end: dict[str, tuple[int, int]]) -> list[str]:
+    lines = []
+    for state in STATES:
+        count = end[state][0] - start[state][0]
+        ms = end[state][1] - start[state][1]
+        if count < 0 or ms < 0:
+            raise ValueError('firmware counters decreased')
+        lines.append(f'suspend_{state} count_delta {count} ms_delta {ms}')
+    return lines
+
+
 def counts() -> tuple[int, int, int]:
     return (int((STATS / 'success').read_text()),
             int((STATS / 'fail').read_text()),
@@ -82,6 +171,7 @@ def observe() -> str:
     """Watch one externally requested sleep, without inhibiting or starting it."""
     initial = counts()
     before = parse(FSM.read_text())
+    start = statistics()
     if counts() != initial:
         raise ValueError('unstable baseline')
     print('Waiting for one external suspend', flush=True)
@@ -96,6 +186,9 @@ def observe() -> str:
         raise ValueError('interrupted or multiple suspends')
     after = parse(FSM.read_text())
     md = compare(before, after)
+    extra = constraints((LPM / 'last_entry').read_text(),
+                        (LPM / 'last_wake').read_text(), seq + 1)
+    extra.extend(deltas(start, statistics()))
     # Run the same reader as the RAM test. Never save the debugfs dump.
     reader = Path(__file__).with_name('titan2_lpm.sh')
     report = subprocess.run(
@@ -103,7 +196,7 @@ def observe() -> str:
         check=True, capture_output=True, text=True, timeout=5)
     if counts() != expected:
         raise ValueError('sleep counters changed during capture')
-    return report.stdout + md
+    return report.stdout + '\n'.join(extra) + '\n' + md
 
 
 if __name__ == '__main__':

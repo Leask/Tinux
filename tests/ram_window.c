@@ -72,8 +72,9 @@ static void reset(void)
     };
     variant = (struct ufs_mtk_host){ .tinux_h8_ack = 1 };
     ack = h8 = pid = 1;
-    oob = tinux_verified = power_ctrl = tinux_attempted = 0;
-    attempts = fault = late = resume_pending = 0;
+    oob = power_ctrl = attempts = resume_pending = 0;
+    tinux_verified = tinux_attempted = false;
+    fault = late = false;
 }
 
 static int run(const char *mode)

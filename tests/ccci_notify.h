@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Diskless KUnit. Run the same negative gate used by the RAM lab. */
+#include "ufs_join.h"
+
 /* TINUX_PASSIVE_GATE */
 
 /* Each nibble is a notification plus one so no event is lost at zero. */
@@ -213,6 +215,7 @@ static int competing_get(struct device *dev)
 struct shutdown_tail {
     struct fence_case c;
     struct owner storage;
+    struct ufs_join join;
     struct mtk_ccci md;
     atomic_t veto;
 };
@@ -247,6 +250,26 @@ static bool gates_confirmed(const struct shutdown_tail *t)
            (t->md.clock_value & TOPCKGEN_MD1_CLK_MASK) == TOPCKGEN_MD1_CLK_MASK;
 }
 
+/* Called from the diskless UFS fixture, outside genpd callbacks. */
+static void during_resume(struct ufs_join *join, enum release_step step)
+{
+    struct shutdown_tail *t = container_of(join, struct shutdown_tail, join);
+    struct device *dev = t->c.dev;
+    enum path_kind phase = t->c.phase;
+
+    KUNIT_EXPECT_EQ(t->c.test, (int)dev->power.disable_depth, 1);
+    KUNIT_EXPECT_TRUE(t->c.test, t->storage.blocked);
+    if ((step == SCALE_UNLOCKED && phase == TAIL_SCALE_GET) ||
+        (step == QUEUES_RESUMED && phase == TAIL_QUEUES_GET) ||
+        (step == SCAN_UNLOCKED && phase == TAIL_SCAN_GET) ||
+        (step == PM_DROPPED && phase == TAIL_PM_GET))
+        KUNIT_EXPECT_EQ(t->c.test, competing_get(dev), -EACCES);
+    if (step == SCALE_UNLOCKED && phase == TAIL_SCALE_REF)
+        pm_runtime_get_noresume(dev);
+    if (step == QUEUES_RESUMED && phase == TAIL_QUEUE_GATE)
+        t->md.clock_value &= ~BIT(8);
+}
+
 /* Simulated final calls and owner release under the runtime PM guard. */
 static int finish_tail(void *data)
 {
@@ -255,6 +278,7 @@ static int finish_tail(void *data)
     struct fixture *f = bank(t->md.scpsys);
     enum path_kind phase = t->c.phase;
     struct arm_smccc_res res = {};
+    int ret;
 
     if (phase == TAIL_BEFORE)
         KUNIT_EXPECT_EQ(t->c.test, competing_get(dev), -EACCES);
@@ -283,7 +307,13 @@ static int finish_tail(void *data)
         t->md.clock_value &= ~BIT(8);
     if (!gates_confirmed(t) || !tail_quiet(t))
         return -EIO;
+    ret = tinux_test_resume(t->c.test, &t->join);
+
+    if (t->join.held)
+        return -EIO;
     close_epoch(&t->storage, t->storage.epoch, true);
+    if (ret)
+        return ret;
 
     /* The storage thaw cannot be undone once published. */
     if (phase == TAIL_RELEASED_GET)
@@ -304,14 +334,20 @@ static void test_tail(struct kunit *test, struct fixture *f,
         .md = { .dev = dev, .scpsys = f->spm.base, .clock_value = BIT(15) },
         .storage = { .closed = true, .off = true },
         .veto = ATOMIC_INIT(0),
+        .join = { .observe = during_resume, .fail_put = phase == TAIL_PUT_ERROR },
     };
     struct owner *o = &t.storage;
     bool pass = phase == TAIL_CLEAN || phase == TAIL_BEFORE ||
                 phase == TAIL_BETWEEN || phase == TAIL_END ||
-                phase == TAIL_RELEASED_GET;
-    bool late = phase == TAIL_RELEASED_REF || phase == TAIL_RELEASED_GATE;
+                phase == TAIL_RELEASED_GET || phase == TAIL_SCALE_GET ||
+                phase == TAIL_QUEUES_GET || phase == TAIL_SCAN_GET ||
+                phase == TAIL_PM_GET;
+    bool late = phase == TAIL_RELEASED_REF || phase == TAIL_RELEASED_GATE ||
+                phase == TAIL_SCALE_REF || phase == TAIL_QUEUE_GATE ||
+                phase == TAIL_PUT_ERROR;
     bool thawed = pass || late;
-    bool extra = phase == TAIL_REF || phase == TAIL_RELEASED_REF;
+    bool extra = phase == TAIL_REF || phase == TAIL_RELEASED_REF ||
+                 phase == TAIL_SCALE_REF;
     unsigned int commands;
     int ret;
 
@@ -331,6 +367,13 @@ static void test_tail(struct kunit *test, struct fixture *f,
     }
 
     KUNIT_ASSERT_EQ(test, dev_pm_genpd_add_notifier(dev, &t.c.observer), 0);
+    ret = tinux_test_pause(test, &t.join);
+    if (ret) {
+        dev_pm_genpd_remove_notifier(dev);
+        pm_runtime_put_noidle(dev);
+        KUNIT_FAIL(test, "fixture admission failed: %d", ret);
+        return;
+    }
     ret = pm_runtime_put_sync(dev);
     commands = f->commands;
     KUNIT_EXPECT_EQ(test, ret, 0);
@@ -349,6 +392,7 @@ static void test_tail(struct kunit *test, struct fixture *f,
     /* The single owner has not yet reopened admission. If the final
      * checks failed after release, never issue a second thaw or start.
      */
+    tinux_test_dispose(test, &t.join, !thawed);
     if (ret && o->thaws) {
         o->stage = STUCK;
         o->off = false;

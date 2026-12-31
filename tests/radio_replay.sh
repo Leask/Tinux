@@ -14,6 +14,7 @@ test ! -e /dev/ccci_fs
 test ! -e /dev/ccci_rpc
 export LC_ALL=C
 umask 077
+repo=$(dirname "$(dirname "$(realpath "$0")")")
 archive=$(realpath "$1")
 pin=71a8011a8f9d383570b448bb44b3a2873a66f17d97c527259adae653cb333d14
 printf '%s  %s\n' "$pin" "$archive" | sha256sum -c -
@@ -48,3 +49,12 @@ checks=$(grep -c '^ok - ' "$log")
 # The pinned suite adds one BusyBox case if that shell is installed.
 test "$checks" = 20 || test "$checks" = 21
 printf 'nvcheck %s checks, 0 failures\n' "$checks"
+
+# Compile the pinned, notify-capable variants after the pristine replays.
+for name in ccci-fsd ccci-rpcd; do
+    target="tools/$name"
+    python3 -IB "$repo/tools/titan2_modem_helpers.py" "$target" > main.new
+    mv main.new "$target/src/main.c"
+    make -s -C "$target" LDFLAGS=-l:libsystemd.so.0
+done
+python3 -IB "$repo/tests/modem_ready.py"
