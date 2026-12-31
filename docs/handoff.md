@@ -426,9 +426,14 @@ stderr next time. Use the [paired reader](power.md#checking-the-sleep-profile)
 for CPU deltas and reserve `--last-seq` for same-boot platform evidence.
 The [same-boot journal comparison](power.md#clock-and-power-evidence-from-the-passive-handset)
 identified ten named clocks at entry. BL31 reported clear PERI and hardware
-clock views. Keep the MFG0 ACK mismatch open. With permission, use
-`--last-seq N --power-path` after the next paired observation. Do not
-change masks or clock ownership based on a snapshot.
+clock views. Keep the MFG0 ACK mismatch open.
+A subsequent [paired measurement](power.md#paired-cpu-and-firmware-sleep-on-the-passive-handset)
+captured one 17.878 s MCUSYS interval and state 5 callbacks on all eight
+CPUs. Both off times stayed zero. The `--power-path` comparison matched.
+Use this interval for the passive control. Do not change masks or clock
+ownership based on a snapshot.
+The [CCB preflight](network.md#preparing-ccb-control-headers-before-handoff) matched
+the handset metadata. The diskless test now uses the pinned header writer.
 The [queue replay](network.md#delaying-shared-queue-writes) now delays
 both ring writes until the synthetic peer has drained. The standalone
 objects refuse startup. Real exclusion during writes is still open.

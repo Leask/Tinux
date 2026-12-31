@@ -949,6 +949,16 @@ PROVIDER_TEST(boot_unsupported, NO_FAULT, START_BASE + BOOT_UNSUPPORTED, VALID)
 PROVIDER_TEST(boot_data, NO_FAULT, START_BASE + BOOT_DATA, VALID)
 PROVIDER_TEST(boot_short, NO_FAULT, START_BASE + BOOT_SHORT, VALID)
 PROVIDER_TEST(boot_map, NO_FAULT, START_BASE + BOOT_MAP, VALID)
+PROVIDER_TEST(boot_ccb_missing, NO_FAULT, START_BASE + BOOT_CCB_MISSING, VALID)
+PROVIDER_TEST(boot_ccb_short, NO_FAULT, START_BASE + BOOT_CCB_SHORT, VALID)
+PROVIDER_TEST(boot_ccb_align, NO_FAULT, START_BASE + BOOT_CCB_ALIGN, VALID)
+PROVIDER_TEST(boot_ccb_map, NO_FAULT, START_BASE + BOOT_CCB_MAP, VALID)
+PROVIDER_TEST(boot_ccb_stale, NO_FAULT, START_BASE + BOOT_CCB_STALE, VALID)
+PROVIDER_TEST(boot_ccb_cleanup, NO_FAULT, START_BASE + BOOT_CCB_CLEANUP, VALID)
+PROVIDER_TEST(boot_dhl_missing, NO_FAULT, START_BASE + BOOT_DHL_MISSING, VALID)
+PROVIDER_TEST(boot_dhl_short, NO_FAULT, START_BASE + BOOT_DHL_SHORT, VALID)
+PROVIDER_TEST(boot_dhl_align, NO_FAULT, START_BASE + BOOT_DHL_ALIGN, VALID)
+PROVIDER_TEST(boot_dhl_split, NO_FAULT, START_BASE + BOOT_DHL_SPLIT, VALID)
 PROVIDER_TEST(boot_busy, NO_FAULT, START_BASE + BOOT_BUSY, VALID)
 PROVIDER_TEST(boot_late, NO_FAULT, START_BASE + BOOT_LATE, VALID)
 PROVIDER_TEST(boot_ccb, NO_FAULT, START_BASE + BOOT_CCB, VALID)
@@ -1064,6 +1074,16 @@ static struct kunit_case cases[] = {
     KUNIT_CASE(boot_data),
     KUNIT_CASE(boot_short),
     KUNIT_CASE(boot_map),
+    KUNIT_CASE(boot_ccb_missing),
+    KUNIT_CASE(boot_ccb_short),
+    KUNIT_CASE(boot_ccb_align),
+    KUNIT_CASE(boot_ccb_map),
+    KUNIT_CASE(boot_ccb_stale),
+    KUNIT_CASE(boot_ccb_cleanup),
+    KUNIT_CASE(boot_dhl_missing),
+    KUNIT_CASE(boot_dhl_short),
+    KUNIT_CASE(boot_dhl_align),
+    KUNIT_CASE(boot_dhl_split),
     KUNIT_CASE(boot_busy),
     KUNIT_CASE(boot_late),
     KUNIT_CASE(boot_ccb),

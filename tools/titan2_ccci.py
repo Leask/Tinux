@@ -147,10 +147,16 @@ def check_driver(root: Path, bound: bool) -> None:
 # MT6878 LK table IDs. Each of the 16 queues, even an unused one,
 # consumes 40 bytes in addition to both payload buffers.
 QUEUE_HEADERS = 16 * 40
+# With ccb_data_lk off the pinned writer needs 0x17c000 bytes.
+# The stock Titan 2 exports the raw log tail starting at 2 MiB.
+CCB_SECTION = 2 * 1024 * 1024
 REQUIRED = {
     19: ('CCISM_MCU', 720 * 1024 + QUEUE_HEADERS),
     20: ('CCISM_MCU_EXP', 120 * 1024 + QUEUE_HEADERS),
     14: ('RUNTIME_DATA', 2 * 0x800),
+    # The pinned CCB table contains 20 pairs of 32-byte DL and UL headers.
+    4: ('CCB_CTRL', 20 * 0x40),
+    1: ('CCB_DHL', CCB_SECTION + 0x1000),
 }
 CLOCKS = ('ccif-ap', 'ccif-md', 'ccif1-ap', 'ccif1-md', 'ccif4-md', 'ccif5-md')
 PADDING = 1 << 2
@@ -184,6 +190,11 @@ def check_layout(text: str, windows: dict[bytes, tuple[int, int]]) -> list[str]:
     if tables != set(areas):
         raise ValueError('incomplete LK layout')
 
+    # This probe supports the verified one-block LK layout. A split
+    # description needs its own validation of the runtime address ranges.
+    if any(row[1] in (2, 3, 5, 6) and not row[5] & PADDING for row in rows):
+        raise ValueError('split CCB data or log layout')
+
     result = []
     for ident, (name, minimum) in REQUIRED.items():
         matches = [r for r in rows if r[1] == ident and not r[5] & PADDING]
@@ -191,9 +202,11 @@ def check_layout(text: str, windows: dict[bytes, tuple[int, int]]) -> list[str]:
             raise ValueError(f'{name} absent or ambiguous')
         target, = matches
         table, _, ap, md, size, _ = target
-        if table != 'nc' or size < minimum or (ap | md | size) & 3:
+        expected, mask = ('c', 0xfff) if ident == 1 else ('nc', 3)
+        if table != expected or size < minimum or (ap | md | size) & mask:
             raise ValueError(f'{name} unsuitable for CCIF')
-        # Ring setup clears the entire allocation, including unused bytes.
+        # Validate declared extents, not just the initial write prefixes.
+        # The runtime exchange also advertises ranges to the peer.
         for other in rows:
             if other is target:
                 continue

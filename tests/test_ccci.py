@@ -263,14 +263,15 @@ class ModemTest(unittest.TestCase):
 
 class CcifTest(unittest.TestCase):
     windows = {ccci.SHARED[1]: (0x100000, 0x300000),
-               ccci.SHARED[2]: (0x400000, 0x500000)}
+               ccci.SHARED[2]: (0x400000, 0x2000000)}
     layout = (
         'md ap 0x010000000 md 0000000000 size 0x00010000 inf 0 attr 0\n'
         'nc id 19 ap 0x100000 md +000000000 size 0xb4400 flags 0\n'
         'nc id 20 ap 0x200000 md +0x100000 size 0x1e400 flags 0\n'
         'nc id 14 ap 0x220000 md +0x120000 size 0x1000 flags 0\n'
         'nc id 14 ap 0x221000 md +0x121000 size 0x100 flags 0x4\n'
-        'c  id  1 ap 0x400000 md +0x300000 size 0x8000 flags 0\n')
+        'nc id  4 ap 0x222000 md +0x122000 size 0x1000 flags 0\n'
+        'c  id  1 ap 0x400000 md +0x300000 size 0x1600000 flags 0\n')
     state = (
         'state: lk-owned\nsleep: CCIF clock request released\n'
         '[MISS] module parameter power_ctrl=1\n'
@@ -284,7 +285,41 @@ class CcifTest(unittest.TestCase):
         self.assertEqual(report, [
             'CCISM_MCU bytes=738304 minimum=737920',
             'CCISM_MCU_EXP bytes=123904 minimum=123520',
-            'RUNTIME_DATA bytes=4096 minimum=4096'])
+            'RUNTIME_DATA bytes=4096 minimum=4096',
+            'CCB_CTRL bytes=4096 minimum=1280',
+            'CCB_DHL bytes=23068672 minimum=2101248'])
+
+    def test_cached_ccb_layout(self):
+        for old, new in [('0x1600000', '0x200000'), ('0x400000', '0x400004'),
+                         ('+0x300000', '+0x300004'), ('0x1600000', '0x201008'),
+                         ('id  1 ', 'id  0 '), ('+0x300000', '+0x122000')]:
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                ccci.check_layout(self.layout.replace(old, new), self.windows)
+        for ident in (2, 3, 5, 6):
+            row = f'c id {ident} ap 0x1a00000 md +0x1900000 size 0x1000 flags '
+            with self.subTest(ident=ident):
+                with self.assertRaisesRegex(ValueError, 'split'):
+                    ccci.check_layout(self.layout + row + '0', self.windows)
+                ccci.check_layout(self.layout + row + '0x4', self.windows)
+
+    def test_ccb_header_bound(self):
+        prefix, ctrl = self.layout.split('nc id  4')
+        data = prefix + 'nc id  4' + ctrl.replace('size 0x1000', 'size 0x500')
+        self.assertEqual(ccci.check_layout(data, self.windows)[-2],
+                         'CCB_CTRL bytes=1280 minimum=1280')
+        with self.assertRaisesRegex(ValueError, 'CCB_CTRL'):
+            ccci.check_layout(data.replace('0x500 ', '0x4fc '), self.windows)
+
+    def test_ccb_missing_padding_duplicate_or_alias(self):
+        header = next(row for row in self.layout.splitlines() if 'id  4' in row)
+        for row in ('', header + '\n' + header, header.replace('flags 0', 'flags 0x4'),
+                    header.replace('0x222000', '0x222001'),
+                    header.replace('0x222000', '0x221080'),
+                    header.replace('+0x122000', '+0x121080')):
+            text = self.layout.replace(header + '\n', row + '\n' if row else '')
+            with self.subTest(row=row):
+                with self.assertRaisesRegex(ValueError, 'CCB_CTRL'):
+                    ccci.check_layout(text, self.windows)
 
     def test_bad_regions(self):
         for old, new in [
@@ -353,7 +388,7 @@ class CcifTest(unittest.TestCase):
             with patch.object(ccci, 'check_driver') as driver, \
                     patch.object(ccci, 'check_handoff'), \
                     patch.object(ccci, 'reservations', return_value=self.windows):
-                self.assertEqual(len(ccci.check_ccif(root)), 5)
+                self.assertEqual(len(ccci.check_ccif(root)), 7)
                 self.assertEqual(driver.call_count, 2)
                 (clk / 'clk_enable_count').write_text('1')
                 with self.assertRaisesRegex(ValueError, 'reference'):

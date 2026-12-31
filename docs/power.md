@@ -858,7 +858,8 @@ cannot establish what each client requested during sleep.
 
 The phone matched all 15 defaults and exposed 40 CPU/state pairs.
 An [installed observation](#passive-profile-and-platform-readback)
-recovered platform evidence only. A complete CPU comparison remains open.
+recovered platform evidence only. A [later interval](#paired-cpu-and-firmware-sleep-on-the-passive-handset)
+has complete per-CPU and firmware deltas.
 
 The [platform](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2073-L2082)
 increments the sequence at entry. The [kernel](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/kernel/power/suspend.c#L560-L647)
@@ -971,8 +972,8 @@ The stable entry and wake records supplied the following evidence.
   activity, modem sleep duration and MCUSYS delta unreported.
 
 The revised reader passed synthetic delayed, missing, extra and failed
-outcomes and rejected mixed, aborted or stale records. It has not run
-on the handset yet. Collect paired CPU data in the next useful comparison.
+outcomes and rejected mixed, aborted or stale records. A [later trial](#paired-cpu-and-firmware-sleep-on-the-passive-handset)
+used the revised reader on the handset.
 
 ### Separating clock and Vcore requesters
 
@@ -1078,3 +1079,39 @@ identify an active user.
 With simulated inputs the pinned power formatter produced 510 complete
 records that matched and two truncated records that were rejected.
 The readback provides no evidence of a radio transition or peer drain.
+
+### Paired CPU and firmware sleep on the passive handset
+
+One battery-powered GNOME suspend used a 20 s RTC deadline. It was
+bracketed on the same boot by Linux success/failure and LPM sequence
+counts of 4/0/4 and 5/0/5. The preceding 927 ms sleep had already
+finished when observation began. It is excluded from the deltas.
+The deadline matched to one-second precision. The RTC was clear,
+GNOME was locked, SSH returned and the system was running. The
+kernel error and Btrfs device checks were clean.
+
+| Paired measurement | Observation |
+| --- | --- |
+| Profile | All 15 parameters matched at both ends. All 40 CPU/state pairs were available |
+| CPU 0 through 6 | One completed s2idle callback each at state 5 |
+| CPU 7 | Two completed callbacks at state 5 |
+| States 1 through 4 | No new entries |
+| BL31 and wake | `suspend`, `EINT_EVENT_B`, 585,842 ticks |
+| Firmware | One MCUSYS interval of 17,878 ms. Both 26 MHz and Vcore recorded zero entries, milliseconds and off ticks. `deepest 0` |
+| Modem | `lk-owned`. Sleep duration unavailable. The same eight MD requests were honoured at both boundaries |
+
+The state 5 time deltas ranged from 96 to 561 microseconds per CPU.
+[CPUIdle](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/cpuidle/cpuidle.c#L133-L192)
+uses the local scheduler clock and charges the requested callback on
+return. The [last CPU to freeze](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/kernel/time/tick-common.c#L519-L573)
+suspends the [scheduler clock](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/kernel/time/sched_clock.c#L279-L310).
+These deltas can be very small even when the platform timer advances
+for seconds. Two entries on a CPU do not mean two system suspends.
+
+The [clock and domain comparison](#clock-and-power-evidence-from-the-passive-handset)
+matched again, including the unconfirmed MFG0 status. At entry SPM
+honoured 26 MHz requests from `cg_check`, `md` and `sspm`, and Vcore
+requests from `cg_check` and `md`. At wake `mcupm` also requested
+26 MHz. No CPU missed the callback in this interval. Keep this as
+the passive control for a future radio-off or READY comparison.
+It does not identify a sole blocker or establish peer inactivity.

@@ -3,6 +3,7 @@
 from titan2_ccci import REQUIRED
 from titan2_md_lab import replace
 
+CCB = 'mtk_ccci_ccb.c'
 CCIF = 'mtk_ccci_ccif.c'
 FSM = 'mtk_ccci_fsm.c'
 HEADER = 'mtk_ccci.h'
@@ -13,8 +14,69 @@ def function(code: str, signature: str) -> str:
     return code[start:code.index('\n}', start) + 2] + '\n'
 
 
+def split_ccb(ccb: str) -> str:
+    """Reserve the control mapping before OFF. Keep Serlk's header writes."""
+    old = function(ccb, 'int mtk_ccci_ccb_init')
+    check = old.index('\tr = mtk_ccci_lk_smem(')
+    mapping = old.index('\t/* inside the no-map')
+    loop = old.index('\tfor (i = 0;')
+    done = old.index('\tiounmap(p);')
+    # No reinitialization, retry or overlapping second map in the trial.
+    start = ccb.index('/**\n * mtk_ccci_ccb_init()')
+    original = ccb[start:ccb.index(old) + len(old)]
+    length = REQUIRED[4][1]
+    return replace(ccb, original, """int tinux_ccb_map(struct mtk_ccci *ccci)
+{
+    const struct mtk_ccci_smem_region *r, *data;
+    const u32 size = ARRAY_SIZE(mtk_ccci_ccb_configs) * MTK_CCCI_CCB_HDR_SIZE;
+    void __iomem *p;
+
+    static_assert(ARRAY_SIZE(mtk_ccci_ccb_configs) * MTK_CCCI_CCB_HDR_SIZE ==
+                  """ + str(length) + """);
+    if (ccci->ccb_ctrl_init || ccci->tinux_ccb || READ_ONCE(ccb_init_every_start))
+        return -EBUSY;
+    /* One cached allocation, with the raw logger starting at 2 MiB. */
+    data = mtk_ccci_lk_smem(ccci, MTK_CCCI_SMEM_CCB_DHL);
+    if (!data)
+        return -ENODEV;
+    if (mtk_ccci_lk_smem(ccci, MTK_CCCI_SMEM_CCB_MD_MONITOR) ||
+        mtk_ccci_lk_smem(ccci, MTK_CCCI_SMEM_CCB_META) ||
+        mtk_ccci_lk_smem(ccci, MTK_CCCI_SMEM_RAW_DHL) ||
+        mtk_ccci_lk_smem(ccci, MTK_CCCI_SMEM_RAW_MDM))
+        return -EINVAL;
+    if (mtk_ccci_ccb_data_size() > SZ_2M || le32_to_cpu(data->size) <= SZ_2M)
+        return -ENOSPC;
+    if (!IS_ALIGNED(le64_to_cpu(data->ap_phys) | le32_to_cpu(data->md_offset) |
+                    le32_to_cpu(data->size), SZ_4K))
+        return -EINVAL;
+""" + old[check:mapping].expandtabs(4).rstrip() + """
+    if (!IS_ALIGNED(le64_to_cpu(r->ap_phys) | le32_to_cpu(r->md_offset) |
+                    le32_to_cpu(r->size), sizeof(u32)))
+        return -EINVAL;
+""" + old[mapping:loop].expandtabs(4).rstrip() + """
+    ccci->tinux_ccb = p;
+    return 0;
+}
+
+int mtk_ccci_ccb_init(struct mtk_ccci *ccci)
+{
+    const struct mtk_ccci_ccb_config *c;
+    void __iomem *p = ccci->tinux_ccb;
+    unsigned int i;
+
+    if (!p || ccci->ccb_ctrl_init || READ_ONCE(ccb_init_every_start))
+        return -EBUSY;
+""" + old[loop:done].expandtabs(4).rstrip() + """
+    iounmap(p);
+    ccci->tinux_ccb = NULL;
+    ccci->ccb_ctrl_init = true;
+    return 0;
+}
+""")
+
+
 def prepare(ccif: str) -> str:
-    """Map all three windows before committing to a power change."""
+    """Map all four windows before committing to a power change."""
     for suffix, member, region in (('', 'ccism', 19), ('_exp', 'ccism_exp', 20)):
         original = (f'\tret = mtk_ccci_rings{suffix}_init(ccci, '
                     f'ccci->{member}, size);\n\tif (ret)\n\t\tgoto err;')
@@ -25,10 +87,16 @@ def prepare(ccif: str) -> str:
 
     # A partial map may call stop twice. Neither call may reset the peer.
     ccif = replace(ccif, '\tif (ccci->clks_on && ccci->ccism)\n'
-                   '\t\tmtk_ccci_ccif_reset(ccci);\n\n', '')
+                   '\t\tmtk_ccci_ccif_reset(ccci);\n\n', '''
+    if (ccci->tinux_ccb) {
+        iounmap(ccci->tinux_ccb);
+        ccci->tinux_ccb = NULL;
+    }
+''')
     return replace(ccif, '\tmtk_ccci_ccif_reset(ccci);\n\treturn 0;', (
         f'\tif (ccci->rt_data_size < {REQUIRED[14][1]}) {{\n'
-        '\t\tret = -ENOSPC;\n\t\tgoto err;\n\t}\n\treturn 0;'))
+        '\t\tret = -ENOSPC;\n\t\tgoto err;\n\t}\n'
+        '\tret = tinux_ccb_map(ccci);\n\tif (ret)\n\t\tgoto err;\n\treturn 0;'))
 
 
 ARM = """int tinux_ccif_arm(struct mtk_ccci *ccci)
@@ -72,7 +140,7 @@ static int tinux_prepare_shared(struct mtk_ccci *ccci)
 {
     int ret;
 
-    if (!tinux_can_write(ccci))
+    if (!ccci->tinux_ccb || !tinux_can_write(ccci))
         return -EBUSY;
     ret = mtk_ccci_rings_init(ccci, ccci->ccism, ccci->tinux_ccism_bytes);
     if (ret || !tinux_can_write(ccci))
@@ -129,13 +197,16 @@ def adapt(files: dict[str, str]) -> None:
     decl = 'int mtk_ccci_ccif_start(struct mtk_ccci *ccci);'
     member = '\tbool ccif_clk_req;'
     header = replace(files[HEADER], member, (
+        '\tvoid __iomem *tinux_ccb;\n'
         '\tu32 tinux_ccism_bytes, tinux_ccism_exp_bytes;\n' + member))
     files[HEADER] = replace(header, decl, decl + '''
+int tinux_ccb_map(struct mtk_ccci *ccci);
 int tinux_ccif_arm(struct mtk_ccci *ccci);
 bool tinux_peer_supported(struct mtk_ccci *ccci);
 bool tinux_peer_drained(struct mtk_ccci *ccci);''')
     # Keep the two negative answers in the CCIF object. The FSM
     # object must still reference the provider and both checks.
+    files[CCB] = split_ccb(files[CCB])
     files[CCIF] = '\n'.join((prepare(files[CCIF]), ARM, SUPPORT, DRAIN))
     anchor = 'static int mtk_ccci_power_off(struct mtk_ccci *ccci)'
     files[FSM] = replace(guarded(files[FSM]), anchor, LAYOUT + anchor)
@@ -154,7 +225,14 @@ def fixture(files: dict[str, str], control: str) -> tuple[str, str]:
 
     layout = ring[ring.index('#define RB_CTL_MAGIC'):
                   ring.index('static void mtk_ccci_ring_copy_from')]
-    code = layout.replace('\nint mtk_ccci_rings_', '\nstatic int mtk_ccci_rings_')
+    ccb = files[CCB]
+    # Compile the same configuration, direction writer and loop as the object.
+    body = ccb[ccb.index('#define MTK_CCCI_CCB_P_CORE'):
+               ccb.index('int tinux_ccb_map(')]
+    code = body + 'static ' + function(ccb, 'u32 mtk_ccci_ccb_data_size')
+    code += 'static ' + function(ccb, 'int tinux_ccb_map')
+    code += 'static ' + function(ccb, 'int mtk_ccci_ccb_init')
+    code += layout.replace('\nint mtk_ccci_rings_', '\nstatic int mtk_ccci_rings_')
     start = 'int mtk_ccci_ccif_start'
     code += 'static ' + function(files[CCIF], 'void mtk_ccci_ccif_stop')
     code += 'static ' + function(files[CCIF], start)

@@ -422,8 +422,10 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   storage still held. Keep the board driver passive.
 - [x] Compare [all 15 LPM defaults](power.md#passive-profile-and-platform-readback)
   on the passive handset and recover the platform pair.
-- [ ] Obtain [per-CPU deltas](power.md#checking-the-sleep-profile)
-  during a paired handset observation.
+- [x] Obtain [per-CPU deltas](power.md#paired-cpu-and-firmware-sleep-on-the-passive-handset)
+  in the same 17.878 s interval as the MCUSYS and SPM evidence.
+- [x] Check [CCB reservations and header writes](network.md#preparing-ccb-control-headers-before-handoff).
+  The phone supplied sizes only. All writes used simulated buffers.
 - [x] Check [local exception work at FSM exit](network.md#closing-exception-work-at-driver-exit)
   in the diskless transport fixture.
 - [ ] Verify physical wake routing before relying on incoming calls.

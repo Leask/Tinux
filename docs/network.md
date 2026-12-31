@@ -479,14 +479,22 @@ entries. Presence in the tree cannot prove that the lines are armed or can wake 
 | CCISM_MCU | 738,304 | 737,920 | 384 |
 | CCISM_MCU_EXP | 123,904 | 123,520 | 384 |
 | RUNTIME_DATA | 4,096 | 4,096 | 0 |
+| CCB_CTRL | 4,096 | 1,280 | 2,816 |
 
 The [ring layout](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_ring.c)
 includes 40 bytes for each of 16 queues, even empty ones. The
 [runtime exchange](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_rt.c)
-requires two 2 KiB halves. All three regions passed the alignment,
+requires two 2 KiB halves. All four regions passed the alignment,
 AP reservation and modem address bounds checks. None overlapped other
 shared entries in either view. Include the unused tails because ring
 initialization clears the entire allocation.
+
+The [CCB check](#preparing-ccb-control-headers-before-handoff) also
+verified one cached 22 MiB block on the same handset. This layout
+uses the first 2 MiB for CCB users, then 20 MiB for raw logs. Require
+4 KiB alignment and room for the raw tail. An LK table with separate
+user or log regions needs a different layout check. Only the descriptors
+and size summaries were used. No shared payload or logs were opened.
 
 The restored phone reported `lk-owned` with the firmware clock request
 released on both sides of the check. The only missing start prerequisites
@@ -1604,6 +1612,60 @@ configuration passed with lockdep and atomic sleep checks. In a separate
 ARM64 object build, the FSM references the power verifier and both peer
 checks. Both peer functions return false in the CCIF object. No boot
 image or live modem test was produced.
+
+#### Preparing CCB control headers before handoff
+
+The [pinned CCB writer](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_ccb.c#L71-L164)
+maps the control area after the first power-off. The
+[upstream FSM](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L650-L675)
+warns if setup fails and continues. Tinux's earlier replay stopped
+on failure but both queues had already been written. The CCB call
+was a stub in that replay.
+
+The offline generator now reserves the control mapping before
+the power transition. It still delays the first write until after
+the simulated peer check. It reuses Serlk's table, direction writer,
+initialization loop and write barrier. The control mapping covers only the 1,280 header bytes.
+A repeated initialization is refused. Cleanup drops an unused map
+once, even if CCIF stop runs twice.
+
+The diskless fixture checks 20 pairs of 32-byte headers, including
+the initially clear modem guard and indexes, page and buffer sizes
+and the AP guard. It checks the remaining 2,816 bytes and both
+outside sentinels. Synthetic missing, short, misaligned, unmappable
+and already initialized control areas leave all windows unchanged.
+Another case calls stop twice on an unused mapping. A stale initialization
+flag injected just before the CCB write leaves the control area intact
+but cannot undo the two preceding queue writes.
+
+Before reserving the control mapping, check the cached data area
+advertised by the [runtime exchange](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_rt.c#L510-L550).
+A missing, unaligned, split or short allocation prevents the transition.
+The fixture uses Serlk's data-size function. It sums the rounded
+per-user sizes to 1,556,480 bytes. No logger data is mapped or read.
+
+The passive layout check and the in-kernel test serve different purposes.
+The handset reader checks the entire declared region for aliases. The
+kernel test uses synthetic LK descriptors and I/O mappings. It cannot establish
+exclusive access, safe SRAM timing or completion of modem DMA.
+Both peer checks in the standalone object still return false.
+
+The [downstream MT6878 domain](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/957dac185efe46cbf6336b0fff9516d84c8cd78f/drivers/soc/mediatek/mtk-scpsys-mt6878.c#L107-L122)
+has three protection groups. Its [power-off sequence](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/957dac185efe46cbf6336b0fff9516d84c8cd78f/drivers/soc/mediatek/mtk-scpsys.c#L982-L1020)
+does not document completion of every outstanding write to these windows.
+Serlk's [DPMAIF stop](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_dpmaif.c#L1297-L1339)
+depends on the data path having started. Keep the LK case separate.
+A useful next test should inject a late peer write during each ownership
+change and require continuous exclusion through the final write barrier.
+A software-only replay can test this ordering but cannot certify the
+hardware mechanism.
+
+With these ten extra cases, the checked-provider suite passed 121 cases
+on each of one and four virtual ARM64 CPUs. The six companion suites
+passed another 110 cases on each configuration. Lockdep and atomic
+sleep checks were enabled. The separate ARM64 object build confirmed references from
+CCIF to the mapper and from the FSM to the writer using the installed
+kernel configuration. No boot image was installed.
 
 #### Draining CCCI after a fault
 

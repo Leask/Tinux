@@ -21,6 +21,8 @@ HASHES = {
         'd1dc2b8e51b41aaed9b1e61ac0ee06d190ef830c9e04176ea09eb98b28429d22',
     'mtk_ccci_ring.c':
         '4938f99c53fab334c85ceea561fe8f07d7ea9dded1493e92ca4fcc9fb448d3e8',
+    'mtk_ccci_ccb.c':
+        '25319718c0e1ae0ea59d494d27ec955b383013cd54bb252ad66177784b7e1dff',
     'mtk_ccci_ccif.c':
         '19cc42f06922eb410ffb27e8b71ba9952c67ff0ffa60e5b28089668747bd6ca1',
 }

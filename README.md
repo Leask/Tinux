@@ -172,12 +172,15 @@ A second [platform reading](docs/power.md#passive-profile-and-platform-readback)
 reported 17.982 s with both off counters still zero. Per-CPU changes
 could not be recovered. The [same-boot clock report](docs/power.md#clock-and-power-evidence-from-the-passive-handset)
 matched ten named gates at entry. Their effect on sleep remains open.
+A [later 17.878 s interval](docs/power.md#paired-cpu-and-firmware-sleep-on-the-passive-handset)
+captured state 5 callbacks on all eight CPUs. Both off times stayed zero.
 The [offline handoff](docs/network.md#release-the-clock-before-publishing-ready)
 checks modem power and the CCIF clock reply before reporting READY.
 The [joint kernel test](docs/network.md#first-start-under-one-ufs-owner)
 uses synthetic storage and modem hardware. It now
 [delays shared queue writes](docs/network.md#delaying-shared-queue-writes)
-until the simulated peer has stopped. The [transport
+until the simulated peer has stopped. [CCB headers](docs/network.md#preparing-ccb-control-headers-before-handoff)
+were checked in the same diskless test. The [transport
 test](docs/network.md#draining-ccci-after-a-fault) reproduced a late packet
 and blocked it in the offline candidate. Cellular service remains untested.
 The [combined sensor
