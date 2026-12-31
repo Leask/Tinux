@@ -390,6 +390,11 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   in a diskless kernel with protection and ACK timeouts.
 - [x] Build the [passive LK check](ram-window.md#observing-lk-power-without-taking-ownership) and test missing,
   partial and changed samples without switching modem power.
+- [x] Confirm the [LK fields before and after suspend](ram-window.md#handset-lk-status-comparison)
+  on the phone with no domain attachment. Both clock-off counters stayed zero.
+- [x] Compare [MD isolation failures](network.md#checking-md-isolation-before-changing-power)
+  with the pinned provider in diskless KUnit. Keep the change out of phone builds.
+- [ ] Block further modem transport after an uncertain provider result across the full handoff.
 - [ ] Verify physical wake routing before relying on incoming calls.
 - [ ] Require independent transition evidence and recovery after partial
   protection. The [shutdown attempt](ram-window.md#handset-shutdown-attempt)

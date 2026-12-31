@@ -27,6 +27,8 @@ struct scpsys_domain {
     bool powered;
     void *supply;
     unsigned int power_ons;
+    /* Select the simulated basic and subsystem clock groups. */
+    unsigned int num_clks, num_subsys_clks;
 };
 
 enum failure {
@@ -39,10 +41,15 @@ enum failure {
     CLEAR_EMI,
     CLEAR_SECOND,
     CLEAR_FIRST,
+    ISO_SET_LOST,
+    ISO_CLEAR_LOST,
+    ISO_PARTIAL,
+    ISO_READ_ERROR,
 };
 
 enum read_fault {
-    VALID, ACK_UNREADABLE, ACK_HIGH, EMI_UNREADABLE, EMI_INCOMPLETE
+    VALID, ACK_UNREADABLE, ACK_HIGH, EMI_UNREADABLE, EMI_INCOMPLETE,
+    REQUEST_HIGH, ISO_UNREADABLE, ISO_INCOMPLETE, EMI_LATE_CHANGE,
 };
 
 struct mtk_ccci {
@@ -57,8 +64,15 @@ struct fixture {
     enum read_fault read_fault;
     unsigned int trace;
     u32 status[3];
+    bool requested;
     bool ack;
-    bool isolated;
+    unsigned int iso_errors;
+    unsigned int emi_samples;
+    u32 isolation;
+    unsigned int commands;
+    unsigned int iso_reads;
+    int clocks[2];
+    int supply;
     int last;
 };
 
@@ -67,23 +81,32 @@ static struct fixture *bank(struct regmap *map)
     return (struct fixture *)map;
 }
 
-static void control(struct regmap *map, u32 reg, u32 mask, bool set)
+static int control(struct regmap *map, u32 reg, u32 mask, bool set)
 {
     struct fixture *f = bank(map);
     const struct scpsys_domain_data *data = f->pd.data;
 
     if (reg == data->ext_buck_iso_offs) {
         KUNIT_EXPECT_EQ(f->test, mask, data->ext_buck_iso_mask);
-        f->isolated = set;
-        return;
+        if (f->fault == (set ? ISO_SET_LOST : ISO_CLEAR_LOST)) {
+            f->iso_errors++;
+            return -EIO;
+        }
+        f->isolation = set ? mask : 0;
+        if (f->fault == ISO_PARTIAL)
+            f->isolation = mask & -mask;
+        return 0;
     }
     KUNIT_EXPECT_EQ(f->test, reg, data->ctl_offs);
     if (mask == BIT(2)) {
+        f->commands++;
+        f->requested = set;
         if (f->fault != (set ? ACK_ON : ACK_OFF))
             f->ack = set;
     } else {
         KUNIT_EXPECT_EQ(f->test, mask, BIT(0));
     }
+    return 0;
 }
 
 static void protection(struct regmap *map, u32 reg, u32 mask)
@@ -115,7 +138,10 @@ static u32 status_bits(struct regmap *map, u32 reg)
     const struct scpsys_domain_data *data = f->pd.data;
 
     if (reg == data->pwr_sta_offs || reg == data->pwr_sta2nd_offs)
-        return f->ack ? data->sta_mask : 0;
+        return (f->ack ? data->sta_mask : 0) |
+               (f->requested ? BIT(2) : 0);
+    if (reg == data->ext_buck_iso_offs)
+        return f->isolation;
     for (int i = 0; i < 3; i++)
         if (reg == data->bp_cfg[i].bus_prot_sta)
             return f->status[i];
@@ -123,7 +149,7 @@ static u32 status_bits(struct regmap *map, u32 reg)
     return 0;
 }
 
-/* Only disturb the second observation after the provider has returned. */
+/* Distinguish an isolation access error from a late verification fault. */
 static int sample(struct regmap *map, u32 reg, u32 *out)
 {
     struct fixture *f = bank(map);
@@ -133,7 +159,19 @@ static int sample(struct regmap *map, u32 reg, u32 *out)
         (reg == data->bp_cfg[2].bus_prot_sta &&
          f->read_fault == EMI_UNREADABLE))
         return -EIO;
+    if (reg == data->ext_buck_iso_offs) {
+        f->iso_reads++;
+        if (f->read_fault == ISO_UNREADABLE || f->fault == ISO_READ_ERROR)
+            return -EIO;
+    }
     *out = status_bits(map, reg);
+    if (reg == data->ctl_offs && f->read_fault == REQUEST_HIGH)
+        *out |= BIT(2);
+    if (reg == data->ext_buck_iso_offs && f->read_fault == ISO_INCOMPLETE)
+        *out &= *out - 1;
+    if (reg == data->bp_cfg[2].bus_prot_sta &&
+        f->read_fault == EMI_LATE_CHANGE && ++f->emi_samples == 2)
+        *out &= *out - 1;
     if (reg == data->pwr_sta_offs && f->read_fault == ACK_HIGH)
         *out |= data->sta_mask;
     if (reg == data->bp_cfg[2].bus_prot_sta &&
@@ -152,16 +190,45 @@ static int sample(struct regmap *map, u32 reg, u32 *out)
 #define readx_poll_timeout(op, pd, val, cond, delay, limit) \
     ({ (val) = op(pd); (cond) ? 0 : -ETIMEDOUT; })
 
+/* Used only by the optional diskless variant. */
+static int __maybe_unused
+test_isolation(struct scpsys *spm, const struct scpsys_domain_data *data,
+               bool set)
+{
+    struct regmap *map = spm->base;
+    u32 offset = data->ext_buck_iso_offs;
+    u32 mask = data->ext_buck_iso_mask;
+    u32 value;
+    int ret;
+
+    if (data != &mt6878_scpsys_data.domains_data[MT6878_POWER_DOMAIN_MD])
+        return -EINVAL;
+    ret = set ? regmap_set_bits(map, offset, mask) :
+                regmap_clear_bits(map, offset, mask);
+    if (ret)
+        return ret;
+    ret = regmap_read(map, offset, &value);
+    if (ret)
+        return ret;
+    return (value & mask) == (set ? mask : 0) ? 0 : -EIO;
+}
+
 /* No real suppliers, SRAM, MMIO, sleeps or non-modem callbacks. */
+static int account(int *refs, int delta)
+{
+    *refs += delta;
+    return 0;
+}
 static unsigned int disp_on;
 #define DISP_ON_SUBSYS_CG 0
 #define DISP_ON_PROBE 0
 #define DISP_ON_DISP_VA 0
-#define scpsys_regulator_enable(...) 0
-#define scpsys_regulator_disable(...) ((void)0)
+#define model(pd) bank((pd)->scpsys->base)
+#define scpsys_regulator_enable(...) account(&model(pd)->supply, 1)
+#define scpsys_regulator_disable(...) account(&model(pd)->supply, -1)
 #define scpsys_rail_iso_release(...) ((void)0)
 #define scpsys_rail_iso_mask(...) 0
-#define scpsys_clks_on(...) 0
+#define scpsys_clks_on(pd, sub) account(&model(pd)->clocks[sub], 1)
 #define scpsys_sram_enable(...) 0
 static int scpsys_sram_disable(struct scpsys_domain *pd)
 {
@@ -174,8 +241,8 @@ static int scpsys_sram_disable(struct scpsys_domain *pd)
 #define scpsys_disp_va(...) ((void)0)
 #define scpsys_disp_off_failed(...) ((void)0)
 #define scpsys_mminfra_powered_on(...) ((void)0)
-#define clk_bulk_disable_unprepare(...) ((void)0)
-#define clk_bulk_prepare_enable(...) 0
+#define clk_bulk_disable_unprepare(n, unused) account(&model(pd)->clocks[n], -1)
+#define clk_bulk_prepare_enable(n, unused) account(&model(pd)->clocks[n], 1)
 #undef dev_err
 #undef dev_dbg
 #define dev_err(...) ((void)0)
@@ -199,16 +266,18 @@ static int observed_on(struct generic_pm_domain *pd)
     return f->last;
 }
 
-/* Check a second sample. Real hardware accessibility is unproven. */
-static bool confirmed(struct fixture *f, bool on)
+/* Compare the guard fields in the synthetic bank, including both ISO bits. */
+static bool matches_power(struct fixture *f, bool on)
 {
-    struct mtk_ccci md = { .scpsys = f->spm.base };
     const struct scpsys_domain_data *data = f->pd.data;
+    u32 power = PWR_ON_BIT | data->sta_mask;
+    u32 iso = data->ext_buck_iso_mask;
     u32 value;
 
-    if (f->last || f->pd.powered != on || f->isolated == on ||
-        f->pd.genpd.status != (on ? GENPD_STATE_ON : GENPD_STATE_OFF) ||
-        mtk_ccci_md_pwr_ack(&md) != on)
+    if (regmap_read(f->spm.base, data->ctl_offs, &value) ||
+        (value & power) != (on ? power : 0) ||
+        regmap_read(f->spm.base, data->ext_buck_iso_offs, &value) ||
+        (value & iso) != (on ? 0 : iso))
         return false;
     for (int i = 0; i < 3; i++) {
         const struct scpsys_bus_prot_data *b = &data->bp_cfg[i];
@@ -222,19 +291,30 @@ static bool confirmed(struct fixture *f, bool on)
     return true;
 }
 
+static bool confirmed(struct fixture *f, bool on)
+{
+    struct mtk_ccci md = { .scpsys = f->spm.base };
+
+    return !f->last && f->pd.powered == on &&
+           f->pd.genpd.status == (on ? GENPD_STATE_ON : GENPD_STATE_OFF) &&
+           mtk_ccci_md_pwr_ack(&md) == on &&
+           matches_power(f, on) && matches_power(f, on);
+}
+
 static void transition(struct kunit *test, struct fixture *f,
                        struct device *dev, enum failure fault,
                        enum read_fault read_fault)
 {
     struct owner o = { .closed = true, .off = true };
     bool failed_off = fault >= SET_FIRST && fault <= ACK_OFF;
+    bool off;
     unsigned int protected = 0;
     int ret;
 
     KUNIT_ASSERT_EQ(test, pm_runtime_resume_and_get(dev), 0);
     KUNIT_EXPECT_EQ(test, f->trace, 321);
     KUNIT_EXPECT_TRUE(test, confirmed(f, true));
-    KUNIT_EXPECT_TRUE(test, f->ack && f->pd.powered && !f->isolated);
+    KUNIT_EXPECT_TRUE(test, f->ack && f->pd.powered && !f->isolation);
     KUNIT_EXPECT_TRUE(test, open_epoch(&o));
     KUNIT_EXPECT_EQ(test, finish(&o, admit(&o, o.epoch, HOLD), OK), COMPLETE);
     close_epoch(&o, o.epoch, false);
@@ -250,7 +330,7 @@ static void transition(struct kunit *test, struct fixture *f,
     KUNIT_EXPECT_EQ(test, f->last, failed_off ? -ETIMEDOUT : 0);
     KUNIT_EXPECT_EQ(test, f->pd.powered, failed_off);
     KUNIT_EXPECT_EQ(test, f->ack, failed_off);
-    KUNIT_EXPECT_EQ(test, f->isolated, !failed_off || fault == ACK_OFF);
+    KUNIT_EXPECT_EQ(test, !!f->isolation, !failed_off || fault == ACK_OFF);
     for (int i = 0; i < 3; i++)
         if (f->status[i] == f->pd.data->bp_cfg[i].bus_prot_sta_mask)
             protected |= BIT(i);
@@ -259,17 +339,21 @@ static void transition(struct kunit *test, struct fixture *f,
     if (fault == SET_EMI)
         KUNIT_EXPECT_NE(test, f->status[2], 0);
     f->read_fault = read_fault;
+    /* Consume exactly one verdict. A fresh read could mask a mismatch. */
+    off = confirmed(f, false);
+    close_epoch(&o, o.epoch, off);
     if (read_fault != VALID) {
-        KUNIT_EXPECT_FALSE(test, confirmed(f, false));
-        close_epoch(&o, o.epoch, confirmed(f, false));
+        KUNIT_EXPECT_EQ(test, f->pd.genpd.status, GENPD_STATE_OFF);
+        if (read_fault == EMI_LATE_CHANGE)
+            KUNIT_EXPECT_EQ(test, f->emi_samples, 2);
+        KUNIT_EXPECT_FALSE(test, off);
         KUNIT_EXPECT_TRUE(test, o.blocked && o.pm && o.scaled);
         KUNIT_EXPECT_EQ(test, o.puts, 0);
         KUNIT_EXPECT_EQ(test, o.thaws, 0);
         KUNIT_EXPECT_FALSE(test, open_epoch(&o));
         return;
     }
-    KUNIT_EXPECT_EQ(test, confirmed(f, false), !failed_off);
-    close_epoch(&o, o.epoch, confirmed(f, false));
+    KUNIT_EXPECT_EQ(test, off, !failed_off);
     KUNIT_EXPECT_EQ(test, o.puts, failed_off ? 0 : 1);
     KUNIT_EXPECT_EQ(test, o.thaws, failed_off ? 0 : 1);
 
@@ -288,7 +372,7 @@ static void transition(struct kunit *test, struct fixture *f,
         KUNIT_EXPECT_FALSE(test, open_epoch(&o));
         return;
     }
-    KUNIT_EXPECT_FALSE(test, f->isolated);
+    KUNIT_EXPECT_FALSE(test, f->isolation);
     KUNIT_EXPECT_EQ(test, f->ack, fault != ACK_ON);
     KUNIT_EXPECT_EQ(test, f->trace, fault == ACK_ON ? 0 :
                     fault == CLEAR_EMI ? 3 : fault == CLEAR_SECOND ? 32 : 321);
@@ -350,7 +434,77 @@ static void standby(struct kunit *test, struct fixture *f,
     pm_runtime_put_noidle(dev);
 }
 
-enum path_kind { RUNTIME, IN_BAND, MISSING_PATH };
+enum path_kind { RUNTIME, IN_BAND, MISSING_PATH, LK_GET, STOP, RESTART };
+
+/* An error on the first Linux get is distinct from a restart after OFF.
+ * LK starts with ACK high and no protection. Never retry a rejected step.
+ */
+static void isolation_trial(struct kunit *test, struct fixture *f,
+                            struct device *dev, enum failure fault,
+                            enum path_kind path)
+{
+    struct owner o = { .closed = true, .off = true };
+    bool stop = path == STOP;
+    bool first = path == LK_GET;
+    bool lost = fault == ISO_SET_LOST || fault == ISO_CLEAR_LOST;
+    bool on = CHECK_ISO ? stop : !stop;
+    bool qualified;
+    unsigned int commands;
+    int ret;
+
+    if (!first)
+        KUNIT_ASSERT_EQ(test, pm_runtime_resume_and_get(dev), 0);
+    if (path == RESTART) {
+        KUNIT_ASSERT_EQ(test, pm_runtime_put_sync(dev), 0);
+        KUNIT_ASSERT_TRUE(test, confirmed(f, false));
+    }
+    if (stop) {
+        KUNIT_ASSERT_TRUE(test, confirmed(f, true));
+        KUNIT_ASSERT_TRUE(test, open_epoch(&o));
+        KUNIT_ASSERT_EQ(test, finish(&o, admit(&o, o.epoch, HOLD), OK),
+                        COMPLETE);
+        close_epoch(&o, o.epoch, false);
+    }
+    commands = f->commands;
+    f->trace = 0;
+    f->iso_reads = 0;
+    f->fault = fault;
+    ret = stop ? pm_runtime_put_sync(dev) : pm_runtime_resume_and_get(dev);
+    if (!stop && ret >= 0)
+        pm_runtime_put_noidle(dev);
+    if (CHECK_ISO && !stop)
+        KUNIT_EXPECT_LT(test, ret, 0);
+    else
+        KUNIT_EXPECT_EQ(test, ret, 0);
+    KUNIT_EXPECT_EQ(test, atomic_read(&dev->power.usage_count), 0);
+    KUNIT_EXPECT_EQ(test, f->last, CHECK_ISO ? -EIO : 0);
+    KUNIT_EXPECT_EQ(test, f->iso_errors, lost ? 1 : 0);
+    KUNIT_EXPECT_EQ(test, f->iso_reads, CHECK_ISO && !lost ? 1 : 0);
+    KUNIT_EXPECT_EQ(test, f->commands - commands, CHECK_ISO ? 0 : 1);
+    KUNIT_EXPECT_EQ(test, f->trace, stop ? 123 : CHECK_ISO ? 0 : 321);
+    KUNIT_EXPECT_EQ(test, f->ack, first || on);
+    KUNIT_EXPECT_EQ(test, f->requested, first || on);
+    KUNIT_EXPECT_EQ(test, f->pd.powered, on);
+    KUNIT_EXPECT_EQ(test, f->pd.genpd.status,
+                    on ? GENPD_STATE_ON : GENPD_STATE_OFF);
+    KUNIT_EXPECT_EQ(test, f->supply, (int)on);
+    KUNIT_EXPECT_EQ(test, f->clocks[0], (int)on);
+    KUNIT_EXPECT_EQ(test, f->clocks[1], (int)on);
+    /* An ignored clear on LK's already clear latch can look valid. */
+    qualified = confirmed(f, !stop);
+    KUNIT_EXPECT_EQ(test, qualified, !CHECK_ISO && first && lost);
+    if (stop) {
+        /* The device can look suspended even after a provider error. */
+        KUNIT_EXPECT_TRUE(test, pm_runtime_suspended(dev));
+        close_epoch(&o, o.epoch, qualified);
+        KUNIT_EXPECT_TRUE(test, o.closed && !o.off);
+        KUNIT_EXPECT_TRUE(test, o.blocked && o.pm && o.scaled);
+        KUNIT_EXPECT_EQ(test, o.puts, 0);
+        KUNIT_EXPECT_EQ(test, o.thaws, 0);
+        KUNIT_EXPECT_EQ(test, admit(&o, o.epoch, RELEASE), 0);
+        KUNIT_EXPECT_FALSE(test, open_epoch(&o));
+    }
+}
 
 static void exercise(struct kunit *test, enum failure fault,
                      enum path_kind path, enum read_fault read_fault)
@@ -363,12 +517,16 @@ static void exercise(struct kunit *test, enum failure fault,
 
     KUNIT_ASSERT_NOT_NULL(test, f);
     f->test = test;
+    f->requested = true;
     f->ack = true; /* Model LK leaving the domain powered. */
     f->spm.base = (struct regmap *)f;
     /* The three MD groups have non-overlapping register offsets. */
     f->spm.bus_prot[0] = f->spm.base;
     f->pd.scpsys = &f->spm;
+    f->pd.num_subsys_clks = 1;
     f->pd.data = &mt6878_scpsys_data.domains_data[MT6878_POWER_DOMAIN_MD];
+    /* The handset's LK baseline precedes any power writes. */
+    KUNIT_ASSERT_TRUE(test, matches_power(f, true));
     pd = &f->pd.genpd;
     pd->name = "tinux-test-provider";
     pd->power_on = observed_on;
@@ -394,7 +552,9 @@ static void exercise(struct kunit *test, enum failure fault,
     KUNIT_EXPECT_EQ(test, ret, 0);
     if (!ret) {
         pm_runtime_enable(dev);
-        if (path == RUNTIME)
+        if (path == LK_GET || path == STOP || path == RESTART)
+            isolation_trial(test, f, dev, fault, path);
+        else if (path == RUNTIME)
             transition(test, f, dev, fault, read_fault);
         else
             standby(test, f, dev, fault, path == IN_BAND);
@@ -431,6 +591,19 @@ PROVIDER_TEST(missing_ack, NO_FAULT, RUNTIME, ACK_UNREADABLE)
 PROVIDER_TEST(stale_ack, NO_FAULT, RUNTIME, ACK_HIGH)
 PROVIDER_TEST(missing_emi, NO_FAULT, RUNTIME, EMI_UNREADABLE)
 PROVIDER_TEST(lost_emi, NO_FAULT, RUNTIME, EMI_INCOMPLETE)
+PROVIDER_TEST(isolate_write_error, ISO_SET_LOST, STOP, VALID)
+PROVIDER_TEST(isolate_partial, ISO_PARTIAL, STOP, VALID)
+PROVIDER_TEST(isolate_no_read, ISO_READ_ERROR, STOP, VALID)
+PROVIDER_TEST(release_write_error, ISO_CLEAR_LOST, RESTART, VALID)
+PROVIDER_TEST(release_partial, ISO_PARTIAL, RESTART, VALID)
+PROVIDER_TEST(release_no_read, ISO_READ_ERROR, RESTART, VALID)
+PROVIDER_TEST(lk_write_error, ISO_CLEAR_LOST, LK_GET, VALID)
+PROVIDER_TEST(lk_partial, ISO_PARTIAL, LK_GET, VALID)
+PROVIDER_TEST(lk_no_read, ISO_READ_ERROR, LK_GET, VALID)
+PROVIDER_TEST(request_held, NO_FAULT, RUNTIME, REQUEST_HIGH)
+PROVIDER_TEST(missing_iso, NO_FAULT, RUNTIME, ISO_UNREADABLE)
+PROVIDER_TEST(half_iso, NO_FAULT, RUNTIME, ISO_INCOMPLETE)
+PROVIDER_TEST(emi_changed, NO_FAULT, RUNTIME, EMI_LATE_CHANGE)
 
 static struct kunit_case cases[] = {
     KUNIT_CASE(round_trip),
@@ -450,11 +623,28 @@ static struct kunit_case cases[] = {
     KUNIT_CASE(stale_ack),
     KUNIT_CASE(missing_emi),
     KUNIT_CASE(lost_emi),
+    KUNIT_CASE(isolate_write_error),
+    KUNIT_CASE(isolate_partial),
+    KUNIT_CASE(isolate_no_read),
+    KUNIT_CASE(release_write_error),
+    KUNIT_CASE(release_partial),
+    KUNIT_CASE(release_no_read),
+    KUNIT_CASE(lk_write_error),
+    KUNIT_CASE(lk_partial),
+    KUNIT_CASE(lk_no_read),
+    KUNIT_CASE(request_held),
+    KUNIT_CASE(missing_iso),
+    KUNIT_CASE(half_iso),
+    KUNIT_CASE(emi_changed),
     {}
 };
 
 static struct kunit_suite suite = {
+#if CHECK_ISO
+    .name = "tinux-md-checked",
+#else
     .name = "tinux-md-provider",
+#endif
     .test_cases = cases,
 };
 

@@ -158,7 +158,9 @@ The passive interrupt map matched on the phone. [Provider tests](docs/network.md
 showed that a successful Linux PM return can hide a protection timeout.
 The [RAM observer](docs/ram-window.md#observing-lk-power-without-taking-ownership)
 checks both sides of sleep without taking modem ownership.
-These new measurements have only been tested offline.
+The [handset comparison](docs/ram-window.md#handset-lk-status-comparison)
+found the same state before and after 19.619 seconds of sleep. Both
+clock-off counters remained zero.
 Cellular service remains untested.
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

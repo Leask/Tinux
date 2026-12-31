@@ -22,7 +22,28 @@ PINS = {
 }
 
 
-def source(root: Path) -> str:
+def check_isolation(code: str) -> str:
+    """Patch just the two isolation writes in a diskless test copy."""
+    for action, state, failure in (
+        ('clear', 'false', 'goto err_pwr_ack'),
+        ('set', 'true', 'return ret'),
+    ):
+        pad = '  ' if action == 'clear' else ''
+        call = (f'regmap_{action}_bits(scpsys->base, '
+                'pd->data->ext_buck_iso_offs,\n'
+                f'\t\t\t\t{pad}pd->data->ext_buck_iso_mask);')
+        if code.count(call) != 1:
+            raise ValueError(f'expected one isolation {action}')
+        code = code.replace(call, (
+            '{\n'
+            f'\t\tret = test_isolation(scpsys, pd->data, {state});\n'
+            '\t\tif (ret)\n'
+            f'\t\t\t{failure};\n'
+            '\t}'))
+    return code
+
+
+def source(root: Path, checked: bool = False) -> str:
     """Verify the callback bodies and the three headers of the domain table."""
     files = {}
     for name, digest in PINS.items():
@@ -68,10 +89,16 @@ def source(root: Path) -> str:
     marker = '/* TINUX_PROVIDER */'
     if template.count(marker) != 1:
         raise ValueError('expected a single provider insertion point')
-    return template.replace(marker, '\n'.join(blocks))
+    callbacks = '\n'.join(blocks)
+    if checked:
+        callbacks = check_isolation(callbacks)
+    return template.replace(marker, f'#define CHECK_ISO {int(checked)}\n'
+                            + callbacks)
 
 
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('kernel', type=Path)
-    sys.stdout.write(source(cli.parse_args().kernel))
+    cli.add_argument('--checked-isolation', action='store_true')
+    args = cli.parse_args()
+    sys.stdout.write(source(args.kernel, args.checked_isolation))

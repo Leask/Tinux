@@ -138,6 +138,35 @@ cases matched the entire virtual user LUN with zero writes. The two
 sets of virtual tests covered 22 RAM-suite boots and 12 retention
 boots. The virtual kernel uses synthetic PM responses.
 
+## Handset LK status comparison
+
+The operator selected the manual guard once. The text transcribed
+from the panel showed APU readiness around poll 24, a successful
+guard window, two UFS readbacks and the suspend return marker. The
+paired sleep report appears only after both exact MD checks have
+passed. The transcription contains recognition errors, so the table
+uses that ordering and the enforced field values. It is not a raw log.
+
+| Observation | Before sleep | After return |
+| --- | --- | --- |
+| Power request and acknowledgement | 1, 1 | 1, 1 |
+| Isolation | 0 | 0 |
+| INFRA_1, INFRA and EMI protection | 0, 0, 0 | 0, 0, 0 |
+| MD resource requests in the LPM record | present | present |
+
+The sequence was 1 on the suspend path. The 642,896 timer ticks
+correspond to 19,619 ms after truncation. Both off counters and
+`deepest` were zero. There is no evidence of a stuck protection
+bit at either observation. The two awake readings cannot exclude a
+transient state change or establish that MD is the only blocker.
+The older shutdown attempt still has no confirmed outcome.
+
+The Mac restored the signed two-entry image. The handset compared
+the entire read-only `boot_a` partition with the digest of both
+fallback files. The original kernel, passive CCCI, encrypted root,
+swap, Wi-Fi and GNOME passed the post-restore checks. The test
+interface and RTC alarm were absent.
+
 ## Attended hardware protocol for the guard
 
 Obtain separate approval for each trial. Check the two known bootable
@@ -266,7 +295,7 @@ storage coordination and partial handoff recovery are validated.
 
 The current passive guard displays the checkpoints below. The previous
 [handset result](#handset-guard-after-apu-initialization) predates the
-two `TINUX_MD` markers. The observer still needs a handset run.
+two `TINUX_MD` markers. The [later run](#handset-lk-status-comparison) includes both.
 
 | Last marker | What it confirms |
 | --- | --- |

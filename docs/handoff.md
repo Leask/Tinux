@@ -356,3 +356,15 @@ MD, an unstable sample or even one asserted protection bit invalidates
 the comparison. The first and second observations follow the respective
 UFS readbacks. Report only the masked fields and counters. Keep the
 retired shutdown image out of board builds.
+
+The [handset run](ram-window.md#handset-lk-status-comparison) passed both
+observations. MD requests persisted at entry and wake with zero off
+ticks over 19.619 seconds. The signed two-entry image is back on the
+phone. Its full partition digest matched both copies. Treat this as
+an awake LK baseline only. Do not infer a safe power cycle.
+
+The [diskless isolation comparison](network.md#checking-md-isolation-before-changing-power)
+shows why the consumer needs an explicit fault indication. A failed
+write at the first get can be invisible after the fact. Shutdown can
+return success to the caller even if the provider stopped on error.
+The checked variant is a test only. Keep hardware switching disabled.

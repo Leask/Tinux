@@ -43,6 +43,23 @@ class ModemTest(unittest.TestCase):
             (node / 'no-map').touch()
             (node / 'reg').write_bytes(struct.pack('>QQ', 65536 * i, 65536))
 
+    def test_isolation_experiment_requires_both_writes(self):
+        import ccci_provider as provider
+
+        clear = ('regmap_clear_bits(scpsys->base, pd->data->ext_buck_iso_offs,'
+                 '\n\t\t\t\t  pd->data->ext_buck_iso_mask);')
+        enable = ('regmap_set_bits(scpsys->base, pd->data->ext_buck_iso_offs,'
+                  '\n\t\t\t\tpd->data->ext_buck_iso_mask);')
+        output = provider.check_isolation(clear + '\n' + enable)
+        before, after = output.split('}\n')
+        self.assertIn('test_isolation(scpsys, pd->data, false)', before)
+        self.assertIn('goto err_pwr_ack;', before)
+        self.assertIn('test_isolation(scpsys, pd->data, true)', after)
+        self.assertIn('return ret;', after)
+        for code in (clear, enable, clear * 2 + enable, clear + enable * 2):
+            with self.assertRaisesRegex(ValueError, 'expected one isolation'):
+                provider.check_isolation(code)
+
     def test_checked_provider_sources(self):
         from hashlib import sha256
         import ccci_provider as provider

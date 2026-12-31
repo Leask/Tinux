@@ -118,3 +118,7 @@
 [電源域測試](network.md#testing-serlks-md-power-callbacks-with-the-storage-owner)已在虛擬機結合 Serlk 的驅動程式、Linux 電源域管理與模擬的 UFS 保護。Linux 裝置暫停成功仍可能有斷電逾時。確認位或 EMI 保護狀態讀取失敗、結果不一致時，模擬流程維持 UFS 保護。新版 RAM 測試會顯示[單次代碼](ram-window.md#recognizing-a-single-ram-test)、休眠返回及關機倒數，尚未在實機驗證。下一步需確認實際電源狀態，並處理系統與驅動狀態不一致時的復原。保留實機偵測版與兩份回退映像。仍不重試先前的關閉實驗，不在實機開啟數據機控制。
 
 [RAM 觀測程式](ram-window.md#observing-lk-power-without-taking-ownership)沿用手動保護測試入口，在每次 UFS 讀回後檢查數據機電源請求、確認、隔離及三組匯流排保護。測試只比較休眠前後的清醒狀態。若出現 `md-status-before` 或 `md-status-after`，保留最後一組欄位及拒絕階段，還原兩項版。這次不會接管或重啟數據機。
+
+[實機比對](ram-window.md#handset-lk-status-comparison)已通過。19.619 秒休眠前後，電源請求與確認都是 1，隔離和三組保護都是 0。進入和喚醒記錄都有數據機請求，兩個關閉計數與 deepest 仍為 0。已還原兩項版並比對整個 boot_a 和兩份回退檔。這組資料只代表兩個清醒時間點，不能推斷接管後可安全斷電。
+
+[隔離位故障對照](network.md#checking-md-isolation-before-changing-power)只在無磁碟虛擬機執行。第一次接手時隔離位可能原本就已清除，事後讀值相符仍可能漏掉一次寫入錯誤。關閉時驅動可能已報錯，上層卻仍回傳成功。下一步應讓交接流程收到明確失敗狀態，停止傳輸並保留儲存保護，先不在手機切換數據機電源。

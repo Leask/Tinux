@@ -1018,7 +1018,7 @@ On a release timeout, resume returned zero and genpd reported ON while
 the provider still reported unpowered. Validate the wake path before
 sleep and confirm provider state before any subsequent transport access.
 
-The last four cases first let power-off complete successfully, then
+Four original cases first let power-off complete successfully, then
 inject an unreadable ACK, a stale high ACK, an unreadable EMI status or
 one missing EMI protection bit into the verification sample. Each case
 left the simulated UFS hold intact and refused a new epoch. The checker
@@ -1026,10 +1026,65 @@ reads a synthetic register bank only. Physical access to those registers
 at the relevant stages remains unverified. A failed check does not
 license another PM put, retry or automatic power cycle.
 
-All 17 cases passed separately on one and four ARM64 virtual CPUs with
+All 17 original cases passed separately on one and four ARM64 virtual CPUs with
 lock checking enabled. The other 48 domain, owner and UFS cases passed
 on each configuration. No test performs real suspend, proves a recovery
 sequence or identifies what happened during the handset shutdown trial.
+
+#### Checking MD isolation before changing power
+
+The [handset control](ram-window.md#handset-lk-status-comparison) gives
+us a starting point. The modem power request and ACK were high with
+no isolation or bus protection at both observations. The diskless model
+checks this starting state before the first Linux get. It now models
+the power request separately from ACK. Final verification samples
+the request, ACK, both isolation bits and all protection groups twice,
+then passes one verdict to the simulated UFS owner.
+
+The pinned provider ignores the return from
+[clearing isolation](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-pm-domains.c#L1177-L1187)
+and [setting it](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-pm-domains.c#L1297-L1318).
+The second KUnit variant checks that return and immediately verifies
+both bits against the expected mask. It only accepts the MT6878 MD
+descriptor. On a clear failure it takes the existing basic clock and
+regulator cleanup path. On a set failure it returns before subsystem
+clocks have been dropped. This code only runs in the diskless model.
+
+Use the same build as above. Generate a second translation unit with
+`python3 -IB tests/ccci_provider.py --checked-isolation src >src/lib/kunit/ccci_checked.c`.
+Include `ccci_checked.o` alongside `ccci_provider.o` and run the
+`tinux-md-checked` and `tinux-md-provider` suites separately.
+
+Each variant ran the 17 original cases, four extra verification
+faults and nine isolation faults. The four extra faults were a held
+power request despite a low ACK, an unreadable isolation register,
+a partial isolation mask and an EMI bit lost on the second read.
+Each kept the storage hold. The nine cases injected a write error,
+one latched bit or an unreadable register at each step below.
+The mock allows power commands to succeed despite an isolation fault.
+
+| Step | Pinned provider in the model | Checked provider in the model |
+| --- | --- | --- |
+| First get from LK | Issues an ON command. A lost clear can be invisible in the final sample because both bits were already clear. | Fails before the command. The LK request and ACK stay high. |
+| Shutdown | Issues an OFF command. The final check refuses release of the storage hold. | Stops after asserting bus protection. Request and ACK stay high. The storage hold remains. |
+| Restart after a verified OFF | Issues an ON command and drops protection. | Refuses the command and leaves protection asserted. |
+
+For the three failed shutdowns, runtime put still returned zero and
+the device appeared suspended in both variants. Neither allowed a
+late release or a new storage epoch. The checked variant sent no new
+power command in any of the nine fault cases. The synthetic clock
+and supply counts matched the software state. Each variant passed
+30 cases on one and four ARM64 virtual CPUs. All 48 accompanying
+domain, owner and UFS cases passed on each configuration.
+
+Stopping here can leave a powered modem behind an isolated bus. A
+matching latch does not prove electrical isolation. The tests do not
+establish that an LK-owned supply can be released, that a later
+automatic retry is safe or that this fault occurred on the phone.
+Keep the candidate outside handset builds. The next integration must
+prevent further transport access after an uncertain transition, even
+when upper layers return success. Do not infer an OFF state solely
+from the PM return or a single ACK.
 
 #### Keeping the modem domain on during sleep
 
@@ -1219,6 +1274,8 @@ for a Bluetooth keyboard or cellular data.
 
 The [original](ram-window.md#handset-control-result) and
 [revised](ram-window.md#handset-guard-after-apu-initialization) RAM guards passed. The
+[third guard](ram-window.md#handset-lk-status-comparison) also read the
+masked power and protection fields twice on each side of suspend. The
 [shutdown trial](ram-window.md#handset-shutdown-attempt) has no confirmed
 outcome and remains excluded from board builds. The restored CCCI
 profile remains passive. Neither test enables RPC, CCIF transport,
