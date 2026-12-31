@@ -14,6 +14,26 @@ sys.path[:0] = [str(TOOLS), str(ROOT / 'tests')]
 
 
 class WindowTest(unittest.TestCase):
+    def test_modem_readback(self):
+        from titan2_md_lab import observer
+
+        body = (TOOLS / 'md_status.c').read_text()
+        with self.assertRaises(ValueError):
+            observer('no provider', body)
+        for call in ('regmap_write', 'regmap_update_bits', 'regmap_set_bits',
+                     'regmap_clear_bits', 'pm_runtime_', 'ioremap', 'writel'):
+            self.assertNotIn(call, body)
+        fragment = body[body.index('struct tinux_md_sample {'):
+                        body.index('static DEVICE_ATTR(')]
+        source = Path(__file__).with_name('md_status.c').read_text()
+        source = source.replace('/* TINUX_STATUS */', fragment)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'status'
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                            '-Wno-unused-parameter', '-x', 'c', '-o', out, '-'],
+                           check=True, input=source.encode())
+            subprocess.run([out], check=True, timeout=5)
+
     def test_faults(self):
         harness = Path(__file__).with_name('ram_window.c').read_text()
         host = (TOOLS / 'ufs_window.c').read_text()
@@ -115,9 +135,10 @@ class WindowTest(unittest.TestCase):
                      b'step=window\n', b'TINUX_WINDOW_BEGIN',
                      b'echo "$mode" > "$md/tinux_window"',
                      b'step=ufs-readback', b'step=apu-alarm',
-                     b'step=alarm', b'step=apu-suspend', b'echo freeze',
+                     b'observe_md before', b'step=alarm', b'step=apu-suspend',
+                     b'echo freeze',
                      b'step=wake', b'TINUX_RAM_SUSPEND_RETURN',
-                     b'. /tinux-retention', b'step=done')
+                     b'. /tinux-retention', b'observe_md after', b'step=done')
             positions = [script.index(step) for step in steps]
             self.assertEqual(sorted(positions), positions)
             for item in (b'open_target', b'target-open', b'cryptsetup open',

@@ -367,7 +367,8 @@ if [ "${TINUX_MCUPM:-0}" = 1 ]; then
     done
 fi
 if [ "${TINUX_MD_LAB:-0}" = 1 ]; then
-    for symbol in SCSI_UFSHCD SCSI_UFS_MEDIATEK MTK_CCCI PM_GENERIC_DOMAINS; do
+    for symbol in SCSI_UFSHCD SCSI_UFS_MEDIATEK MTK_CCCI PM_GENERIC_DOMAINS \
+            MTK_SCPSYS_PM_DOMAINS; do
         grep -Fxq "CONFIG_${symbol}=y" "$out/.config"
     done
 fi

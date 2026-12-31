@@ -116,3 +116,5 @@
 [離線交接測試](network.md#replaying-ready-and-system-sleep)已涵蓋電源域綁定、兩階段握手、READY 和連續兩次休眠。原版與候選版在主機和 Debian ARM64 虛擬機各通過 42 個合成情境。[核心電源管理測試](network.md#keeping-the-modem-domain-on-during-sleep)確認，僅持有執行期電源管理引用，仍可能在休眠期間斷電。Serlk 同時設定電源域的主動喚醒標記及裝置喚醒路徑。實機三條中斷與偵測版裝置樹相符，裝置喚醒已啟用，仍待驗證實際喚醒。
 
 [電源域測試](network.md#testing-serlks-md-power-callbacks-with-the-storage-owner)已在虛擬機結合 Serlk 的驅動程式、Linux 電源域管理與模擬的 UFS 保護。Linux 裝置暫停成功仍可能有斷電逾時。確認位或 EMI 保護狀態讀取失敗、結果不一致時，模擬流程維持 UFS 保護。新版 RAM 測試會顯示[單次代碼](ram-window.md#recognizing-a-single-ram-test)、休眠返回及關機倒數，尚未在實機驗證。下一步需確認實際電源狀態，並處理系統與驅動狀態不一致時的復原。保留實機偵測版與兩份回退映像。仍不重試先前的關閉實驗，不在實機開啟數據機控制。
+
+[RAM 觀測程式](ram-window.md#observing-lk-power-without-taking-ownership)沿用手動保護測試入口，在每次 UFS 讀回後檢查數據機電源請求、確認、隔離及三組匯流排保護。測試只比較休眠前後的清醒狀態。若出現 `md-status-before` 或 `md-status-after`，保留最後一組欄位及拒絕階段，還原兩項版。這次不會接管或重啟數據機。

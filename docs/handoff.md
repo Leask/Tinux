@@ -349,3 +349,10 @@ Next establish independent completion evidence and a recovery path
 when the core and provider disagree. Keep the passive probe
 and both recovery copies. Do not repeat the retired shutdown experiment
 or enable modem control on this evidence.
+
+The [passive RAM observer](ram-window.md#observing-lk-power-without-taking-ownership) uses an opt-in
+lab kernel and the existing manual guard entry. A domain registered for
+MD, an unstable sample or even one asserted protection bit invalidates
+the comparison. The first and second observations follow the respective
+UFS readbacks. Report only the masked fields and counters. Keep the
+retired shutdown image out of board builds.

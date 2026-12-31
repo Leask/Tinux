@@ -11,6 +11,9 @@ from ufs_inventory import require
 
 CASES = {
     'ram-guard': ('guard', b'TINUX_RAM_OK guard'),
+    'ram-md-missing': ('guard', b'TINUX_REJECT md-status-before'),
+    'ram-md-partial': ('guard', b'TINUX_REJECT md-status-before'),
+    'ram-md-changed': ('guard', b'TINUX_REJECT md-status-after'),
     'ram-off': ('off', b'TINUX_RAM_OK off'),
     'ram-apu-delay': ('guard', b'TINUX_RAM_OK guard'),
     'ram-apu-stopped': ('guard', b'TINUX_REJECT apu-stage'),
@@ -88,6 +91,14 @@ def fixture(phase: str) -> bytes:
     end = script.index('step=apu-alarm\n', start)
     script = script[:start] + 'step=ufs-readback\n' + post + script[end:]
     setup = FAKE
+    status_path = '/sys/bus/platform/drivers/mtk-power-controller/*/tinux_md_status'
+    require(script.count(status_path) == 1, 'observer path')
+    script = script.replace(status_path, '/run/banks/*/tinux_md_status')
+    sample = 'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0'
+    bank = '/run/banks/spm/tinux_md_status'
+    if phase != 'ram-md-missing':
+        value = sample.replace('emi=0', 'emi=1') if phase == 'ram-md-partial' else sample
+        setup += f"mkdir -p /run/banks/spm\necho '{value}' > {bank}\n"
     if phase in ('ram-apu-delay', 'ram-apu-timeout'):
         setup += 'echo none > "$apu"\n'
         # Replace only the wait loop's sleep. Exercise all 121 polls.
@@ -127,6 +138,9 @@ echo busy > "$apu"
         wake = wake.replace('26m_off_ticks 0', '26m_off_ticks 466944')
         wake = wake.replace('vcore_off_ticks 0', 'vcore_off_ticks 311296')
         wake = wake.replace('deepest 0', 'deepest 1')
+    if phase == 'ram-md-changed':
+        value = sample.replace('ack=1', 'ack=0')
+        wake += f"echo '{value}' > {bank}\n"
     if phase == 'ram-returned':
         wake += 'echo lk > "$md/tinux_window"\n'
     status = 'unknown' if phase == 'ram-denied' else 'lk' if mode == 'guard' else 'off'
@@ -196,7 +210,7 @@ def verify_window(phase: str, report: bytes) -> None:
     require(report.count(b'TINUX_RAM_OK') == int(success) and
             report.count(b'TINUX_REJECT') == int(not success),
             'unexpected RAM result')
-    paired = success or phase in ('ram-stale', 'ram-idle')
+    paired = success or phase in ('ram-stale', 'ram-idle', 'ram-md-changed')
     returned = paired or phase == 'ram-returned'
     attempted = returned or phase == 'ram-refused'
     ready = phase not in ('ram-apu-stopped', 'ram-apu-timeout')
@@ -236,6 +250,17 @@ def verify_window(phase: str, report: bytes) -> None:
     first = entered and phase not in ('ram-denied', 'ram-corrupt')
     require(reads == int(first) + int(paired), 'wrong readback count')
 
+    observations = [s for s in report.splitlines() if s.startswith(b'TINUX_MD ')]
+    wanted = []
+    good = b'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0'
+    if (CASES[phase][0] == 'guard' and first
+            and phase not in ('ram-apu-alarm', 'ram-md-missing')):
+        before = good.replace(b'emi=0', b'emi=1') if phase == 'ram-md-partial' else good
+        wanted.append(b'TINUX_MD before ' + before)
+        if paired:
+            after = good.replace(b'ack=1', b'ack=0') if phase == 'ram-md-changed' else good
+            wanted.append(b'TINUX_MD after ' + after)
+    require(observations == wanted, 'wrong modem observation')
     if success:
         for line in (b'seq 1 bl31_path suspend', b'entry_sw none',
                      b'wake_requests none', b'sources RTC',

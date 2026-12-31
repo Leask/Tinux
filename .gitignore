@@ -83,6 +83,7 @@
 !/tests/ccci_standby.py
 !/tests/ufs_fixture.h
 !/tests/ram_window.c
+!/tests/md_status.c
 !/tests/test_ram_window.py
 !/tests/test_md_sleep.py
 !/tests/ram_window_qemu.py
@@ -163,6 +164,7 @@
 !/tools/titan2_lpm.sh
 !/tools/titan2_md_sleep.py
 !/tools/ccci_window.c
+!/tools/md_status.c
 !/tools/ufs_window.c
 !/tools/ufs_pm.py
 !/tools/titan2_ufs.py

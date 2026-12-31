@@ -156,6 +156,9 @@ now covers modem startup through READY, wake interrupts and two sleep
 cycles. The handset still leaves modem power under bootloader control.
 The passive interrupt map matched on the phone. [Provider tests](docs/network.md#testing-serlks-md-power-callbacks-with-the-storage-owner)
 showed that a successful Linux PM return can hide a protection timeout.
+The [RAM observer](docs/ram-window.md#observing-lk-power-without-taking-ownership)
+checks both sides of sleep without taking modem ownership.
+These new measurements have only been tested offline.
 Cellular service remains untested.
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

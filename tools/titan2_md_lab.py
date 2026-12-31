@@ -7,7 +7,17 @@ import sys
 HOST = 'drivers/ufs/host/ufs-mediatek.c'
 HEADER = 'drivers/ufs/host/ufs-mediatek.h'
 FSM = 'drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c'
+DOMAINS = 'drivers/pmdomain/mediatek/'
+PROVIDER = DOMAINS + 'mtk-pm-domains.c'
 PINS = {
+    PROVIDER:
+        '4b2e70b1a94a6161e34f598173c37dd0387ca1d2ac14182ff206a229c96e5b8e',
+    DOMAINS + 'mtk-pm-domains.h':
+        'ba72f9bd6b3b5195e792d3fb17d1e7763eee3e29e405ab06c1ecaa7738862f17',
+    DOMAINS + 'mt6878-pm-domains.h':
+        '4914a3d4c3efa3788a8714885a291b9afc37b98367443da5a2ae80386d72d88f',
+    'include/dt-bindings/power/mediatek,mt6878-power.h':
+        'a25d586394c8af9f74bb039270ebc71fce03dcd2ac2819528c88ed9c61fafb8b',
     HOST: 'e0a07babd66e0418cd487488946f0952632ef92ece5f80f269c779645798cd7d',
     HEADER: 'aa2e5092c95db7c7bf06693e51466e5f85c9f3d737ecaa63bdc07a93faeba7c9',
     FSM: 'cc5fb0da6233fa0154ee37c2e231e7cac7eeda239670cdad72523f813f6d4578',
@@ -45,6 +55,13 @@ def patch(files: dict[str, str], guard: str, modem: str) -> dict[str, str]:
     return {HEADER: header, HOST: host + '\n' + guard, FSM: fsm}
 
 
+def observer(code: str, monitor: str) -> str:
+    probe = 'static int scpsys_probe(struct platform_device *pdev)'
+    tail = '\treturn 0;\n\nerr_cleanup_domains:'
+    code = replace(code, probe, monitor + '\n' + probe)
+    return replace(code, tail, '\ttinux_md_register(scpsys);\n' + tail)
+
+
 def apply(root: Path) -> None:
     sources = {}
     for name, expected in PINS.items():
@@ -58,6 +75,8 @@ def apply(root: Path) -> None:
     here = Path(__file__).parent
     updated = patch(sources, (here / 'ufs_window.c').read_text('utf-8'),
                     (here / 'ccci_window.c').read_text('utf-8'))
+    updated[PROVIDER] = observer(
+        sources[PROVIDER], (here / 'md_status.c').read_text('utf-8'))
     for name, text in updated.items():
         (root / name).write_text(text, encoding='utf-8')
 

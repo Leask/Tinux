@@ -16,7 +16,7 @@ nonzero sample does not establish standby current or long-term reliability.
 
 | Manual third entry | Modem state | Expected evidence |
 | --- | --- | --- |
-| RAM UFS guard | Remains under LK control. No MD power domain in the test DTB. | `TINUX_WINDOW_OK guard`, two verified direct reads and `TINUX_RAM_OK guard` |
+| RAM UFS guard | Remains under LK control. No MD power domain in the test DTB. | `TINUX_WINDOW_OK guard`, two verified direct reads, both `TINUX_MD` samples and `TINUX_RAM_OK guard` |
 | RAM MD power off (retired) | Conditional takeover of an already powered modem, then one shutdown. | `TINUX_WINDOW_OK off`, two verified direct reads and `TINUX_RAM_OK off` |
 
 The retired image mapped power domain 0 only in its RAM DTB. The pinned
@@ -73,7 +73,7 @@ UFS drain code with synthetic devices and no physical storage.
 1. Start from the pinned MCUPM build with the exact storage and passive
    CCCI prerequisites in [the power notes](power.md). In a fresh source
    tree set `TINUX_MD_LAB=1` in addition to those build options. Supply
-   `titan2_md_lab.py`, `ufs_window.c` and `ccci_window.c` together. Do
+   `titan2_md_lab.py`, `ufs_window.c`, `ccci_window.c` and `md_status.c` together. Do
    not reuse the patched source for a release build.
 2. Use the normal installed native loader, never an emulated loader. Add
    `--ram-window guard` to the existing `--ccci-probe` board build with the
@@ -87,6 +87,56 @@ UFS drain code with synthetic devices and no physical storage.
    model the power and RTC responses in tmpfs. QEMU exercises the real
    encrypted disk identity, UFS reads and write traces. It cannot validate
    physical clock gating, the PMIC, a real modem or a board wakeup.
+
+## Observing LK power without taking ownership
+
+Select only the manual RAM guard for this test. Its provider uses the
+[existing MT6878 access controllers](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-pm-domains.c#L2006-L2045)
+and the [MD entry in Serlk's table](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L198-L230).
+It does not register an MD domain or call runtime PM. The probe only
+registers a root-read-only attribute for the manual guard with both
+domain properties absent. It never reads the registers at probe. Only
+PID 1 can request a sample. Normal Debian and USB Rescue have no
+observer interface.
+
+After each successful direct GPT comparison the RAM script checks
+the device again. The [provider](../tools/md_status.c) reads five
+registers twice per sample, without polling, changing clocks or
+writing back. Only masked fields reach the console. The two samples
+bracket the requested sleep, with UFS already readable. They cannot
+observe the power state during sleep.
+
+| Field | Masked meaning | Required for this LK control |
+| --- | --- | --- |
+| `req` | MD power-on request | 1 |
+| `ack` | First SPM power acknowledgement, shared with CCCI | 1 |
+| `iso` | External buck isolation, both bits | 0 |
+| `infra1`, `infra` | Two infrastructure protection groups | 0, 0 |
+| `emi` | EMI protection, both bits | 0 |
+
+For two-bit fields 1 or 2 means partial and 3 means both set. A stable
+contradiction is printed for diagnosis. Missing, unstable or unreadable
+status also stops the test with `TINUX_REJECT md-status-before` or
+`TINUX_REJECT md-status-after`. The former never arms the RTC. The
+latter cannot qualify the run. A rejection does not authorize a retry,
+a PM put or a power cycle. Record the `TINUX_MD before` and
+`TINUX_MD after` lines with the final result. An inaccessible register
+can stall a physical bus before software gets a chance to reject it.
+
+An accepted pair only establishes a baseline for the LK path. It
+does not demonstrate modem firmware readiness, a safe ownership
+change or a recovery sequence after partial power loss.
+
+The lab build keeps the prior configuration and Wi-Fi DTB. The host
+fixture runs the actual C reader against five simulated offsets. It
+rejects each individual read error, a changing sample, a missing
+controller mapping, an attached domain and a different PID. Extra
+bits outside the masks are ignored. The encrypted VM suite exercises
+a missing attribute, partial EMI protection before suspend and loss
+of ACK after resume, alongside the original RAM tests. All 20 RAM
+cases matched the entire virtual user LUN with zero writes. The two
+sets of virtual tests covered 22 RAM-suite boots and 12 retention
+boots. The virtual kernel uses synthetic PM responses.
 
 ## Attended hardware protocol for the guard
 
@@ -110,7 +160,7 @@ Never use the shutdown trial to troubleshoot a failed control.
 
 ### Recognizing a single RAM test
 
-The next guard prints `TINUX_RUN` with a fresh eight-digit hexadecimal
+The guard prints `TINUX_RUN` with a fresh eight-digit hexadecimal
 tag. This is a visual aid only. A tag can repeat, and `unknown` means
 it could not be generated. No device or Linux boot ID is shown.
 The earlier handset trials did not display these tags.
@@ -128,7 +178,7 @@ The earlier handset trials did not display these tags.
   If there is no visible return after 60 seconds, stop and report the
   last marker. Do not repeat the experiment to fill in a missing result.
 
-The encrypted ARM64 VM exercised 17 RAM cases, installation and final
+The first tagged ARM64 VM suite exercised 17 RAM cases, installation and final
 rescue. The RAM cases checked the tag sequence and result order, recorded
 zero writes and matched the entire synthetic user LUN each time. The
 fixture shortens the countdown and simulates PM. It cannot verify panel
@@ -214,8 +264,9 @@ verified the order and exposed ambiguous failure handling. The
 request at the power-off site. Keep power switching disabled until
 storage coordination and partial handoff recovery are validated.
 
-The revised passive guard displays the checkpoints below. They were
-added after the shutdown attempt. See the [handset result](#handset-guard-after-apu-initialization).
+The current passive guard displays the checkpoints below. The previous
+[handset result](#handset-guard-after-apu-initialization) predates the
+two `TINUX_MD` markers. The observer still needs a handset run.
 
 | Last marker | What it confirms |
 | --- | --- |
@@ -226,8 +277,10 @@ added after the shutdown attempt. See the [handset result](#handset-guard-after-
 | `TINUX_WINDOW_BEGIN guard` | UFS reported suspended and the kernel window request is next |
 | `TINUX_WINDOW_OK guard` | The request returned and the modem still reported LK ownership |
 | `TINUX_UFS_READBACK_OK` | One direct GPT comparison and read-only inventory check passed |
+| `TINUX_MD before` | First stable sample after UFS readback. Check the fields and final result. |
 | `TINUX_RAM_SLEEP` | The script is preparing a suspend request |
 | `TINUX_RAM_SUSPEND_RETURN` | The suspend write returned success. Resume checks are still pending |
+| `TINUX_MD after` | Second stable sample after UFS readback. Check the fields and final result. |
 | `TINUX_RAM_OK guard` | Both readbacks and the paired sleep checks completed |
 
 A reset can happen before the display updates. A missing marker cannot

@@ -1059,7 +1059,9 @@ verify when a physical wake interrupt reaches the application processor.
 
 #### Replaying READY and system sleep
 
-The handset still runs the passive probe. Keep modem control disabled.
+The handset still runs the passive probe. The manual
+[LK status check](ram-window.md#observing-lk-power-without-taking-ownership) uses the provider table without
+attaching a modem domain. Keep modem control disabled.
 The [first start](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L574-L668)
 and [system sleep](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L315-L428)
 have different power contracts.

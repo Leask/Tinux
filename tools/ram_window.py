@@ -10,7 +10,7 @@ from ufs_inventory import require
 
 TOOLS = Path(__file__).resolve().parent
 MARKER = 'tinux,ram-window'
-KERNEL = 'ffd558cdd22f6913435c709cddac15aab403b9d4e465904c24398182933d6463'
+KERNEL = '0bee48243909dbd70038c32850ae6b753e4651810395b43d152a727df879f6de'
 TREES = {
     'guard': '9d0a12e70ec057a27c79da6945f665dd6fbf4e2ff3371d7916d7abc4df89acd6',
     'off': '40e8fe60382b5e0adaec3efd77d8ca0a546348731f05e7cc2f781835a601858b',

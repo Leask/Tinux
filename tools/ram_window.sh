@@ -107,6 +107,18 @@ battery() {
     test "$t" -lt 400
 }
 
+# Read as PID 1 after each guard readback. The MD is never attached.
+observe_md() {
+    test "$mode" = guard || return 0
+    step=md-status-$1
+    set -- "$1" /sys/bus/platform/drivers/mtk-power-controller/*/tinux_md_status
+    test "$#" = 2
+    test -r "$2"
+    IFS= read -r sample < "$2"
+    echo "TINUX_MD $1 $sample"
+    test "$sample" = 'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0'
+}
+
 confirm() {
     passive
     read -r result < "$md/tinux_window"
@@ -197,6 +209,7 @@ echo "TINUX_WINDOW_OK $mode"
 
 step=apu-alarm
 test "$(cat "$apu")" = "$apu_ready"
+observe_md before
 step=alarm
 battery
 confirm
@@ -237,6 +250,7 @@ step=post-wake
 battery
 . /tinux-retention
 confirm
+observe_md after
 step=lpm
 test "$captured" = yes
 (
