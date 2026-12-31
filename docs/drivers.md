@@ -394,6 +394,8 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   on the phone with no domain attachment. Both clock-off counters stayed zero.
 - [x] Compare [MD isolation failures](network.md#checking-md-isolation-before-changing-power)
   with the pinned provider in diskless KUnit. Keep the change out of phone builds.
+- [x] Exercise [CCCI and the MD provider together](network.md#joining-ccci-to-the-provider-test)
+  in KUnit with simulated firmware and a synchronous completion check.
 - [ ] Block further modem transport after an uncertain provider result across the full handoff.
 - [ ] Verify physical wake routing before relying on incoming calls.
 - [ ] Require independent transition evidence and recovery after partial

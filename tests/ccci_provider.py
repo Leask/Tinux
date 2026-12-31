@@ -43,6 +43,26 @@ def check_isolation(code: str) -> str:
     return code
 
 
+def shutdown(fsm: str, checked: bool) -> str:
+    """Replay the first CCCI put against the diskless provider."""
+    start = fsm.index('static int mtk_ccci_power_off(')
+    block = fsm[start:fsm.index('static int mtk_ccci_power_on(', start)]
+    if not checked:
+        return block
+    put = 'ret = pm_runtime_put_sync(ccci->dev);'
+    if block.count(put) != 1:
+        raise ValueError('expected one synchronous put')
+    block = block.replace(put, 'ret = test_put(ccci);')
+    ack = '\tif (ret >= 0 && mtk_ccci_md_pwr_ack(ccci) > 0) {'
+    if block.count(ack) != 1:
+        raise ValueError('expected one post-put ACK check')
+    pos = block.index(ack)
+    end = block.index('\n\t}', pos) + len('\n\t}')
+    return (block[:pos] +
+            '\tif (ret < 0 || !test_off_complete(ccci))\n'
+            '\t\treturn -EIO;' + block[end:])
+
+
 def source(root: Path, checked: bool = False) -> str:
     """Verify the callback bodies and the three headers of the domain table."""
     files = {}
@@ -89,6 +109,10 @@ def source(root: Path, checked: bool = False) -> str:
     marker = '/* TINUX_PROVIDER */'
     if template.count(marker) != 1:
         raise ValueError('expected a single provider insertion point')
+    stop = '/* TINUX_CCCI_STOP */'
+    if template.count(stop) != 1:
+        raise ValueError('expected a single shutdown insertion point')
+    template = template.replace(stop, shutdown(fsm, checked))
     callbacks = '\n'.join(blocks)
     if checked:
         callbacks = check_isolation(callbacks)

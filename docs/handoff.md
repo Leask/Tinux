@@ -367,4 +367,8 @@ The [diskless isolation comparison](network.md#checking-md-isolation-before-chan
 shows why the consumer needs an explicit fault indication. A failed
 write at the first get can be invisible after the fact. Shutdown can
 return success to the caller even if the provider stopped on error.
-The checked variant is a test only. Keep hardware switching disabled.
+The [combined CCCI test](network.md#joining-ccci-to-the-provider-test)
+covers a previous successful cycle and a competing runtime reference.
+All nine fault cases stopped before the simulated flight mode and
+clock calls. Keep hardware switching disabled pending a reliable way
+to associate a provider result with its transition in the real driver.

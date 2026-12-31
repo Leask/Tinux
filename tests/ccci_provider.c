@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Diskless KUnit only. No registers, modem, storage or hardware clocks. */
 #include <kunit/test.h>
+#include <linux/arm-smccc.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
@@ -45,6 +46,8 @@ enum failure {
     ISO_CLEAR_LOST,
     ISO_PARTIAL,
     ISO_READ_ERROR,
+    PRIOR_STOP,
+    EXTRA_HOLDER,
 };
 
 enum read_fault {
@@ -54,14 +57,21 @@ enum read_fault {
 
 struct mtk_ccci {
     struct regmap *scpsys;
+    struct device *dev;
+    bool md_domain_held;
+    bool lk_modem_gone;
+    unsigned int stop_count, firmware, gates;
+    unsigned int before_put;
 };
 
 struct fixture {
     struct scpsys spm;
     struct scpsys_domain pd;
     struct kunit *test;
-    enum failure fault;
-    enum read_fault read_fault;
+    enum failure fault, during_stop;
+    enum read_fault read_fault, after_put;
+    unsigned int off_calls;
+    pid_t last_caller;
     unsigned int trace;
     u32 status[3];
     bool requested;
@@ -254,7 +264,12 @@ static int observed_off(struct generic_pm_domain *pd)
 {
     struct fixture *f = container_of(pd, struct fixture, pd.genpd);
 
+    if (f->during_stop != NO_FAULT)
+        f->fault = f->during_stop;
     f->last = scpsys_power_off(pd);
+    f->last_caller = task_pid_nr(current);
+    f->off_calls++;
+    f->read_fault = f->after_put;
     return f->last;
 }
 
@@ -299,6 +314,106 @@ static bool confirmed(struct fixture *f, bool on)
            f->pd.genpd.status == (on ? GENPD_STATE_ON : GENPD_STATE_OFF) &&
            mtk_ccci_md_pwr_ack(&md) == on &&
            matches_power(f, on) && matches_power(f, on);
+}
+
+/* One task, one consumer and serialized calls in this model only. */
+static int __maybe_unused test_put(struct mtk_ccci *md)
+{
+    struct fixture *f = bank(md->scpsys);
+
+    md->before_put = f->off_calls;
+    return pm_runtime_put_sync(md->dev);
+}
+
+static bool __maybe_unused test_off_complete(struct mtk_ccci *md)
+{
+    struct fixture *f = bank(md->scpsys);
+
+    return md->before_put != UINT_MAX && f->off_calls == md->before_put + 1 &&
+           f->last_caller == task_pid_nr(current) &&
+           pm_runtime_suspended(md->dev) &&
+           !atomic_read(&md->dev->power.usage_count) && confirmed(f, false);
+}
+
+/* Pin the real consumer code. Model only its external side effects. */
+#undef dev_info
+#undef dev_warn
+#undef mdelay
+#define dev_info(...) ((void)0)
+#define dev_warn(...) ((void)0)
+#define mdelay(ms) ((void)0)
+static void mtk_ccci_wdt_irq_stop(struct mtk_ccci *md)
+{
+    md->stop_count++;
+    if (bank(md->scpsys)->during_stop == EXTRA_HOLDER)
+        pm_runtime_get_noresume(md->dev);
+}
+
+#define mtk_ccci_sip(md, op, a, b, res) \
+    do { (md)->firmware++; (res)->a0 = 0; } while (0)
+#define mtk_ccci_topckgen_md_clk(md, enable) ((md)->gates++)
+
+/* TINUX_CCCI_STOP */
+
+static void consumer(struct kunit *test, struct fixture *f,
+                     struct device *dev, enum failure fault,
+                     enum read_fault after_put)
+{
+    struct mtk_ccci md = { .dev = dev, .scpsys = f->spm.base };
+    struct owner o = { .closed = true, .off = true };
+    bool held = fault == EXTRA_HOLDER;
+    bool prior = held || fault == PRIOR_STOP;
+    bool clean = (fault == NO_FAULT || fault == PRIOR_STOP) &&
+                 after_put == VALID;
+    bool rejected = CHECK_ISO && !clean;
+    bool lost_get = CHECK_ISO && fault == ISO_CLEAR_LOST;
+    bool ack_high = held || fault == SET_EMI || fault == ACK_OFF;
+    bool accepted = !rejected && !ack_high;
+    int ret;
+
+    KUNIT_ASSERT_TRUE(test, open_epoch(&o));
+    KUNIT_ASSERT_EQ(test, finish(&o, admit(&o, o.epoch, HOLD), OK),
+                    COMPLETE);
+    close_epoch(&o, o.epoch, false);
+    if (prior) {
+        /* Finish an earlier clean cycle. Do not reset the provider record. */
+        KUNIT_ASSERT_EQ(test, pm_runtime_resume_and_get(dev), 0);
+        KUNIT_ASSERT_EQ(test, pm_runtime_put_sync(dev), 0);
+        KUNIT_ASSERT_TRUE(test, confirmed(f, false));
+        KUNIT_ASSERT_EQ(test, f->off_calls, 1);
+        KUNIT_ASSERT_EQ(test, pm_runtime_resume_and_get(dev), 0);
+        KUNIT_ASSERT_TRUE(test, confirmed(f, true));
+        md.md_domain_held = true;
+    }
+    /* Incomplete isolation on shutdown must not affect the earlier get. */
+    if (fault == ISO_CLEAR_LOST)
+        f->fault = fault;
+    else
+        f->during_stop = fault;
+    f->after_put = after_put;
+    ret = mtk_ccci_power_off(&md);
+    KUNIT_EXPECT_EQ(test, ret == 0, accepted);
+    KUNIT_EXPECT_EQ(test, md.lk_modem_gone, accepted);
+    KUNIT_EXPECT_FALSE(test, md.md_domain_held);
+    KUNIT_EXPECT_EQ(test, atomic_read(&dev->power.usage_count), (int)held);
+    KUNIT_EXPECT_EQ(test, f->off_calls, (int)prior + !(lost_get || held));
+    KUNIT_EXPECT_EQ(test, md.stop_count, lost_get ? 0 : 1);
+    if (CHECK_ISO && prior)
+        KUNIT_EXPECT_EQ(test, md.before_put, 1);
+    if (held) {
+        KUNIT_EXPECT_TRUE(test, f->pd.powered && f->ack);
+        /* Drop only the synthetic bystander's reference. Never put twice. */
+        pm_runtime_put_noidle(dev);
+    }
+    KUNIT_EXPECT_EQ(test, md.firmware, rejected ? 0 : 1);
+    KUNIT_EXPECT_EQ(test, md.gates, rejected ? 0 : 1);
+    if (!CHECK_ISO)
+        return;
+    close_epoch(&o, o.epoch, ret == 0);
+    KUNIT_EXPECT_EQ(test, o.puts, clean ? 1 : 0);
+    KUNIT_EXPECT_EQ(test, o.thaws, clean ? 1 : 0);
+    KUNIT_EXPECT_EQ(test, o.blocked, !clean);
+    KUNIT_EXPECT_EQ(test, open_epoch(&o), clean);
 }
 
 static void transition(struct kunit *test, struct fixture *f,
@@ -434,7 +549,9 @@ static void standby(struct kunit *test, struct fixture *f,
     pm_runtime_put_noidle(dev);
 }
 
-enum path_kind { RUNTIME, IN_BAND, MISSING_PATH, LK_GET, STOP, RESTART };
+enum path_kind {
+    RUNTIME, IN_BAND, MISSING_PATH, LK_GET, STOP, RESTART, CONSUMER
+};
 
 /* An error on the first Linux get is distinct from a restart after OFF.
  * LK starts with ACK high and no protection. Never retry a rejected step.
@@ -552,7 +669,9 @@ static void exercise(struct kunit *test, enum failure fault,
     KUNIT_EXPECT_EQ(test, ret, 0);
     if (!ret) {
         pm_runtime_enable(dev);
-        if (path == LK_GET || path == STOP || path == RESTART)
+        if (path == CONSUMER)
+            consumer(test, f, dev, fault, read_fault);
+        else if (path == LK_GET || path == STOP || path == RESTART)
             isolation_trial(test, f, dev, fault, path);
         else if (path == RUNTIME)
             transition(test, f, dev, fault, read_fault);
@@ -604,6 +723,17 @@ PROVIDER_TEST(request_held, NO_FAULT, RUNTIME, REQUEST_HIGH)
 PROVIDER_TEST(missing_iso, NO_FAULT, RUNTIME, ISO_UNREADABLE)
 PROVIDER_TEST(half_iso, NO_FAULT, RUNTIME, ISO_INCOMPLETE)
 PROVIDER_TEST(emi_changed, NO_FAULT, RUNTIME, EMI_LATE_CHANGE)
+PROVIDER_TEST(consumer_clean, NO_FAULT, CONSUMER, VALID)
+PROVIDER_TEST(consumer_get, ISO_CLEAR_LOST, CONSUMER, VALID)
+PROVIDER_TEST(consumer_isolate, ISO_SET_LOST, CONSUMER, VALID)
+PROVIDER_TEST(consumer_half, ISO_PARTIAL, CONSUMER, VALID)
+PROVIDER_TEST(consumer_emi, SET_EMI, CONSUMER, VALID)
+PROVIDER_TEST(consumer_timeout, ACK_OFF, CONSUMER, VALID)
+PROVIDER_TEST(consumer_unknown, NO_FAULT, CONSUMER, ACK_UNREADABLE)
+PROVIDER_TEST(consumer_request, NO_FAULT, CONSUMER, REQUEST_HIGH)
+PROVIDER_TEST(consumer_changed, NO_FAULT, CONSUMER, EMI_LATE_CHANGE)
+PROVIDER_TEST(consumer_prior, PRIOR_STOP, CONSUMER, VALID)
+PROVIDER_TEST(consumer_held, EXTRA_HOLDER, CONSUMER, VALID)
 
 static struct kunit_case cases[] = {
     KUNIT_CASE(round_trip),
@@ -636,6 +766,17 @@ static struct kunit_case cases[] = {
     KUNIT_CASE(missing_iso),
     KUNIT_CASE(half_iso),
     KUNIT_CASE(emi_changed),
+    KUNIT_CASE(consumer_clean),
+    KUNIT_CASE(consumer_get),
+    KUNIT_CASE(consumer_isolate),
+    KUNIT_CASE(consumer_half),
+    KUNIT_CASE(consumer_emi),
+    KUNIT_CASE(consumer_timeout),
+    KUNIT_CASE(consumer_unknown),
+    KUNIT_CASE(consumer_request),
+    KUNIT_CASE(consumer_changed),
+    KUNIT_CASE(consumer_prior),
+    KUNIT_CASE(consumer_held),
     {}
 };
 

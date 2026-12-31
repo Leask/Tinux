@@ -1086,6 +1086,47 @@ prevent further transport access after an uncertain transition, even
 when upper layers return success. Do not infer an OFF state solely
 from the PM return or a single ACK.
 
+#### Joining CCCI to the provider test
+
+The [same generator](../tests/ccci_provider.py) also extracts Serlk's
+[CCCI shutdown function](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L401-L443).
+The first get and synchronous put call real runtime PM and genpd in
+the diskless kernel. IRQ stop, the four millisecond delay, the firmware
+flight mode request and the clock operation are stubs. The last two
+count calls and model successful replies. No packet, SIM or radio
+operation is part of this test.
+
+Eleven more cases use this consumer. A fault on the first get is
+injected before the call. Shutdown faults start inside the off callback.
+Final read faults start only after the provider has returned.
+
+| Scenario | Pinned code with simulated hardware | Checked test |
+| --- | --- | --- |
+| Clean control | Continues to both stubs and marks the LK modem gone | Same, releases the simulated UFS hold once |
+| Another shutdown after a clean cycle | Continues to both stubs | Uses the new completion and releases the new hold once |
+| A previous clean shutdown followed by an extra runtime reference | Reports error but still calls both stubs | No new off callback. Stops before both stubs and preserves the extra reference |
+| Lost initial clear, lost isolation set or half isolation | Both stubs run and the function returns success | Stops before both stubs |
+| Partial EMI protection or ACK stays high on shutdown | Returns an error but still calls both stubs | Stops before both stubs |
+| ACK unreadable after put, request high or EMI changes on the second sample | Both stubs run and the function returns success | Stops before both stubs |
+
+The checked test compares callback counts immediately before and after
+the synchronous put. It requires one new off callback on the same task,
+a suspended device with no runtime reference, agreement of software
+states, a low ACK and two complete matching hardware samples. An
+unreadable ACK is an error. In all nine fault cases it prevented
+both stub calls, kept the simulated storage hold and refused a new
+epoch. Only the simulated holder released the extra reference. Each
+variant passed **41 cases** alongside the other 48 domain, UFS and
+owner cases on one and four ARM64 virtual CPUs.
+
+The fixture can observe both sides of the operation. The runtime
+PM return alone cannot convey that information. The test serializes
+operations. Counting callbacks and comparing tasks in this model
+cannot protect against removal or delayed work in a real driver.
+It does not establish that a retry is safe. The phone build includes
+none of this fixture. Cellular registration and deep sleep remain
+unverified.
+
 #### Keeping the modem domain on during sleep
 
 The [MT6878 domain description](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L198-L230)

@@ -60,6 +60,27 @@ class ModemTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'expected one isolation'):
                 provider.check_isolation(code)
 
+    def test_provider_shutdown_substitutions(self):
+        import ccci_provider as provider
+
+        put = '\tret = pm_runtime_put_sync(ccci->dev);\n'
+        ack = ('\tif (ret >= 0 && mtk_ccci_md_pwr_ack(ccci) > 0) {\n'
+               '\t\tret = -EIO;\n\t}\n')
+        off = ('static int mtk_ccci_power_off(void)\n{\n' + put + ack +
+               '\tmdelay(4);\n}\n')
+        fsm = off + 'static int mtk_ccci_power_on(void)\n'
+        self.assertEqual(provider.shutdown(fsm, False), off)
+        updated = provider.shutdown(fsm, True)
+        self.assertNotIn(put, updated)
+        self.assertNotIn(ack, updated)
+        self.assertLess(updated.index('test_put(ccci)'),
+                        updated.index('test_off_complete(ccci)'))
+        self.assertLess(updated.index('return -EIO;'), updated.index('mdelay'))
+        for anchor in (put, ack):
+            for substitute in ('', anchor * 2):
+                with self.assertRaisesRegex(ValueError, 'expected one'):
+                    provider.shutdown(fsm.replace(anchor, substitute), True)
+
     def test_checked_provider_sources(self):
         from hashlib import sha256
         import ccci_provider as provider
