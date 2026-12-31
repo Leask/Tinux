@@ -170,7 +170,8 @@ passed in isolated ARM64 guests. An [installed suspend](docs/power.md#passive-de
 lasted 13.587 s in MCUSYS with no 26 MHz or Vcore off time.
 A second [platform reading](docs/power.md#passive-profile-and-platform-readback)
 reported 17.982 s with both off counters still zero. Per-CPU changes
-could not be recovered.
+could not be recovered. The [same-boot clock report](docs/power.md#clock-and-power-evidence-from-the-passive-handset)
+matched ten named gates at entry. Their effect on sleep remains open.
 The [offline handoff](docs/network.md#release-the-clock-before-publishing-ready)
 checks modem power and the CCIF clock reply before reporting READY.
 The [joint kernel test](docs/network.md#first-start-under-one-ufs-owner)

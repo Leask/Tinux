@@ -271,11 +271,110 @@ class LastPlatformTest(unittest.TestCase):
                 patch.object(md.subprocess, 'run', side_effect=read) as calls:
             result = md.last_platform(3, gates=True)
             self.assertEqual(calls.call_count, 2)
-        self.assertIn('entry_counted_26m cg0.1,ifrao_ccif1_ap\n', result)
-        self.assertIn('wake_counted_26m cg0.1\n', result)
+        self.assertIn('entry_counted_26m ifrao_ccif1_ap unnamed_bits 1\n',
+                      result)
+        self.assertIn('wake_counted_26m none unnamed_bits 1\n', result)
         self.assertIn('entry_counted_ddren none', result)
         self.assertNotIn('00001000', result)
         self.assertNotIn('mtk-lpm', result)
+
+    def test_dense_clock_report(self):
+        # Spare gate positions must not crowd out every named clock.
+        banks = [f'cg{i} open ffffffff 26m-mask 00000000 counted ffffffff, '
+                 'ddren ffffffff counted 00000000' for i in range(4)]
+        text = ('; '.join(banks) + '; pwr-status 26m-mask '
+                '00000000 00000000, busy 26m-mask 00000000')
+        clock, ddr = md.gate_names(text, 'entry')
+        self.assertLess(len(clock), 300)
+        self.assertTrue(clock.endswith(' unnamed_bits 116'))
+        self.assertEqual(clock.split()[1].split(','),
+                         list(md.INFRA_GATES.values()))
+        self.assertEqual(ddr, 'entry_counted_ddren none unnamed_bits 0')
+
+    def power_history(self):
+        target = 'mtk-lpm 1c001000.syscon:low-power-manager: suspend '
+        domains = (', power domains: status 0000020200000015 '
+                   '(2nd 0000020200000015), on: md1,lsb2,ufs0,msb1,sspm; '
+                   'on, ignored (26m-mask 1): lsb2,sspm; '
+                   'on, counted for 26M (26m-mask 0): md1,ufs0,msb1')
+        logs = [line.replace('pwr-status 26m-mask 00000000 00000000',
+                             'pwr-status 26m-mask 00000004 00000200')
+                for line in self.gate_history()[:5]]
+        hw = ('entry, PERI request / HW clock gates blocking (BL31 view): '
+              'peri_req: not supported; hw_cg: nothing blocking '
+              '(emi0 on: the SPM powers it down itself)')
+        return [target + 'wake up' + domains, *logs[:3], target + hw,
+                target + 'entry' + domains, *logs[3:]] * 3
+
+    def test_power_path_pair(self):
+        lines = self.power_history()
+        with patch.object(md.subprocess, 'run') as journal:
+            journal.return_value.stdout = '\n'.join(lines)
+            report = md.clock_gates(ENTRY, WAKE, 3, power=True)
+            cmd = journal.call_args.args[0]
+            self.assertIn('--lines=25', cmd)
+            for line in lines:
+                self.assertRegex(line, cmd[-1].removeprefix('--grep='))
+        for phase in ('entry', 'wake'):
+            self.assertIn(f'{phase}_domains_26m md1,ufs0,msb1', report)
+            self.assertIn(f'{phase}_domain_mismatch status2 0 ack 0', report)
+        self.assertIn('entry_peri_req unsupported', report)
+        self.assertIn('entry_hw_cg clear', report)
+        self.assertIn('entry_emi0_note present', report)
+        self.assertNotIn('00000202', ' '.join(report))
+
+    def test_full_domain_buffer_is_ambiguous(self):
+        with self.assertRaisesRegex(ValueError, 'truncated'):
+            md.domain_report('x' * 639, '', 'entry')
+
+    def test_domain_disagreement(self):
+        lines = self.power_history()
+        lines[0] += '; PWR_ACK differs for: conn,sspm'
+        lines[5] = lines[5].replace('2nd 00000202', '2nd 00000200')
+        with patch.object(md.subprocess, 'run') as journal:
+            journal.return_value.stdout = '\n'.join(lines)
+            report = md.clock_gates(ENTRY, WAKE, 3, power=True)
+        self.assertIn('entry_domains_26m unconfirmed', report)
+        self.assertIn('entry_domain_mismatch status2 1 ack 0', report)
+        self.assertIn('wake_domains_26m unconfirmed', report)
+        self.assertIn('wake_domain_mismatch status2 0 ack 2', report)
+        self.assertIn('entry_domain_detail primary_only msb1 '
+                      'secondary_only none ack_diff none primary_26m '
+                      'md1,ufs0,msb1', report)
+        self.assertIn('wake_domain_detail primary_only none '
+                      'secondary_only none ack_diff conn,sspm primary_26m '
+                      'md1,ufs0,msb1', report)
+
+    def test_broken_power_path(self):
+        lines = self.power_history()
+        log = '\n'.join(lines)
+        for bad in ('\n'.join(lines[1:]), log + '\nextra',
+                    '\n'.join(lines[1::-1] + lines[2:]),
+                    log.replace('00000004 00000200', '00000004 00000000', 1),
+                    log.replace('md1,ufs0,msb1', 'md1,msb1', 1),
+                    log.replace('msb1,sspm', 'msb1,sspm,conn', 1),
+                    log.replace('ufs0,msb1\n', 'ufs0,msb1; PWR_ACK differs '
+                                'for: lsb2\n', 1),
+                    log.replace('slept 20.000', 'slept 19.999', 1)):
+            with patch.object(md.subprocess, 'run') as journal, \
+                    self.assertRaises(ValueError):
+                journal.return_value.stdout = bad
+                md.clock_gates(ENTRY, WAKE, 3, power=True)
+
+    def test_bl31_reports(self):
+        report = md.firmware_report(
+            'peri_req: 26m[0] 0x00000001 (private); hw_cg: '
+            'vcore[0] 0x00000010 (ufs0), vcore[1] 0x00000200 (sspm), '
+            '26m[2] 0x00000004 (ufspll)')
+        self.assertEqual(report, ['entry_peri_req reported 26m',
+                                  'entry_hw_cg reported vcore,26m',
+                                  'entry_emi0_note absent'])
+        for item in ('not supported' + md.EMI_NOTE,
+                     'vcore[1] 0x00000020 (emi0)',
+                     'vcore[0] 0x00000010 (md1)', '26m[2] 0x00000004 (mmpll)',
+                     'vcore[0] 0x00000000 ()', 'unrecognized'):
+            with self.assertRaises(ValueError):
+                md.firmware_report('peri_req: nothing blocking; hw_cg: ' + item)
 
     def test_unpaired_or_corrupt_gate_logs(self):
         lines = self.gate_history()

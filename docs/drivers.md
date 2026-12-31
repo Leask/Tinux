@@ -414,7 +414,10 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   in diskless KUnit and verify refusals without a simulated peer drain.
 - [x] Check [shared requesters and gate decoding](power.md#separating-clock-and-vcore-requesters)
   against the pinned LPM code offline.
-- [ ] Match the gate records to a real platform pair on the same boot.
+- [x] Match [gates, power domains and BL31](power.md#clock-and-power-evidence-from-the-passive-handset)
+  to the latest platform pair on the same boot.
+- [ ] Check the MFG0 status discrepancy independently before using it
+  as evidence of GPU residency.
 - [ ] Check peer activity, device removal and failure recovery with
   storage still held. Keep the board driver passive.
 - [x] Compare [all 15 LPM defaults](power.md#passive-profile-and-platform-readback)

@@ -393,13 +393,139 @@ RECORDS = ('entry' + REQUESTS, 'entry' + CLOCKS, 'wake up by ',
            'wake up' + REQUESTS, 'wake up' + CLOCKS)
 
 
+DOMAINS = ', power domains: '
+BLOCKERS = 'entry, PERI request / HW clock gates blocking (BL31 view): '
+POWER_RECORDS = (*RECORDS[:2], 'entry' + DOMAINS, BLOCKERS,
+                 *RECORDS[2:], 'wake up' + DOMAINS)
+# Serlk fbb73db, mtk_lpm_pwr_names and mtk_lpm_hwcg_plls.
+POWER_NAMES = {
+    0: 'md1', 1: 'conn', 4: 'ufs0', 5: 'ufs0-phy', 6: 'audio',
+    10: 'isp-main', 11: 'isp-dip1', 13: 'isp-vcore', 14: 'vde0',
+    16: 'ven0', 18: 'cam-main', 20: 'cam-suba', 21: 'cam-subb',
+    23: 'cam-vcore', 24: 'cam-ccu', 25: 'cam-ccu-ao', 28: 'disp',
+    30: 'mm-infra', 31: 'mm-proc', 34: 'scp-peri', 35: 'dpm0',
+    36: 'dpm1', 37: 'emi0', 39: 'csi-rx', 40: 'ssrsys', 41: 'sspm',
+    42: 'ssusb', 45: 'mfg0',
+}
+PLL_NAMES = {1: 'mmpll', 2: 'ufspll', 3: 'msdcpll', 4: 'univpll'}
+EMI_NOTE = ' (emi0 on: the SPM powers it down itself)'
+
+
+def domain_names(bits: int) -> str:
+    names = []
+    for bit in range(64):
+        if bits & (1 << bit):
+            fallback = f'lsb{bit}' if bit < 32 else f'msb{bit - 32}'
+            names.append(POWER_NAMES.get(bit, fallback))
+    return ','.join(names) or 'none'
+
+
+def gate_footer(line: str) -> tuple[str, int]:
+    banks, _, footer = line.partition('; pwr-status 26m-mask ')
+    fields = re.fullmatch(r'([0-9a-f]{8}) ([0-9a-f]{8}), '
+                          r'busy 26m-mask [0-9a-f]{8}', footer)
+    if not fields:
+        raise ValueError('invalid gate trailer')
+    return banks, int(fields[1], 16) | (int(fields[2], 16) << 32)
+
+
+def domain_report(line: str, gates: str, phase: str) -> list[str]:
+    """Match both power words, ACK evidence and the preceding gate masks."""
+    # A full Serlk buffer could have lost the optional ACK warning.
+    if len(line) >= 639:
+        raise ValueError('possibly truncated domain report')
+    _, mask = gate_footer(gates)
+    status = re.match(r'status ([0-9a-f]{16}) \(2nd ([0-9a-f]{16})\), on: ',
+                      line)
+    if not status:
+        raise ValueError('missing domain fields')
+    on, secondary = (int(value, 16) for value in status.groups())
+    counted = domain_names(on & ~mask)
+    summary, sep, diff = line[status.end():].partition(
+        '; PWR_ACK differs for: ')
+    if summary != (domain_names(on) + '; on, ignored (26m-mask 1): '
+                   + domain_names(on & mask)
+                   + '; on, counted for 26M (26m-mask 0): ' + counted):
+        raise ValueError('inconsistent power mask or domain name')
+    mismatched = diff.split(',') if sep else []
+    if sep:
+        # Only named domains have an independent ACK check.
+        ack = sum(1 << n for n, name in POWER_NAMES.items()
+                  if name in mismatched)
+        if not ack or domain_names(ack) != diff:
+            raise ValueError('invalid domain acknowledgement')
+    # A difference may involve a domain outside the 26 MHz mask.
+    # Keep it visible without treating either view as authoritative.
+    if on != secondary or sep:
+        counted = 'unconfirmed'
+    return [f'{phase}_domains_26m {counted}',
+            f'{phase}_domain_mismatch status2 {(on ^ secondary).bit_count()} '
+            f'ack {len(mismatched)}',
+            f'{phase}_domain_detail primary_only {domain_names(on & ~secondary)} '
+            f'secondary_only {domain_names(secondary & ~on)} '
+            f'ack_diff {diff if sep else "none"} '
+            f'primary_26m {domain_names(on & ~mask)}']
+
+
+def hw_names(word: int, bits: int) -> str:
+    if word == 1 and bits & (1 << 5):
+        raise ValueError('unexpected unfiltered EMI0')
+    labels = []
+    for bit in range(32):
+        if not bits & (1 << bit):
+            continue
+        name = None
+        if word < 2:
+            name = POWER_NAMES.get(32 * word + bit)
+        elif word == 2:
+            name = PLL_NAMES.get(bit)
+        labels.append(name or f'bit{bit}')
+    return ','.join(labels)
+
+
+def firmware_view(value: str, *, hw: bool) -> str:
+    """Summarize reported resources without copying the firmware text."""
+    if value == 'not supported':
+        return 'unsupported'
+    if value == 'nothing blocking':
+        return 'clear'
+    blocked = []
+    for item in value.split(', '):
+        match = re.fullmatch(r'([a-zA-Z0-9_-]{1,8})\[([0-7])\] '
+                             r'0x([0-9a-f]{8}) \(([a-zA-Z0-9_?,.-]*)\)', item)
+        if not match or not int(match[3], 16):
+            raise ValueError('invalid firmware blocker')
+        word, bits = int(match[2]), int(match[3], 16)
+        if hw and match[4] != hw_names(word, bits):
+            raise ValueError('invalid hardware gate name')
+        # PERI raw module names do not have a fixed bit-to-clock mapping.
+        name = match[1].lower()
+        if name not in ('vcore', '26m', 'bus26m', 'syspll', 'ddren', 'apsrc'):
+            name = 'other'
+        if name not in blocked:
+            blocked.append(name)
+    return 'reported ' + ','.join(blocked)
+
+
+def firmware_report(line: str) -> list[str]:
+    peri, sep, hw = line.partition('; hw_cg: ')
+    if not sep or not peri.startswith('peri_req: '):
+        raise ValueError('missing firmware view')
+    emi = hw.endswith(EMI_NOTE)
+    if emi and hw.removesuffix(EMI_NOTE) == 'not supported':
+        raise ValueError('unavailable EMI0 view')
+    periphery = firmware_view(peri.removeprefix('peri_req: '), hw=False)
+    return ['entry_peri_req ' + periphery,
+            'entry_hw_cg ' + firmware_view(hw.removesuffix(EMI_NOTE), hw=True),
+            'entry_emi0_note ' + ('present' if emi else 'absent')]
+
+
 def gate_names(line: str, phase: str) -> list[str]:
     """Match the four infrastructure banks and check both mask results."""
     hex32 = r'([0-9a-f]{8})'
-    banks, _, footer = line.partition('; pwr-status 26m-mask ')
-    if not re.fullmatch(f'{hex32} {hex32}, busy 26m-mask {hex32}', footer):
-        raise ValueError('invalid gate trailer')
+    banks, _ = gate_footer(line)
     counted = {'26m': [], 'ddren': []}
+    unknown = {'26m': 0, 'ddren': 0}
     for index, bank in zip(range(4), banks.split('; '), strict=True):
         match = re.fullmatch(
             f'cg{index} open {hex32} 26m-mask {hex32} counted {hex32}, '
@@ -414,18 +540,20 @@ def gate_names(line: str, phase: str) -> list[str]:
         for key, bits in (('26m', active), ('ddren', memory)):
             for bit in range(32):
                 if bits & (1 << bit):
-                    label = INFRA_GATES.get((index, bit), f'cg{index}.{bit}')
-                    counted[key].append(label)
+                    label = INFRA_GATES.get((index, bit))
+                    if label:
+                        counted[key].append(label)
+                    else:
+                        unknown[key] += 1
     return [f'{phase}_counted_{key} ' + (','.join(names) or 'none')
-            for key, names in counted.items()]
+            + f' unnamed_bits {unknown[key]}' for key, names in counted.items()]
 
 
-def clock_gates(entry: str, wake: str, seq: int) -> list[str]:
-    """Only correlate complete, current-boot logs with the latest LPM pair."""
+def history(seq: int, records: tuple[str, ...]) -> dict[str, str]:
     if not 1 <= seq <= 64:
         raise ValueError('gate history outside supported range')
-    pattern = re.escape(DEVICE) + '(' + '|'.join(map(re.escape, RECORDS)) + ')'
-    size = len(RECORDS) * seq
+    pattern = re.escape(DEVICE) + '(' + '|'.join(map(re.escape, records)) + ')'
+    size = len(records) * seq
     # One extra match detects duplicates. The driver logs no sequence
     # number, so the last five messages alone cannot identify a trial.
     log = subprocess.run(
@@ -437,13 +565,20 @@ def clock_gates(entry: str, wake: str, seq: int) -> list[str]:
     if len(messages) != size:
         raise ValueError('incomplete gate history')
     for i, line in enumerate(messages):
-        label = RECORDS[i % len(RECORDS)]
+        label = records[i % len(records)]
         prefix, sep, body = line.partition(DEVICE + label)
         if not sep or prefix not in ('', 'mtk-lpm '):
             raise ValueError('unexpected gate record')
         messages[i] = body
-    first, before, timing, last, after = messages[-len(RECORDS):]
-    for message, record in ((first, entry), (last, wake)):
+    return dict(zip(records, messages[-len(records):], strict=True))
+
+
+def clock_gates(entry: str, wake: str, seq: int, *,
+                power: bool = False) -> list[str]:
+    """Only correlate complete, current-boot logs with the latest LPM pair."""
+    rows = history(seq, POWER_RECORDS if power else RECORDS)
+    for phase, record in (('entry', entry), ('wake up', wake)):
+        message = rows[phase + REQUESTS]
         expected = (field(record, 'spm_honours') + '; masked: '
                     + field(record, 'spm_masked'))
         if field(record, 'seq') != str(seq) or message != expected:
@@ -459,12 +594,21 @@ def clock_gates(entry: str, wake: str, seq: int) -> list[str]:
     expected = (f'{source}, slept {elapsed // 1000}.{elapsed % 1000:03d} s, '
                 f'26M off {clock}%, vcore off {core}%, deepest {deep}, '
                 'requests: ' + field(wake, 'requests'))
-    if not deep or timing != expected:
+    if not deep or rows['wake up by '] != expected:
         raise ValueError('gate wake mismatch')
-    return gate_names(before, 'entry') + gate_names(after, 'wake')
+    result = []
+    for label, phase in (('entry', 'entry'), ('wake up', 'wake')):
+        gates = rows[label + CLOCKS]
+        result.extend(gate_names(gates, phase))
+        if power:
+            result.extend(domain_report(rows[label + DOMAINS], gates, phase))
+    if power:
+        result.extend(firmware_report(rows[BLOCKERS]))
+    return result
 
 
-def last_platform(seq: int, *, gates: bool = False) -> str:
+def last_platform(seq: int, *, gates: bool = False,
+                  power: bool = False) -> str:
     """Recover only the named platform pair from the current boot."""
     with stage('last sequence'):
         initial = counts()
@@ -475,9 +619,9 @@ def last_platform(seq: int, *, gates: bool = False) -> str:
         wake = (LPM / 'last_wake').read_text()
         extra = constraints(entry, wake, seq)
         report = platform_report(seq)
-    if gates:
-        with stage('clock gate history'):
-            extra.extend(clock_gates(entry, wake, seq))
+    if gates or power:
+        with stage('power path history' if power else 'clock gate history'):
+            extra.extend(clock_gates(entry, wake, seq, power=power))
     with stage('last sequence changed'):
         if counts() != initial:
             raise ValueError
@@ -534,7 +678,11 @@ if __name__ == '__main__':
                       help='require reference settings and pair CPU counters')
     parser.add_argument('--clock-gates', action='store_true',
                         help='match filtered kernel messages to --last-seq')
+    parser.add_argument('--power-path', action='store_true',
+                        help='also match power domains and BL31 clock reports')
     args = parser.parse_args()
+    if args.power_path and args.last_seq is None:
+        parser.error('--power-path requires --last-seq')
     if args.clock_gates and args.last_seq is None:
         parser.error('--clock-gates requires --last-seq')
     try:
@@ -545,7 +693,8 @@ if __name__ == '__main__':
             cpu_sample()
             print('LPM defaults match and CPU counters are readable')
         elif args.last_seq is not None:
-            print(last_platform(args.last_seq, gates=args.clock_gates))
+            print(last_platform(args.last_seq, gates=args.clock_gates,
+                                power=args.power_path))
         else:
             print(observe(profile=args.profile))
     except Incomplete as exc:

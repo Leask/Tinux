@@ -984,7 +984,9 @@ It applies each source mask before combining channels. The
 
 Regrouping the saved labels from the 17.982 s passive trial gives the
 following comparison. The raw arrays for other clients were not retained,
-so the new register checks apply to future readbacks only.
+so the initial regrouping could not check those clients against the raw
+bits. The [later readback](#clock-and-power-evidence-from-the-passive-handset)
+performed the check locally on the same boot.
 
 | Resource | At entry | At wake |
 | --- | --- | --- |
@@ -1012,11 +1014,67 @@ Serlk's [gate report](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a0
 uses **one to ignore** a gate. Verify `open & ~mask` separately for
 26 MHz and DDREN. The reader reports counted
 [clock names](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/clk/mediatek/clk-mt6878-infra_ao.c#L91-L123)
-or bank and bit for unknowns. It covers four banks. The fifth bank,
+and the number of unnamed bits. It covers four banks. The fifth bank,
 including `ifrao_dpmaif_26m`, and other power or busy sources are outside
 this measurement. An empty list does not rule out `cg_check`.
 
 Offline comparison against the pinned C decoder passed 832 single-bit
 inputs and 1,024 mixed inputs. The pinned gate formatter with simulated
 registers matched 256 sets across four banks and twelve named clocks.
-Journal matching has only been tested with synthetic messages.
+
+### Clock and power evidence from the passive handset
+
+The 17.982 s sample was still the last completed suspend on the same boot.
+A later read-only check matched the filtered journal to that pair. It
+verified the request arrays against the decoded clock and Vcore clients
+at both boundaries. There was no additional suspend in this readback.
+
+| Signal | Entry | Wake |
+| --- | --- | --- |
+| Named infrastructure clocks counted for 26 MHz and DDREN | 8 CCIF gates, CLDMA and DPMAIF main | Same ten plus `ifrao_dma` |
+| Counted positions without a name in the pinned clock table | 113 per mask | 113 per mask |
+| Domain appearing only in the primary status | `md1` | `md1` |
+| Domain where control ACK differed from primary status | `mfg0` | `mfg0` |
+| Primary status after the 26 MHz domain mask | `emi0` only | `emi0` only |
+
+The old host filter omitted all four long clock lines. Checking the
+same pair again with a structured result recovered the missing fields.
+The reader now keeps every known name and a count of unnamed positions.
+Reserved bits can contribute to that count. It is not a device count.
+The extra DMA clock at wake is consistent with restoring the
+[unused gates](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L119-L133).
+The two samples cannot show whether any of those gates stayed open
+throughout the sleep. Serlk [leaves CCIF clocks on at stop](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_ccif.c#L655-L667).
+A counted gate does not establish a Linux owner, an active transfer
+or permission to shut off a modem clock.
+
+Use `--last-seq N --power-path` with the same permission and boot
+checks as `--clock-gates`. This includes the clock report and matches
+eight filtered messages per cycle, adding both
+[power-domain records](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L1171-L1202)
+and the [BL31 entry view](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L1647-L1700).
+The reader rebuilds the lists from the status bits and the preceding
+26 MHz masks. A full domain buffer could lose an ACK warning, so the
+reader rejects it. Mismatches leave the domain result unconfirmed
+and appear by name in `domain_detail`. The busy mask alone cannot
+identify an active user.
+
+- The [MT6878 modem domain](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L198-L227)
+  uses the first ACK at `0xe00` for both checks. Its
+  [power sequence](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-pm-domains.c#L975-L1006)
+  uses only the first power request. A missing second summary bit
+  alone does not establish a modem failure.
+- The [GPU domain](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L270-L281)
+  uses two local ACKs at `0xeb4`. The generic LPM log compares
+  only the first with an assumed summary bit. The
+  [downstream GPU diagnostics](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/29f8208febe62c2cab173a149fb1bb5cce16db19/drivers/gpu/mediatek/gpufreq/v2/gpufreq_mt6878.c#L229-L245)
+  also inspect XPU status. The mismatch cannot determine GPU residency.
+- BL31 reported no blocking PERI requests or hardware clock gates at
+  entry. It separately noted EMI0, which SPM handles during the transition.
+  An unsupported view is reported separately. This is compatible with
+  active SPM requests and zero measured off ticks. Keep all masks and
+  protections intact.
+
+With simulated inputs the pinned power formatter produced 510 complete
+records that matched and two truncated records that were rejected.
+The readback provides no evidence of a radio transition or peer drain.

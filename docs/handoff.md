@@ -424,10 +424,11 @@ confirmed 17.982 s and no off time. All 15 LPM defaults matched.
 The observer rejected that interval. Keep the fixed failure stage from
 stderr next time. Use the [paired reader](power.md#checking-the-sleep-profile)
 for CPU deltas and reserve `--last-seq` for same-boot platform evidence.
-The [optional clock check](power.md#separating-clock-and-vcore-requesters)
-can compare a complete set of filtered kernel messages to the latest
-platform pair with permission. Look for counted clocks alongside MD and
-SSPM requests. Do not change masks based on a snapshot.
+The [same-boot journal comparison](power.md#clock-and-power-evidence-from-the-passive-handset)
+identified ten named clocks at entry. BL31 reported clear PERI and hardware
+clock views. Keep the MFG0 ACK mismatch open. With permission, use
+`--last-seq N --power-path` after the next paired observation. Do not
+change masks or clock ownership based on a snapshot.
 The [queue replay](network.md#delaying-shared-queue-writes) now delays
 both ring writes until the synthetic peer has drained. The standalone
 objects refuse startup. Real exclusion during writes is still open.
