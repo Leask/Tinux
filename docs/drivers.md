@@ -428,8 +428,36 @@ use an unprivileged account with `build-essential`, `libasound2-dev` and
 to `sh tests/radio_replay.sh "$ARCHIVE"`. The [test](../tests/radio_replay.sh)
 uses synthetic data. AddressSanitizer and UndefinedBehaviorSanitizer
 builds reported zero failures across 6,941 filesystem checks, 810 RPC
-checks and 342 speech checks. No SIM, calibration data, audio device
-or carrier was involved. This does not establish voice service.
+checks and 342 speech checks.
+
+For the storage and RPC subset, run
+`sh tests/radio_replay.sh --modem-only "$ARCHIVE"` without ALSA headers.
+This run repeated all 6,941 filesystem and 810 RPC checks and passed
+20 [overlay checks](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/tests/test-t2-modem-nvcheck.sh)
+on synthetic files. The overlay suite also runs by default. BusyBox
+adds an optional 21st check. The fixture covers unchanged, missing
+and altered records as well as bounded quarantine. Keep it in
+disposable storage. Running the actual pre-start tool on live data
+can move records or prune old quarantines.
+
+The [file server](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/ccci-fsd/README.md#sandbox-layout)
+maps the Z and V drives to `nvdata/md` and `nvdata/md_cmn`.
+The [RPC server](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/ccci-rpcd/README.md)
+also needs matching DRDI data from the modem container. A successful
+overlay test cannot confirm calibration correctness or server readiness.
+These synthetic tests use no SIM, calibration data, audio device or
+carrier. They do not establish voice service.
+
+Keep any private backup checks separate from this test. In an offline
+guest, attach one image read-only at a time without mounting it. Compare
+both copies of each partition against their original recorded hashes.
+For NVDATA, use filesystem metadata to check the two mapped directories
+and the type and length of the
+[reference record](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/t2-modem-nvcheck).
+The expected layout has a 192-byte header and two 1,120-byte records.
+Keep only local pass or fail flags. Never pass the backups to the
+quarantine tool. Matching copies and a plausible length cannot establish
+that the capture was coherent or that a modem can use it.
 
 The worldwide V01.00.14 vendor boot tree with its DTBO overlay agrees
 with the [modem include](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-modem.dtsi)

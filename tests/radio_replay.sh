@@ -1,6 +1,11 @@
 #!/bin/sh
 # Synthetic modem filesystem, RPC and speech tests in an offline ARM64 guest.
 set -eu
+speech=yes
+if [ "${1:-}" = --modem-only ]; then
+    speech=no
+    shift
+fi
 test "$#" = 1
 test "$(id -u)" != 0
 test "$(dpkg --print-architecture)" = arm64
@@ -16,7 +21,9 @@ dir=$(mktemp -d)
 trap 'rm -rf -- "$dir"' EXIT
 cd "$dir"
 tar -xzf "$archive" --strip-components=1
-for name in ccci-fsd ccci-rpcd speechd; do
+set -- ccci-fsd ccci-rpcd
+if [ "$speech" = yes ]; then set -- "$@" speechd; fi
+for name do
     target="tools/$name"
     log="$dir/$name.log"
     if ! make -C "$target" test > "$log" 2>&1; then
@@ -31,3 +38,13 @@ for name in ccci-fsd ccci-rpcd speechd; do
     result=$(grep -Eo '[1-9][0-9]* checks, 0 failures' "$log")
     printf '%s %s\n' "$name" "$result"
 done
+
+# Use upstream's throwaway overlay only. Never run nvcheck on a real tree.
+log="$dir/overlay.log"
+env -i PATH=/usr/bin:/bin LC_ALL=C TMPDIR="$dir" \
+    sh tools/netroot/tests/test-t2-modem-nvcheck.sh > "$log" 2>&1
+grep -Fxq 'all passed' "$log"
+checks=$(grep -c '^ok - ' "$log")
+# The pinned suite adds one BusyBox case if that shell is installed.
+test "$checks" = 20 || test "$checks" = 21
+printf 'nvcheck %s checks, 0 failures\n' "$checks"
