@@ -774,6 +774,14 @@ The installed power policy excludes all three tests.
 
 ## Cellular standby on Debian
 
+The [CCCI replay](network.md#replaying-ready-and-system-sleep) and
+[power domain tests](network.md#keeping-the-modem-domain-on-during-sleep)
+cover different layers. Check both wake routing and firmware clock
+requests. The reader now labels the driver's software flag
+`ccif_request released` instead of `ccif_clock released`. Only the
+platform counters characterize 26 MHz and Vcore residency here.
+A held request invalidates a sample in any modem state.
+
 Keep GNOME, logind and the existing power key policy. Use the
 [Serlk sleep broker](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/powerd/README.md)
 as a reference for events. Do not add another writer to `/sys/power/state`.

@@ -76,6 +76,9 @@
 !/tests/ccci_faults.h
 !/tests/ccci_replay.c
 !/tests/ccci_replay.py
+!/tests/ccci_standby.c
+!/tests/ccci_standby.h
+!/tests/ccci_standby.py
 !/tests/ufs_fixture.h
 !/tests/ram_window.c
 !/tests/test_ram_window.py

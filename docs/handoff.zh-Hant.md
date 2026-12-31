@@ -112,3 +112,7 @@
 [重啟調查](ram-window.md#checking-the-reset-against-the-restored-boots)已核對兩次還原開機。35 次 Debian 開機的 SPM 初始紀錄完全相同，沒有可歸屬到失敗測試的崩潰紀錄。舊 RAM 測試可能早於 APU 自動初始化要求休眠。新版在提示拔線之前等候 APU 完成深度閒置，並在後續三處複查。新版核心完成 19 次虛擬開機。請先讀[電源域對照](network.md#runtime-pm-versus-modem-power)，保持數據機電源切換停用。
 
 [新版 RAM 實測](ram-window.md#handset-guard-after-apu-initialization)在 APU 就緒後才提示拔線，休眠 18.747 秒，兩次 UFS 讀回都通過。26 MHz 和 Vcore 關閉計數與 `deepest` 均為零。數據機仍由原廠引導程式管理。Fastboot 已寫回兩項版，測試前後的完整 `boot_a` 雜湊均與兩份備份一致。已透過 SSH 核對原核心、加密掛載、交換檔及 GNOME，沒有殘留鬧鐘或失敗服務。
+
+[離線交接測試](network.md#replaying-ready-and-system-sleep)已涵蓋電源域綁定、兩階段握手、READY 和連續兩次休眠。原版與候選版在主機和 Debian ARM64 虛擬機各通過 42 個合成情境。[核心電源管理測試](network.md#keeping-the-modem-domain-on-during-sleep)確認，僅持有執行期電源管理引用，仍可能在休眠期間斷電。Serlk 同時設定電源域的主動喚醒標記及裝置喚醒路徑。新版唯讀工具已對照偵測版裝置樹的三條中斷，尚未用新版工具讀取實機。
+
+下一步在離線環境合併驗證匯流排保護失敗、解除保護、UFS 使用權與逾時處理。保留實機偵測版與兩份回退映像。仍不重試先前的關閉實驗，不在實機開啟數據機控制。

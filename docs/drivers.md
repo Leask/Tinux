@@ -382,6 +382,11 @@ firmware, memory or interrupts. Keep all seven files off the handset.
 - [x] Verify the [revised RAM guard](ram-window.md#handset-guard-after-apu-initialization)
   on the handset and compare the restored partition against both copies.
   Both clock-off counters and `deepest` stayed at zero.
+- [x] Replay [domain attach through READY and suspend](network.md#replaying-ready-and-system-sleep)
+  offline. Exercise [genpd wake routing](network.md#keeping-the-modem-domain-on-during-sleep)
+  with a synthetic provider on one and four ARM64 virtual CPUs.
+- [ ] Check the revised passive interrupt map on the phone. Separately
+  validate physical wake routing before relying on incoming calls.
 - [ ] Identify the cause of the [unexpected reset](ram-window.md#handset-shutdown-attempt).
   Keep the shutdown profile excluded from board builds.
 - [ ] Prepare an installable version with upgrade and removal tests.

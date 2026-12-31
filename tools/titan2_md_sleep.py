@@ -58,17 +58,17 @@ def compare(before: Snapshot, after: Snapshot) -> str:
     active = after.state == 'ready'
     if after.suspends - before.suspends != int(active):
         raise ValueError('no corresponding modem interval')
+    if after.request != 'released':
+        raise ValueError('CCIF boot clock request held')
     if not active:
         if wakes:
             raise ValueError('unexpected inactive modem wake')
         return f'md_state {after.state} md_sleep_ms unavailable'
-    if after.request != 'released':
-        raise ValueError('CCIF boot clock request held')
     # The driver reports "no" when the record count has not advanced.
     # It also clamps a decreasing tick counter to zero.
     updated = after.slept == 'yes' and after.elapsed > 0
     elapsed = str(after.elapsed) if updated else 'unavailable'
-    return (f'md_state ready ccif_clock released ccif_wakes {wakes}\n'
+    return (f'md_state ready ccif_request released ccif_wakes {wakes}\n'
             f'md_entry {after.at_entry} md_sleep_ms {elapsed}')
 
 

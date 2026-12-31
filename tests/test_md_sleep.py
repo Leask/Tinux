@@ -28,6 +28,8 @@ class SleepTest(unittest.TestCase):
         text = md.compare(self.before, self.after)
         self.assertIn('md_sleep_ms 16789', text)
         self.assertIn('ccif_wakes 1', text)
+        self.assertIn('ccif_request released', text)
+        self.assertNotIn('ccif_clock', text)
         self.assertNotIn('private', text)
 
     def test_inactive_does_not_repeat_stale_results(self):
@@ -35,6 +37,12 @@ class SleepTest(unittest.TestCase):
             snap = replace(self.after, state=state)
             self.assertEqual(md.compare(snap, snap),
                              f'md_state {state} md_sleep_ms unavailable')
+
+    def test_held_request_invalidates_inactive_pair(self):
+        for state in ('lk-owned', 'stopped'):
+            snap = replace(self.after, state=state, request='held')
+            with self.assertRaisesRegex(ValueError, 'request held'):
+                md.compare(snap, snap)
 
     def test_missing_update(self):
         for status in ('yes', 'no', 'unknown'):

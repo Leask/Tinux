@@ -329,3 +329,16 @@ hash matched both signed copies and SSH confirmed a healthy system.
 See the
 [domain tests](network.md#runtime-pm-versus-modem-power) before changing
 the modem handoff. The old shutdown path stays disabled.
+
+The [offline standby replay](network.md#replaying-ready-and-system-sleep)
+covers domain attachment, startup through READY and repeated sleep.
+The [genpd comparison](network.md#keeping-the-modem-domain-on-during-sleep)
+found that a held runtime PM reference alone cannot protect the modem
+during system sleep. Check both the provider flag and the in-band wake
+path. The passive interrupt table matched the pinned DTB offline. It
+has yet to be checked on the running phone with the revised reader.
+
+The next step is to test failed protection and release in the provider
+together with UFS ownership and timeout handling. Keep the passive probe
+and both recovery copies. Do not repeat the retired shutdown experiment
+or enable modem control on this evidence.

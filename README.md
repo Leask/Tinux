@@ -151,6 +151,9 @@ remain offline. The [revised RAM guard](docs/ram-window.md#handset-guard-after-a
 waited for APU deep idle and passed both UFS readbacks on the handset.
 During 18.747 seconds of sleep, the 26 MHz and Vcore off-time counters
 both stayed at zero.
+The [offline power handoff replay](docs/network.md#replaying-ready-and-system-sleep)
+now covers modem startup through READY, wake interrupts and two sleep
+cycles. The handset still leaves modem power under bootloader control.
 The shutdown reset remains unexplained and cellular service remains untested.
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

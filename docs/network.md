@@ -468,6 +468,12 @@ and FSM summaries locally. Keep the tables private. The check prints
 only selected sizes and status. It never opens the raw tags, shared
 buffers, CCIF registers or modem ports.
 
+The reader also checks the modem node's interrupt names and GIC tuples.
+The pinned passive DTB has watchdog SPI 491, CCIF0 SPI 228 and CCIF1
+SPI 229. These are firmware interrupt specifiers. Linux can assign other
+IRQ numbers. This addition was checked against the DTB offline. Presence
+in the tree cannot prove that the lines are armed or can wake the phone.
+
 | Noncached region | Allocated bytes on the handset | Minimum bytes | Spare bytes |
 | --- | ---: | ---: | ---: |
 | CCISM_MCU | 738,304 | 737,920 | 384 |
@@ -950,16 +956,114 @@ config TINUX_DOMAIN_TEST
 EOF
 ```
 
-Check `CONFIG_PM_GENERIC_DOMAINS=y` and keep `ARCH_MEDIATEK` and
-`MTK_CCCI` disabled. Filter with `kunit.filter_glob=tinux-md-domain`.
-Five cases, each exercising both calls, passed on one and four ARM64
-virtual CPUs. The UFS and owner suites passed again on this kernel.
+Enable `CONFIG_SUSPEND=y` and check `CONFIG_PM_SLEEP=y` and
+`CONFIG_PM_GENERIC_DOMAINS=y`. Keep `ARCH_MEDIATEK` and `MTK_CCCI`
+disabled. Filter with `kunit.filter_glob=tinux-md-domain`.
+
+#### Keeping the modem domain on during sleep
+
+The [MT6878 domain description](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L178-L209)
+sets `MTK_SCPD_ACTIVE_WAKEUP`. The provider maps this to
+`GENPD_FLAG_ACTIVE_WAKEUP`. During system sleep, [Linux genpd](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/core.c#L1432-L1516)
+also checks the current device wake path and out-of-band flag.
+
+Four additional [diskless KUnit tests](../tests/ccci_domain.c) call
+the real genpd suspend and resume callbacks for the noirq stage.
+A synthetic single-consumer domain counts provider calls. The test
+sets the wake path directly to model the outcome of the previous stage.
+The runtime PM usage count stays at one in all four cases.
+
+| Wake path | Active wake flag | Out of band | Provider calls during the pair |
+| --- | --- | --- | --- |
+| Yes | Yes | No | None |
+| Missing | Yes | No | Off then on |
+| Yes | Missing | No | Off then on |
+| Yes | Yes | Yes | Off then on |
+
+A runtime PM reference alone cannot guarantee retention. All nine domain
+cases passed with one and four ARM64 virtual CPUs. The UFS and owner
+suites passed again on this kernel. The tests exercise individual PM
+callbacks with synthetic flags. They do not enter platform sleep or
+verify when a physical wake interrupt reaches the application processor.
+
+#### Replaying READY and system sleep
+
+The handset still runs the passive probe. Keep modem control disabled.
+The [first start](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L574-L668)
+and [system sleep](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L295-L405)
+have different power contracts.
+
+The [board property](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-modem.dtsi#L8-L18)
+`mediatek,modem-power-domain` lets the
+[CCCI driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L939-L1000)
+attach the consumer without taking a runtime PM reference. This leaves
+the modem running under the bootloader (LK) until a deliberate start.
+Generic `power-domains` can switch power during probe and cleanup.
+Keep both properties absent on the passive Tinux build.
+
+1. The first start requests the CCIF boot clock and prepares the modem
+   transport while LK's modem still runs. After checking the boot ROM,
+   the driver takes the domain reference, powers the modem down once,
+   prepares shared memory and powers it back up. This is the hazardous
+   transition. The [domain test](#runtime-pm-versus-modem-power) explains
+   why a successful PM return cannot certify it.
+2. Linux handles the first handshake (HS1), sends runtime data and waits
+   for HS2 while the filesystem and board RPC helpers handle requests.
+   At READY the normal path drops the **boot clock request** once and
+   keeps the **modem power domain** held. Watch the actual
+   [handshake deadline](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L505-L557).
+   New FS or RPC activity extends it. The replay can reach READY after
+   more than 60 simulated seconds. The [service loop](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/t2-modem.initd#L82-L108)
+   starts counting after the synchronous start write returns.
+3. During sleep the driver locks the state machine and arms wake
+   interrupts. Resume restores normal operation without another modem
+   boot. The [Serlk test](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/t2-s2idle-test#L5-L40)
+   uses ModemManager's low-power radio state for `MODEM=off`. The retired
+   RAM experiment switched domain power. Keep those measurements separate.
+
+Run `python3 -IB tests/ccci_standby.py "$src"` with a clean pinned kernel
+and a C compiler with ASan and UBSan. The [runner](../tests/ccci_standby.py)
+checks six file digests, extracts domain attachment, the FSM, wake setup and
+PM callbacks and compiles temporary executables. It leaves the kernel
+tree unchanged. The [fixture](../tests/ccci_standby.c) models hardware,
+TF-A, runtime PM, locks, interrupt delivery, time, packets, port
+registration, transport and the DPMAIF hooks. It invokes the callbacks
+in PM order. It never loads the driver or opens a device.
+
+Both the pinned code and the experimental variant matched all 42 expected
+outcomes on the host and in an offline Debian ARM64 guest. The candidate
+CCCI directory compiled for ARM64 with the board configuration. The VM
+did not boot the candidate. Attachment, deferred probe and cleanup took
+no PM reference in the fixture.
+
+The upstream
+[wake helper](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_ccif.c#L740-L770)
+records successful enables, and the caller can continue with an empty
+mask. A nonzero clock release reply also leaves the driver's request
+flag clear. The reply's meaning on this handset is unknown.
+
+The offline variant combines the existing [first-start checks](../tests/ccci_candidate.py)
+with a [sleep check](../tests/ccci_standby.h). It blocks active suspend
+if the second boot ROM wait timed out, the boot or clock release reply
+is uncertain, the domain reference is missing or the boot request is
+held. It also checks the provider's active wake flag at attachment
+and checks the in-band wake path at late suspend. Both CCIF lines and the watchdog must be distinct and armed.
+Partial setup and exceptions observed during arming unwind before the
+late suspend callback returns. A failed disarm leaves the affected bit
+set and blocks a second attempt. The clean path handles two sleeps on
+one modem boot. Passive and stopped paths arm no modem interrupts.
+
+This experiment cannot verify real wake delivery, service readiness,
+calibration, physical clock gating or the reset cause. It does not
+cover all interrupt races, data-channel wake or recovery after an
+uncertain disarm. Keep it out of boot images.
 
 #### Separating modem boot from registration
 
 Retain Debian Stable, systemd and NetworkManager. The [Serlk init
 script](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/t2-modem.initd#L67-L124)
-waits for the filesystem and RPC helpers before the FSM reaches READY.
+starts the filesystem and RPC helpers in the background before requesting
+a modem boot. Process creation alone cannot confirm port readiness.
 Keep the diagnostic endpoint separate from enabling service.
 
 1. Require a verified UFS calibration hold and release path with timeout

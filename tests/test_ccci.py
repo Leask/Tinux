@@ -212,11 +212,36 @@ class CcifTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ccci.check_owner(text)
 
+    @staticmethod
+    def irq_map(tree):
+        (tree / 'interrupt-names').write_bytes(b'wdt\0ccif0\0ccif1\0')
+        (tree / 'interrupts').write_bytes(struct.pack(
+            '>12I', 0, 491, 4, 0, 0, 228, 4, 0, 0, 229, 4, 0))
+
+    def test_interrupt_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            self.irq_map(tree)
+            ccci.check_irq_map(tree)
+            expected = (tree / 'interrupts').read_bytes()
+            for name, value in (
+                    ('interrupts', expected[:-4]),
+                    ('interrupts', expected[:32] + expected[16:32]),
+                    ('interrupts', expected[:11] + b'\1' + expected[12:]),
+                    ('interrupt-names', b'wdt\0ccif1\0ccif0\0'),
+                    ('interrupts-extended', expected)):
+                with self.subTest(prop=name):
+                    self.irq_map(tree)
+                    (tree / name).write_bytes(value)
+                    with self.assertRaisesRegex(ValueError, 'interrupt map'):
+                        ccci.check_irq_map(tree)
+
     def test_preflight(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             tree = root / 'sys/firmware/devicetree/base' / ccci.MODEM[1:]
             tree.mkdir(parents=True)
+            self.irq_map(tree)
             names = b'\0'.join(x.encode() for x in ccci.CLOCKS)
             (tree / 'clock-names').write_bytes(names + b'\0')
             debug = root / 'sys/kernel/debug'
@@ -232,7 +257,7 @@ class CcifTest(unittest.TestCase):
             with patch.object(ccci, 'check_driver') as driver, \
                     patch.object(ccci, 'check_handoff'), \
                     patch.object(ccci, 'reservations', return_value=self.windows):
-                self.assertEqual(len(ccci.check_ccif(root)), 4)
+                self.assertEqual(len(ccci.check_ccif(root)), 5)
                 self.assertEqual(driver.call_count, 2)
                 (clk / 'clk_enable_count').write_text('1')
                 with self.assertRaisesRegex(ValueError, 'reference'):
@@ -256,6 +281,26 @@ class ReplayTest(unittest.TestCase):
                 replay.run(root, True)
             with self.assertRaisesRegex(ValueError, 'revision'):
                 replay.candidate(file.read_text())
+            compiler.assert_not_called()
+
+    def test_standby_requires_pinned_platform_source(self):
+        import ccci_standby as standby
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(standby, 'verified', return_value={}), \
+                patch.object(standby.subprocess, 'run') as compiler:
+            root = Path(tmp)
+            folder = (root / standby.FSM).parent
+            folder.mkdir(parents=True)
+            platform = folder / standby.MD
+            platform.write_text('changed')
+            for strict in (False, True):
+                with self.assertRaisesRegex(ValueError, 'unrecognized'):
+                    standby.run(root, strict)
+            target = platform.rename(folder / 'other.c')
+            platform.symlink_to(target)
+            with self.assertRaisesRegex(ValueError, 'regular'):
+                standby.run(root, True)
             compiler.assert_not_called()
 
     def test_calibration_owner(self):

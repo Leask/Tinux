@@ -218,6 +218,15 @@ def check_owner(text: str) -> None:
         raise ValueError('unexpected passive CCCI prerequisites')
 
 
+def check_irq_map(node: Path) -> None:
+    """Check the passive board's GIC tuples, without mapping Linux IRQs."""
+    if ((node / 'interrupts-extended').exists()
+            or (node / 'interrupt-names').read_bytes() != b'wdt\0ccif0\0ccif1\0'
+            or (node / 'interrupts').read_bytes() != struct.pack(
+                '>12I', 0, 491, 4, 0, 0, 228, 4, 0, 0, 229, 4, 0)):
+        raise ValueError('unexpected modem interrupt map')
+
+
 def check_ccif(root: Path) -> list[str]:
     """Opt-in passive preflight. Never enable debugfs or touch CCIF registers."""
     sys = root / 'sys'
@@ -226,6 +235,7 @@ def check_ccif(root: Path) -> list[str]:
     md = debug / 'd180000.mddriver'
     check_handoff(tree, True)
     check_driver(root, True)
+    check_irq_map(tree / MODEM[1:])
     names = (tree / MODEM[1:] / 'clock-names').read_bytes()
     if names != b'\0'.join(x.encode() for x in CLOCKS) + b'\0':
         raise ValueError('unexpected CCIF clocks')
@@ -241,7 +251,10 @@ def check_ccif(root: Path) -> list[str]:
                 raise ValueError('CCIF clock has a Linux reference')
     check_owner((md / 'fsm').read_text())
     check_driver(root, True)
-    return report + ['CCIF Linux prepare/enable counts zero on six clocks.']
+    return report + [
+        'CCIF Linux prepare/enable counts zero on six clocks.',
+        'Device tree matches the three expected modem interrupt entries.',
+    ]
 
 
 if __name__ == '__main__':
