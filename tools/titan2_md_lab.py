@@ -20,16 +20,23 @@ def replace(text: str, anchor: str, updated: str) -> str:
     return text.replace(anchor, updated)
 
 
+def record_gated_clock(host: str) -> str:
+    """Use the last live sample. Never read MMIO after power-down."""
+    skip = '\tif (host->ref_clk_enabled == on)'
+    host = replace(host, skip, '\thost->tinux_h8_ack = false;\n' + skip)
+    # The timeout path can clear the cache. Even a successful equality
+    # check can match stale ON bits after a lost release request.
+    success = '\thost->ref_clk_enabled = on;'
+    evidence = ('\n\thost->tinux_h8_ack = !on &&\n'
+                '\t\t!(value & (REFCLK_REQUEST | REFCLK_ACK)) &&\n'
+                '\t\tufshcd_is_link_hibern8(hba);')
+    return replace(host, success, success + evidence)
+
+
 def patch(files: dict[str, str], guard: str, modem: str) -> dict[str, str]:
     field = '\tbool ref_clk_enabled;'
     header = replace(files[HEADER], field, field + '\n\tbool tinux_h8_ack;')
-    # The original timeout path sets ref_clk_enabled to false even on
-    # failure. Record only a real, acknowledged Hibern8 clock transition.
-    skip = '\tif (host->ref_clk_enabled == on)'
-    host = replace(files[HOST], skip, '\thost->tinux_h8_ack = false;\n' + skip)
-    success = '\thost->ref_clk_enabled = on;'
-    host = replace(host, success, success + '\n\thost->tinux_h8_ack = '
-                   '!on && ufshcd_is_link_hibern8(hba);')
+    host = record_gated_clock(files[HOST])
     init = '/**\n * mtk_ccci_fsm_init()'
     fsm = replace(files[FSM], init, modem + '\n' + init)
     call = '\tret = mtk_ccci_md_domain_attach(ccci);\n\tif (ret)\n\t\treturn ret;\n'

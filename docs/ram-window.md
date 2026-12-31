@@ -38,7 +38,12 @@ and LUKS2 identity and waits for normal runtime suspend. It does not send
 a calibration reply. The lab kernel records successful reference-clock
 acknowledgment separately because the
 [pinned driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/ufs/host/ufs-mediatek.c)
-also clears its software enable flag on a timeout.
+also clears its software enable flag on a timeout. The revised guard
+requires a completed release with both request and acknowledgement clear
+in the last sample and the link in Hibern8. It reuses the sample taken
+while the hardware is accessible. This [stricter check](network.md#active-wlun-admission)
+was tested offline after the handset trials below. Neither the old nor
+the new marker independently measures clock frequency.
 
 The kernel synchronizes runtime PM, rechecks the suspended state, prevents
 scans and dispatch, and checks for pending requests and tasks, link

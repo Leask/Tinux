@@ -305,8 +305,15 @@ the logging path offline. Numeric reply meanings remain unknown.
 [UFS KUnit](network.md#ufs-runtime-pm-and-cancellation) reproduced a
 child resume inside an apparently idle guard. Restrict the suspended
 guard to the RAM diagnostic. An active worker on synthetic hardware
-passed the pinned drain, cancellation and release tests. Next validate
-the actual SCSI supplier graph and device lifetime, bound waits outside
-the drain loop and identify an independent indication of stable clocks.
+passed the pinned drain, cancellation and release tests. A [read-only check](network.md#handset-ufs-power-topology)
+on the restored probe found all five runtime PM links through the devlink
+class. The endpoint aliases were absent. The expanded [KUnit suite](network.md#active-wlun-admission)
+passed 35 cases on one and four virtual CPUs. It rejects conflicting
+locks, stale bindings and unconfirmed reference clocks on synthetic
+devices. The driver can return success in two simulated cases without
+evidence that the clock is on. The RAM lab now requires both bits
+clear in the driver's final sample before accepting a gated clock.
+This change has only been tested offline. Next address real teardown, waiting
+outside the drain loop and independent clock verification.
 Do not retry the transition. The guard markers and paired sleep checks
 need separate approval for physical validation.

@@ -370,7 +370,10 @@ firmware, memory or interrupts. Keep all seven files off the handset.
 - [x] Check [factory clock logging](network.md#ccif-clock-return-values) and
   [UFS cancellation](network.md#ufs-runtime-pm-and-cancellation) with real
   kernel locks and queues on synthetic devices.
-- [ ] Establish clock return semantics, WLUN lifetime, stable clock
+- [x] Confirm [five UFS runtime PM links](network.md#handset-ufs-power-topology)
+  on the handset and exercise [WLUN admission](network.md#active-wlun-admission)
+  with synthetic devices and clock registers.
+- [ ] Establish clock return semantics, live WLUN lifetime, stable clock
   ownership and recovery for a stuck queue. The drain loop timeout does
   not bound waiting for locks. Keep live takeover disabled.
 - [ ] Identify the cause of the [unexpected reset](ram-window.md#handset-shutdown-attempt).

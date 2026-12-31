@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Diskless KUnit. Never register a host, platform device or disk. */
 #include <kunit/test.h>
+#include <linux/arm-smccc.h>
 #include <linux/completion.h>
+#include <linux/delay.h>
 #include <linux/platform_device.h>
 #include <linux/workqueue.h>
 #include <ufs/ufshcd.h>
@@ -34,7 +36,8 @@ struct trial {
     struct owner owner;
     u64 ticket;
     unsigned int holds, drops, reads, grants;
-    u32 doorbell;
+    u32 doorbell, clock_sample, clock_write;
+    unsigned int clock_reads, clock_writes;
     struct request_queue *q[2];
     struct work_struct work;
     struct completion ready, proceed, held, release;
@@ -422,9 +425,11 @@ static struct trial *from_host(struct ufs_hba *hba)
 static u32 read_doorbell(struct ufs_hba *hba, u32 reg)
 {
     struct trial *t = from_host(hba);
+    struct device *unit = hba->ufs_device_wlun ?
+                          &hba->ufs_device_wlun->sdev_gendev : t->child;
 
     KUNIT_EXPECT_EQ(t->test, reg, REG_UTP_TASK_REQ_DOOR_BELL);
-    KUNIT_EXPECT_TRUE(t->test, pm_runtime_active(t->child));
+    KUNIT_EXPECT_TRUE(t->test, pm_runtime_active(unit));
     KUNIT_EXPECT_TRUE(t->test, pm_runtime_enabled(hba->dev));
     KUNIT_EXPECT_TRUE(t->test, pm_runtime_active(hba->dev));
     lockdep_assert_held(&hba->host->scan_mutex);
@@ -444,6 +449,42 @@ void ufshcd_resume_command_processing(struct ufs_hba *hba);
 #define ufshcd_hold(hba) (from_host(hba)->holds++)
 #define ufshcd_release(hba) (from_host(hba)->drops++)
 /* TINUX_DRAIN */
+#undef ufshcd_readl
+
+/* TINUX_REGS */
+
+/* The sample is independent of writes, including a lost request. */
+static u32 read_clock(struct ufs_hba *hba, u32 reg)
+{
+    struct trial *t = from_host(hba);
+
+    KUNIT_EXPECT_EQ(t->test, reg, REG_UFS_REFCLK_CTRL);
+    t->clock_reads++;
+    return t->clock_sample;
+}
+
+static void write_clock(struct ufs_hba *hba, u32 value, u32 reg)
+{
+    struct trial *t = from_host(hba);
+
+    KUNIT_EXPECT_EQ(t->test, reg, REG_UFS_REFCLK_CTRL);
+    t->clock_writes++;
+    t->clock_write = value;
+}
+
+#undef ufshcd_writel
+#define ufshcd_writel(hba, val, reg) write_clock(hba, val, reg)
+#define ufshcd_readl(hba, reg) read_clock(hba, reg)
+#define ufs_mtk_ref_clk_notify(on, stage, res) ((void)sizeof(res))
+#define ufshcd_delay_us(wait, slack) ((void)0)
+/* TINUX_CLOCK */
+#define ufs_mtk_setup_ref_clk lab_setup_ref_clk
+/* TINUX_LAB_CLOCK */
+#undef ufs_mtk_setup_ref_clk
+#undef ufshcd_delay_us
+#undef ufs_mtk_ref_clk_notify
+#undef ufshcd_writel
+#include "ufs_wlun.h"
 #undef ufshcd_release
 #undef ufshcd_hold
 #undef ufshcd_readl
@@ -601,6 +642,29 @@ static struct kunit_case cases[] = {
     KUNIT_CASE(transient_task),
     KUNIT_CASE(budget_timeout),
     KUNIT_CASE(task_timeout),
+    KUNIT_CASE(wlun_ready),
+    KUNIT_CASE(wlun_asleep),
+    KUNIT_CASE(wlun_disabled),
+    KUNIT_CASE(wlun_unbound),
+    KUNIT_CASE(wlun_cancelled),
+    KUNIT_CASE(wlun_removed),
+    KUNIT_CASE(wlun_scan_busy),
+    KUNIT_CASE(wlun_device_busy),
+    KUNIT_CASE(wlun_scale_busy),
+    KUNIT_CASE(wlun_drain_timeout),
+    KUNIT_CASE(wlun_no_clock),
+    KUNIT_CASE(wlun_ack_only),
+    KUNIT_CASE(wlun_clock_clear),
+    KUNIT_CASE(wlun_invalid_read),
+    KUNIT_CASE(wlun_cache_off),
+    KUNIT_CASE(clock_cached),
+    KUNIT_CASE(clock_write_lost),
+    KUNIT_CASE(clock_off_ok),
+    KUNIT_CASE(clock_off_stale),
+    KUNIT_CASE(clock_off_invalid),
+    KUNIT_CASE(clock_off_timeout),
+    KUNIT_CASE(clock_off_active_link),
+    KUNIT_CASE(clock_off_cached),
     {}
 };
 

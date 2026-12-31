@@ -105,4 +105,6 @@
 
 還原後已在實機通過 [CCIF 唯讀檢查](network.md#passive-ccif-preflight)。三區的空間及邊界均符合需求。六組時鐘沒有 Linux 引用，硬體閘門狀態仍未知。原廠模組使用的閒置請求與 Serlk 一致。主機與 ARM64 虛擬機已完成[首次接管模擬](network.md#offline-first-handoff)，原版 17 個情境，候選版 27 個情境。兩個後期故障中，UFS 已回報失敗並釋放鎖，數據機狀態仍停在 STARTING，且仍持有 CCIF 時鐘請求。後續的[復原模擬](network.md#partial-handoff-recovery)在主機和 ARM64 虛擬機通過 49 個情境。先前兩個故障都能結束在 FAILED，釋放一次時鐘請求。若韌體未確認釋放，仍會保留未完成標記。另有獨立的[校準請求測試](network.md#calibration-request-lifetime)，在單核心和四核心 ARM64 虛擬機各通過四個 KUnit 情境，尚未接入實際 UFS 或數據機。
 
-[原廠模組檢查](network.md#ccif-clock-return-values)確認兩種時鐘操作都記錄回傳值，數值的實際含義尚未確定。[UFS 核心測試](network.md#ufs-runtime-pm-and-cancellation)在單核心和四核心 ARM64 虛擬機各通過 12 個情境，重現主控制器看似閒置時子裝置仍能喚醒。保留休眠狀態檢查供 RAM 診斷。校準改在合成裝置保持清醒時測試，已核對命令排空、取消與恢復派送。下一步核對 SCSI 供應關係、裝置移除競爭、排空以外的等待上限與時鐘穩定證據。實機意外重啟原因未明，不重試切換數據機電源。
+[原廠模組檢查](network.md#ccif-clock-return-values)確認兩種時鐘操作都記錄回傳值，數值的實際含義尚未確定。[UFS 核心測試](network.md#ufs-runtime-pm-and-cancellation)在單核心和四核心 ARM64 虛擬機各通過 35 個情境，重現主控制器看似閒置時子裝置仍能喚醒。保留休眠狀態檢查供 RAM 診斷。校準改在合成裝置保持清醒時測試，已核對命令排空、取消與恢復派送。
+
+[實機唯讀核對](network.md#handset-ufs-power-topology)確認五條 UFS 電源管理連結都存在，需從 `/sys/class/devlink` 讀取。這台手機缺少個別裝置的捷徑，先前只查捷徑會漏報。[合成裝置測試](network.md#active-wlun-admission)涵蓋 WLUN 引用、解除驅動綁定、移除與鎖衝突。兩種模擬情境中，驅動回報成功，但時鐘沒有開啟的證據，測試流程都拒絕放行。RAM 測試版改用驅動最後一次讀值，只有請求和回覆位都清零且連線進入 Hibern8，才承認時鐘已關閉。這項修正僅通過離線驗證。下一步仍需驗證實際裝置移除、排空以外的等待上限與時鐘穩定性。實機意外重啟原因未明，不重試切換數據機電源。

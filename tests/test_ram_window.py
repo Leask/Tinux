@@ -48,7 +48,13 @@ class WindowTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'unrecognized UFS core'):
                 ufs_kunit.source(root)
             with patch.object(ufs_kunit, 'PIN', sha256(fixture).hexdigest()):
-                unit = ufs_kunit.source(root)
+                with (
+                    patch.object(ufs_kunit, 'clock_source',
+                                 return_value=('REG_SAMPLE', 'CLK_SAMPLE')),
+                    patch.object(ufs_kunit, 'record_gated_clock',
+                                 return_value='LAB_SAMPLE'),
+                ):
+                    unit = ufs_kunit.source(root)
                 link = core.with_suffix('.source')
                 core.rename(link)
                 core.symlink_to(link)
@@ -61,6 +67,30 @@ class WindowTest(unittest.TestCase):
         self.assertNotIn('int tinux_ufs_idle_window(', unit)
         self.assertNotIn('TINUX_DRAIN', unit)
         self.assertNotIn('TINUX_GUARD', unit)
+        self.assertEqual(unit.count('REG_SAMPLE'), 1)
+        self.assertEqual(unit.count('CLK_SAMPLE'), 1)
+        self.assertEqual(unit.count('LAB_SAMPLE'), 1)
+
+    def test_kunit_clock_pins(self):
+        from hashlib import sha256
+        from unittest.mock import patch
+
+        import ufs_kunit
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            header = root / ufs_kunit.HEADER
+            host = root / ufs_kunit.HOST
+            host.parent.mkdir(parents=True)
+            header.write_bytes(b'untrusted')
+            host.write_bytes(b'untrusted')
+            error = 'unrecognized UFS host '
+            with self.assertRaisesRegex(ValueError, error + 'header'):
+                ufs_kunit.clock_source(root)
+            digest = sha256(header.read_bytes()).hexdigest()
+            with patch.dict(ufs_kunit.PINS, {ufs_kunit.HEADER: digest}):
+                with self.assertRaisesRegex(ValueError, error + 'driver'):
+                    ufs_kunit.clock_source(root)
 
     def test_isolation(self):
         from ram_window import add_entry, program
@@ -159,11 +189,24 @@ class PowerTopologyTest(unittest.TestCase):
             folder = self.root / name
             folder.mkdir(exist_ok=True)
             (node / 'driver').symlink_to(folder)
+        self.links = {}
+        bus = self.root / 'bus/scsi'
+        (bus / 'devices').mkdir(parents=True)
+        devlinks = self.root / 'class/devlink'
+        devlinks.mkdir(parents=True)
         for i, node in self.units.items():
+            (node / 'subsystem').symlink_to(bus)
+            (bus / 'devices' / node.name).symlink_to(node)
             if node == supplier:
                 continue
-            link = self.root / str(i)
-            link.mkdir()
+            name = f'scsi:{supplier.name}--scsi:{node.name}'
+            link = self.root / 'devices/virtual/devlink' / name
+            self.links[i] = link
+            link.mkdir(parents=True)
+            (devlinks / name).symlink_to(link)
+            (link / 'sync_state_only').write_text('0\n')
+            status = 'active' if i in pm.DATA else 'available'
+            (link / 'status').write_text(status + '\n')
             (node / f'supplier:scsi:{supplier.name}').symlink_to(link)
             (supplier / f'consumer:scsi:{node.name}').symlink_to(link)
             (link / 'consumer').symlink_to(node)
@@ -176,12 +219,88 @@ class PowerTopologyTest(unittest.TestCase):
         self.assertEqual(result['disk_pm_links'], 3)
         self.assertEqual(result['other_pm_links'], 2)
         self.assertEqual(result['consumer_states'], {'suspended': 5})
+        self.assertEqual(result['link_evidence'], {'both': 5})
         self.assertNotIn('9:0:0', str(result))
-        (self.root / '1/runtime_pm').write_text('0\n')
+        (self.links[1] / 'runtime_pm').write_text('0\n')
         self.assertEqual(self.pm.report(self.root)['disk_pm_links'], 2)
 
+    def remove_aliases(self):
+        for link in self.links.values():
+            a = (link / 'supplier').resolve()
+            b = (link / 'consumer').resolve()
+            (a / f'consumer:scsi:{b.name}').unlink()
+            (b / f'supplier:scsi:{a.name}').unlink()
+            (link / 'consumer').unlink()
+            (link / 'supplier').unlink()
+
+    def test_class_only(self):
+        self.remove_aliases()
+        result = self.pm.report(self.root)
+        self.assertEqual(result['link_evidence'], {'class_only': 5})
+        self.assertEqual(result['disk_pm_links'], 3)
+        self.assertEqual(result['other_pm_links'], 2)
+        self.assertEqual(result['disk_link_states'], {'active': 3})
+        self.assertEqual(result['other_link_states'], {'available': 2})
+        self.assertEqual(result['consumer_states'], {'suspended': 5})
+
+    def test_missing_and_disabled_are_distinct(self):
+        self.remove_aliases()
+        link = self.links[0]
+        (self.root / 'class/devlink' / link.name).unlink()
+        link.rename(self.root / 'removed')
+        (self.links[1] / 'runtime_pm').write_text('0\n')
+        result = self.pm.report(self.root)
+        self.assertEqual(result['disk_pm_links'], 1)
+        self.assertEqual(result['link_evidence'],
+                         {'class_only': 4, 'missing': 1})
+
+    def test_missing_class_directory(self):
+        self.remove_aliases()
+        (self.root / 'class/devlink').rename(self.root / 'hidden')
+        (self.root / 'devices/virtual/devlink').rename(self.root / 'old')
+        with self.assertRaises(ValueError):
+            self.pm.report(self.root)
+
+    def test_dangling_alias(self):
+        self.remove_aliases()
+        alias = self.links[0] / 'consumer'
+        alias.symlink_to(self.root / 'missing')
+        with self.assertRaises(ValueError):
+            self.pm.report(self.root)
+
+    def test_partial_links(self):
+        (self.links[0] / 'supplier').unlink()
+        with self.assertRaises(ValueError):
+            self.pm.report(self.root)
+
+    def test_swapped_class(self):
+        self.remove_aliases()
+        alias = self.root / 'class/devlink' / self.links[0].name
+        alias.unlink()
+        alias.symlink_to(self.links[1])
+        with self.assertRaises(ValueError):
+            self.pm.report(self.root)
+
+    def test_wrong_bus(self):
+        self.remove_aliases()
+        alias = self.root / 'bus/scsi/devices' / self.units[2].name
+        alias.unlink()
+        alias.symlink_to(self.units[1])
+        with self.assertRaises(ValueError):
+            self.pm.report(self.root)
+
+    def test_invalid_link_attributes(self):
+        self.remove_aliases()
+        for key in ('status', 'runtime_pm', 'sync_state_only'):
+            path = self.links[1] / key
+            saved = path.read_text()
+            path.write_text('unexpected\n')
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.pm.report(self.root)
+            path.write_text(saved)
+
     def test_mismatched_endpoints(self):
-        edge = self.root / '0/consumer'
+        edge = self.links[0] / 'consumer'
         edge.unlink()
         edge.symlink_to(self.units[1])
         with self.assertRaises(ValueError):

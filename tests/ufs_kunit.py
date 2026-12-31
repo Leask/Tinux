@@ -6,25 +6,49 @@ from pathlib import Path
 import sys
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / 'tools'))
+from titan2_md_lab import HEADER, HOST, PINS, record_gated_clock  # noqa: E402
+
 CORE = 'drivers/ufs/core/ufshcd.c'
 PIN = '2f610a861ecd220dc6a3bc7744c031adcb71b77c3a8d66e7d4d43bcbcc6c7e47'
 
 
-def source(root: Path) -> str:
-    path = root / CORE
+def pinned(path: Path, digest: str, label: str) -> str:
     if path.is_symlink() or not path.is_file():
-        raise ValueError('expected the pinned UFS core')
+        raise ValueError(f'expected the pinned {label}')
     raw = path.read_bytes()
-    if sha256(raw).hexdigest() != PIN:
-        raise ValueError('unrecognized UFS core')
-    core = raw.decode()
+    if sha256(raw).hexdigest() != digest:
+        raise ValueError(f'unrecognized {label}')
+    return raw.decode()
+
+
+def clock_source(root: Path) -> tuple[str, str]:
+    header = pinned(root / HEADER, PINS[HEADER], 'UFS host header')
+    host = pinned(root / HOST, PINS[HOST], 'UFS host driver')
+    registers = []
+    for name in ('REG_UFS_REFCLK_CTRL', 'REFCLK_REQUEST', 'REFCLK_RELEASE',
+                 'REFCLK_ACK', 'REFCLK_REQ_TIMEOUT_US'):
+        line, = [s for s in header.splitlines()
+                 if s.split()[:2] == ['#define', name]]
+        registers.append(line)
+    begin = host.index('static int ufs_mtk_setup_ref_clk(')
+    end = host.index('static void ufs_mtk_setup_ref_clk_wait_us(', begin)
+    return '\n'.join(registers), host[begin:end]
+
+
+def source(root: Path) -> str:
+    core = pinned(root / CORE, PIN, 'UFS core')
+    registers, clock = clock_source(root)
     begin = core.index('static u32 ufshcd_pending_cmds(')
     end = core.index('/**\n * ufshcd_scale_gear -', begin)
     host = (HERE.parent / 'tools/ufs_window.c').read_text()
     guard = host[host.index('static bool tinux_idle('):
                  host.rindex('int tinux_ufs_idle_window(')]
     unit = (HERE / 'ufs_workqueue.c').read_text()
-    for tag, body in [('GUARD', guard), ('DRAIN', core[begin:end])]:
+    sections = [('GUARD', guard), ('DRAIN', core[begin:end]),
+                ('REGS', registers), ('CLOCK', clock),
+                ('LAB_CLOCK', record_gated_clock(clock))]
+    for tag, body in sections:
         marker = f'/* TINUX_{tag} */'
         if unit.count(marker) != 1 or not body.strip():
             raise ValueError('missing or duplicate KUnit section')

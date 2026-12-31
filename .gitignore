@@ -69,6 +69,7 @@
 !/tests/ccci_workqueue.c
 !/tests/ufs_kunit.py
 !/tests/ufs_workqueue.c
+!/tests/ufs_wlun.h
 !/tests/ccci_candidate.py
 !/tests/ccci_recovery.c
 !/tests/ccci_faults.h

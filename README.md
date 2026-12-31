@@ -145,7 +145,9 @@ A [read-only CCIF check](docs/network.md#passive-ccif-preflight) passed.
 [calibration tests](docs/network.md#calibration-request-lifetime) ran
 offline. [Kernel tests](docs/network.md#ufs-runtime-pm-and-cancellation)
 reproduced a child resume inside the idle window and exercised active
-queue handling on synthetic devices. Cellular service remains untested.
+queue handling on synthetic devices. The handset has [five UFS runtime
+PM links](docs/network.md#handset-ufs-power-topology). Clock checks and
+WLUN removal tests remain offline. Cellular service remains untested.
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.

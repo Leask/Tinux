@@ -785,28 +785,117 @@ kernel source directory and prepare the extra test before building.
 
 ```sh
 python3 -IB tests/ufs_kunit.py "$src" > "$src/lib/kunit/ufs_workqueue.c"
-cp tests/ccci_owner.h "$src/lib/kunit/"
+cp tests/ccci_owner.h tests/ufs_wlun.h "$src/lib/kunit/"
 echo 'obj-y += ufs_workqueue.o' >> "$src/lib/kunit/Makefile"
 ```
 
-The [generator](../tests/ufs_kunit.py) verifies the UFS core hash.
-Keep its output private. Boot with `kunit.filter_glob=tinux-ufs-guard`.
-All twelve cases passed on both one and four ARM64 virtual CPUs with
-lockdep and atomic sleep debugging. The separate four owner cases
-passed again on both. Five further boots per CPU count repeated the
-UFS suite without failures. The synthetic kernel has no hardware backend.
-It does not validate clock stability, WLUN removal, a real RPC or
-power loss. Keep the installed kernel passive.
+The [generator](../tests/ufs_kunit.py) verifies the UFS core, host
+driver and register header hashes. Use `kunit.filter_glob=tinux-ufs-guard` for
+the diskless boot. Keep generated sources and kernels private.
+Expect three deliberate drain timeouts (one stuck SCSI budget and two
+stuck task doorbells) and one injected reference-clock timeout.
 
-**Topology check.** With permission on the running probe, use
-`python3 -IB tools/ufs_pm.py` as an ordinary user. The
-[reader](../tools/ufs_pm.py) checks the six expected units, the controller
-and device WLUN drivers, both directions of each sysfs device link and
-its runtime PM flag. Expect three disk consumers and check the two other
-units separately. A missing link or a zero flag reduces the count. A
-partial link, extra unit or unknown status stops the report. Only
-aggregates and known PM states are printed. Do not infer residency or
-continuous protection from this non-atomic snapshot.
+All 35 cases passed with lockdep and atomic sleep checks on both one
+and four ARM64 virtual CPUs. The four calibration owner cases also
+passed on both. Three further boots per CPU count repeated the UFS
+checks. Keep the installed kernel passive.
+
+#### Handset UFS power topology
+
+A read-only SSH check on the restored two-entry CCCI probe found all
+six logical units, including the UFS device well-known logical unit
+(WLUN). The previous reader counted **zero** links because it only
+looked for per-device aliases. The corrected [reader](../tools/ufs_pm.py)
+found five kernel device links with runtime PM enabled and
+`sync_state_only=0`. All five had class entries without endpoint aliases.
+
+| Consumer group | PM links | Link status | Runtime status in one sample |
+| --- | ---: | --- | --- |
+| Three disk units with the `sd` driver | 3 | active | suspended |
+| Two other units | 2 | available | suspended |
+
+The controller, host, target and device WLUN were also suspended in
+that sample. Driver binding and power state are different observations.
+Another sample included active devices. These non-atomic reports cannot
+measure standby current, prove uninterrupted suspension, establish clock
+state or explain the failed modem trial. This check changed no phone
+settings or partitions and needed no recovery.
+
+The pinned [UFS driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/ufs/core/ufshcd.c)
+creates links during `sdev_init`, before the [SCSI scan](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/scsi/scsi_scan.c)
+publishes the consumer in sysfs. The [driver core](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/base/core.c)
+can keep the class object even if creating a [symlink to an unpublished
+device](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/fs/sysfs/symlink.c)
+fails. This ordering is consistent with the observation.
+
+On an authorized running handset, use `python3 -IB tools/ufs_pm.py` as
+an ordinary user. It checks the controller and WLUN driver identities,
+the six unit paths and SCSI bus aliases, then cross-checks each
+supplier-first `/sys/class/devlink` entry against its virtual device.
+If present, all four endpoint aliases must agree. `link_evidence`
+distinguishes class-only records, complete records and missing records.
+A zero PM flag reduces the PM count without making the link missing.
+An inconsistent path or unexpected attribute stops the report.
+Only aggregate counts and allowlisted states are returned.
+
+
+#### Active WLUN admission
+
+The [KUnit-only experiment](../tests/ufs_wlun.h) builds on the UFS
+drain test. It uses the real Linux SCSI reference, runtime PM, lock,
+queue and completion APIs on synthetic devices. No SCSI device or
+driver is registered. The foreground test can change pointer identity,
+remove a mock binding or hold a competing lock after the worker gets
+a reference.
+
+1. Under the host spinlock, take a SCSI reference on the online device
+   WLUN, following the lookup in `ufshcd_set_dev_pwr_mode`. Drop the
+   spinlock before any sleeping operation. The reference protects object
+   lifetime. [Queue teardown](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/scsi/scsi_sysfs.c)
+   and unbinding require separate exclusion.
+2. Try the scan mutex and device lock, then recheck the pointer, host,
+   state and binding. Take [active-only PM references](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/base/power/runtime.c)
+   on the controller and WLUN. Only a return value of one acquires a
+   reference. Refuse a sleeping or PM-disabled target without waking it.
+3. Quiesce dispatch and try the scaling write lock on the same worker.
+   Call the pinned drain directly to avoid taking the scan mutex twice.
+   Its internal hold has ended by the time it returns. Model an additional
+   hold and a separate acknowledgement before allowing one synthetic
+   operation. Release locks and restore dispatch before dropping the PM
+   and SCSI references.
+
+The fifteen WLUN cases cover the success path, suspended and disabled
+PM, cancelled lookup, removal, unbinding, three lock conflicts, a stuck
+task and five forms of missing or inconsistent clock evidence. In this
+model an active clock requires the cached on flag and **both** request
+and acknowledgement set in a single sample. An all-ones read is rejected.
+Only the simulated second hold spans the final check. No setup request
+is made during admission.
+
+Two separate negative controls execute the pinned
+[MediaTek clock routine](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/ufs/host/ufs-mediatek.c#L340-L395)
+with synthetic MMIO and no firmware calls. With the cached on flag set,
+setup returns success without reading the register. With an injected lost
+request and both bits clear, the equality check also returns success and
+sets the cached flag. The independent on-state check rejects both samples.
+These are injected conditions. Neither was observed on the handset.
+
+Six more cases exercise the exact clock check generated by the
+[RAM lab patch](../tools/titan2_md_lab.py). After a release request, the
+original equality test can also match two stale **on** bits. The lab
+accepts the driver's existing sample only when both bits are clear and
+the link is in Hibern8. It discards stale evidence on entry. A cache
+hit, a timeout, an active link, both bits set or an all-ones read leaves
+the guard closed. No extra register access is needed. The patched UFS
+and CCCI objects also compiled against the handset configuration in a
+separate ARM64 guest. The new guard has only run in simulation.
+
+The worker cannot answer a real modem RPC. Trylocks address lock admission
+only. Quiescing and the real clock hold may still block. The tests cannot
+prove hardware accessibility, a physical clock transition, or safety
+during live queue teardown. An active reference-clock sample would still
+be separate from the modem calibration acknowledgement and the later
+release message.
 
 #### Separating modem boot from registration
 
