@@ -1,6 +1,7 @@
 """Run the RAM PID 1 with real virtual UFS disks and synthetic PM responses."""
 
 from pathlib import Path
+import re
 
 from boot_ram import extend
 from crypt_menu import extension, menu, pack
@@ -131,7 +132,8 @@ echo busy > "$apu"
     status = 'unknown' if phase == 'ram-denied' else 'lk' if mode == 'guard' else 'off'
     for old, new in (
         ('test ! -e /tinux-virtual', 'test -f /tinux-virtual'),
-        ('sleep 25', r"""echo "TINUX_FAKE_RTC $(cat "$rtc/wakealarm")end" """),
+        ('    sleep 5\n', ''),
+        ('    sleep 20', r"""echo "TINUX_FAKE_RTC $(cat "$rtc/wakealarm")end" """),
         ('echo 0 > "$rtc/wakealarm" ||', ': > "$rtc/wakealarm" ||'),
         ('sleep 3\nbattery', 'battery'),
         ('test "$kind" = board', 'test "$kind" = pci'),
@@ -165,6 +167,25 @@ def prepare_window(args, phase: str):
     return folder, pack(args, folder, initrd, config, True)
 
 
+def verify_progress(report: bytes, attempted: bool, returned: bool) -> None:
+    """Ensure the screen identifies a single run and its shutdown intent."""
+    labels = [b'RAM TEST']
+    if b'unplug USB now' in report:
+        labels.append(b'EXPECT DARK SCREEN FOR ABOUT 20s')
+    if attempted:
+        labels.append(b'SUSPEND REQUEST NEXT')
+    if returned:
+        labels.append(b'RETURNED - CHECKING STORAGE')
+    labels += [b'POWER OFF IN 25s', b'POWER OFF IN 5s', b'REQUESTING POWER OFF']
+    seen = [s for s in report.splitlines() if s.startswith(b'TINUX_RUN ')]
+    require(bool(seen), 'no RAM run markers')
+    first = re.fullmatch(rb'TINUX_RUN ([0-9a-f]{8}) - RAM TEST', seen[0])
+    require(first is not None, 'invalid RAM run tag')
+    prefix = b'TINUX_RUN ' + first.group(1) + b' - '
+    require(seen == [prefix + label for label in labels],
+            'mixed or missing RAM run markers')
+
+
 def verify_window(phase: str, report: bytes) -> None:
     expected = CASES[phase][1]
     require(expected in report.splitlines() and
@@ -181,6 +202,10 @@ def verify_window(phase: str, report: bytes) -> None:
     ready = phase not in ('ram-apu-stopped', 'ram-apu-timeout')
     entered = ready and phase not in ('ram-rtc-busy', 'ram-prior',
                                       'ram-apu-window')
+    require(report.count(b'unplug USB now') == int(ready), 'unplug prompt')
+    verify_progress(report, attempted, returned)
+    require(report.index(expected) < report.index(b'POWER OFF IN 25s'),
+            'RAM result after shutdown prompt')
     checkpoints = [
         (b'TINUX_RAM_APU_WAIT', True),
         (b'TINUX_RAM_APU_READY', ready),

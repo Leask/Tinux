@@ -6,6 +6,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 umask 077
 test "$$" = 1
 step=setup
+run=unknown
 alarm=
 rtc=/sys/class/rtc/rtc0
 md=/sys/bus/platform/devices/d180000.mddriver
@@ -69,7 +70,11 @@ finish() {
     else
         echo "TINUX_REJECT $step"
     fi
-    sleep 25
+    echo "TINUX_RUN $run - POWER OFF IN 25s"
+    sleep 20
+    echo "TINUX_RUN $run - POWER OFF IN 5s"
+    sleep 5
+    echo "TINUX_RUN $run - REQUESTING POWER OFF"
     poweroff -f || echo o > /proc/sysrq-trigger
     while :; do sleep 1; done
 }
@@ -116,6 +121,14 @@ mount -t sysfs sysfs /sys
 mount -t tmpfs -o size=32m,nodev,nosuid,mode=0755 tmpfs /run
 exec </dev/tty1 >/dev/tty1 2>&1
 echo 1 > /proc/sys/kernel/modules_disabled
+# A fresh display tag per run. Never print a device or boot identifier.
+if IFS=- read -r tag rest < /proc/sys/kernel/random/uuid; then
+    case "$tag" in
+        *[!0-9a-f]*) ;;
+        ????????) run=$tag ;;
+    esac
+fi
+echo "TINUX_RUN $run - RAM TEST"
 step=profile
 grep -Eq '(^| )tinux\.stage=ram( |$)' /proc/cmdline
 grep -qw noresume /proc/cmdline
@@ -148,6 +161,7 @@ passive
 test -w "$md/tinux_window"
 wait_apu
 step=battery
+echo "TINUX_RUN $run - EXPECT DARK SCREEN FOR ABOUT 20s"
 echo 'TINUX RAM @MODE@ - unplug USB now'
 for retry in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
     if [ "$(cat /sys/class/usb_role/*/role)" = none ]; then break; fi
@@ -198,12 +212,14 @@ step=apu-suspend
 test "$(cat "$apu")" = "$apu_ready"
 step=suspend
 echo TINUX_RAM_SLEEP
+echo "TINUX_RUN $run - SUSPEND REQUEST NEXT"
 read -r events < /sys/power/wakeup_count
 test "$((deadline - $(cat "$rtc/since_epoch")))" -ge 15
 echo "$events" > /sys/power/wakeup_count
 echo freeze > /sys/power/state
 step=wake
 echo TINUX_RAM_SUSPEND_RETURN
+echo "TINUX_RUN $run - RETURNED - CHECKING STORAGE"
 disarm
 confirm
 test "$(cat /sys/power/suspend_stats/success)" = 1

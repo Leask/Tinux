@@ -68,6 +68,8 @@
 !/tests/ccci_owner.h
 !/tests/ccci_workqueue.c
 !/tests/ccci_domain.c
+!/tests/ccci_provider.c
+!/tests/ccci_provider.py
 !/tests/ufs_kunit.py
 !/tests/ufs_workqueue.c
 !/tests/ufs_wlun.h

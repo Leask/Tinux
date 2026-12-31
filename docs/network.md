@@ -471,8 +471,8 @@ buffers, CCIF registers or modem ports.
 The reader also checks the modem node's interrupt names and GIC tuples.
 The pinned passive DTB has watchdog SPI 491, CCIF0 SPI 228 and CCIF1
 SPI 229. These are firmware interrupt specifiers. Linux can assign other
-IRQ numbers. This addition was checked against the DTB offline. Presence
-in the tree cannot prove that the lines are armed or can wake the phone.
+IRQ numbers. The running phone and the pinned DTB matched all three
+entries. Presence in the tree cannot prove that the lines are armed or can wake the phone.
 
 | Noncached region | Allocated bytes on the handset | Minimum bytes | Spare bytes |
 | --- | ---: | ---: | ---: |
@@ -539,7 +539,7 @@ fixture failed the test. This matches the
 of `pm_runtime_put_sync`. The retired experiment called
 `pm_runtime_put_sync_suspend`, which
 [bypasses outstanding autosuspend delays](https://docs.kernel.org/power/runtime_pm.html#c.pm_runtime_put_sync_suspend).
-A static call site does not establish which branch ran during the reset.
+A static call site does not establish which branch ran during the shutdown trial.
 
 A separate manual inspection of `rpc_msg_handler` followed the bounded
 dispatch table from base 0x4001 to index 22. That entry (0x4017) takes
@@ -547,7 +547,7 @@ one argument and calls `ccci_ufs_io_operate`. Operation 1 acquires a
 calibration hold and 0 releases an existing hold. Both cleanup sites
 request release. This identifies the kernel interface for V01.00.14.
 The table and operation semantics are outside the automated check.
-There is no runtime evidence of a calibration request during the reset
+There is no runtime evidence of a calibration request during that trial
 or of how the modem reacts to an unsupported reply.
 
 For any future active test, prefer a RAM environment with userdata closed,
@@ -763,7 +763,7 @@ The [supplier path](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04e
 also accepts `-EACCES` from a disabled supplier. Do not try to protect a
 live stack by disabling PM on a fixed list. The fixture has a synthetic
 parent chain, with no SCSI device links, transport or silicon. There is
-no evidence that this race caused the handset reset.
+no evidence this race occurred during the handset trial.
 
 **Active device.** A single worker takes a real runtime PM reference
 on a synthetic child and runs the pinned [UFS pause, drain and resume
@@ -824,7 +824,7 @@ The controller, host, target and device WLUN were also suspended in
 that sample. Driver binding and power state are different observations.
 Another sample included active devices. These non-atomic reports cannot
 measure standby current, prove uninterrupted suspension, establish clock
-state or explain the failed modem trial. This check changed no phone
+state or explain the inconclusive modem trial. This check changed no phone
 settings or partitions and needed no recovery.
 
 The pinned [UFS driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/ufs/core/ufshcd.c)
@@ -914,9 +914,9 @@ can consult an idle callback before suspend. Both paths can reach
 A device can report successful runtime suspension even when its domain
 provider failed to switch off.
 
-The [MT6878 domain table](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L178-L209)
+The [MT6878 domain table](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L198-L230)
 lists three protection requests for MD. In the pinned
-[provider](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-pm-domains.c#L1184-L1238)
+[provider](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-pm-domains.c#L1276-L1333)
 a failed protection can return before the power switch. The display
 recovery branch does not apply to MD. An earlier protection may already
 have taken effect. The actual bus state after a timeout is unknown.
@@ -934,7 +934,7 @@ protection timed out and when the simulated final acknowledgement failed.
 The [retired path](../tools/ccci_window.c) already required a separate
 ACK check. It could reject an asserted ACK after the return, but cannot
 undo a partial bus transition or help if the call never returns.
-The result does not explain the reset or make the calls interchangeable
+The result cannot explain the handset observation or make the calls interchangeable
 on every system. Keep modem control disabled. Before considering another
 handoff, establish how to observe completion and safely handle failure
 at each protection step.
@@ -960,11 +960,82 @@ Enable `CONFIG_SUSPEND=y` and check `CONFIG_PM_SLEEP=y` and
 `CONFIG_PM_GENERIC_DOMAINS=y`. Keep `ARCH_MEDIATEK` and `MTK_CCCI`
 disabled. Filter with `kunit.filter_glob=tinux-md-domain`.
 
+#### Testing Serlk's MD power callbacks with the storage owner
+
+The restored phone matches the passive configuration in six read-only
+checks. The device tree declares the watchdog, CCIF0 and CCIF1 interrupt
+tuples. The MD node has no domain attachment or RAM trial property.
+The expected driver is bound, wakeup is enabled, the queried control
+switches are off and neither DPMAIF nor WWAN is active. This checks
+configuration only. It cannot demonstrate interrupt delivery, a live
+modem handoff, paging or a wake from a mobile network.
+
+The earlier generic domain fixture models a provider. To exercise the actual
+[Serlk callbacks](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-pm-domains.c#L1276-L1369)
+and [MT6878 table](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h),
+[the generator](../tests/ccci_provider.py) verifies the local provider,
+three headers and CCCI FSM by SHA-256. It inserts the selected functions
+into the [diskless test](../tests/ccci_provider.c), including the
+[CCCI ACK reader](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L312-L319). The domain
+includes the actual MD power sequence, protection loops and ACK predicates.
+Each poll evaluates one simulated final sample. Register contents, clocks,
+supplies, timing, LK state and the UFS owner are synthetic. The VM runs
+the real Linux runtime PM and genpd code. It has no MediaTek platform,
+UFS host or CCCI driver.
+
+Use the diskless kernel configuration from the domain test. Place
+`ccci_owner.h` in `src/lib/kunit/`, generate the adjacent file with
+`python3 -IB tests/ccci_provider.py src >src/lib/kunit/ccci_provider.c`
+and add `ccci_provider.o` to the same KUnit Makefile. Build that object
+with `KCFLAGS=-Werror`, rebuild the Image and boot with
+`kunit.filter_glob=tinux-md-provider`. Keep the generated file and
+Image private and outside the phone build.
+
+The first nine runtime cases start with ACK high and the software domain off,
+as in the handoff model. The three protection stages are INFRA_1,
+INFRA and EMI. Power-on clears them in reverse order. The EMI fault
+sets only one of the two requested bits.
+
+| Fault injected | Observed outcome in the test |
+| --- | --- |
+| None | The ACK fell after all three protections. The owner released once. Power-on cleared the three protections. |
+| First, second, partial EMI or power-off ACK timeout | Runtime put returned zero and the device was suspended. The provider and genpd still reported ON. A second get succeeded without running the provider. The owner retained the hold and rejected the next epoch. |
+| Power-on ACK or any of three protection clear timeouts | Runtime resume failed. The software domain stayed OFF with isolation already removed. For the clear failures the simulated ACK was high. |
+
+The owner models an existing hold at teardown. Release requires
+a successful provider result, matching core and provider states, the
+isolation flag and a fresh check of ACK and all three protections.
+The CCCI reader and the provider use the same ACK bit. This second
+sample is independent of the earlier return value but shares the same
+underlying source. The second get deliberately tests what an unsafe retry would
+observe. Never use it as a hardware recovery strategy.
+
+Four more cases call the real [genpd noirq callbacks](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/core.c#L1404-L1492)
+with a runtime reference held. An in-band wake path avoided all domain
+transitions. Without the path, a clean cycle powered down and back up.
+A partial EMI timeout during suspend left protection active across resume.
+On a release timeout, resume returned zero and genpd reported ON while
+the provider still reported unpowered. Validate the wake path before
+sleep and confirm provider state before any subsequent transport access.
+
+The last four cases first let power-off complete successfully, then
+inject an unreadable ACK, a stale high ACK, an unreadable EMI status or
+one missing EMI protection bit into the verification sample. Each case
+left the simulated UFS hold intact and refused a new epoch. The checker
+reads a synthetic register bank only. Physical access to those registers
+at the relevant stages remains unverified. A failed check does not
+license another PM put, retry or automatic power cycle.
+
+All 17 cases passed separately on one and four ARM64 virtual CPUs with
+lock checking enabled. The other 48 domain, owner and UFS cases passed
+on each configuration. No test performs real suspend, proves a recovery
+sequence or identifies what happened during the handset shutdown trial.
+
 #### Keeping the modem domain on during sleep
 
-The [MT6878 domain description](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L178-L209)
+The [MT6878 domain description](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L198-L230)
 sets `MTK_SCPD_ACTIVE_WAKEUP`. The provider maps this to
-`GENPD_FLAG_ACTIVE_WAKEUP`. During system sleep, [Linux genpd](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/core.c#L1432-L1516)
+`GENPD_FLAG_ACTIVE_WAKEUP`. During system sleep, [Linux genpd](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/core.c#L1541-L1621)
 also checks the current device wake path and out-of-band flag.
 
 Four additional [diskless KUnit tests](../tests/ccci_domain.c) call
@@ -990,7 +1061,7 @@ verify when a physical wake interrupt reaches the application processor.
 
 The handset still runs the passive probe. Keep modem control disabled.
 The [first start](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L574-L668)
-and [system sleep](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L295-L405)
+and [system sleep](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_md.c#L315-L428)
 have different power contracts.
 
 The [board property](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-modem.dtsi#L8-L18)
@@ -1054,7 +1125,7 @@ set and blocks a second attempt. The clean path handles two sleeps on
 one modem boot. Passive and stopped paths arm no modem interrupts.
 
 This experiment cannot verify real wake delivery, service readiness,
-calibration, physical clock gating or the reset cause. It does not
+calibration, physical clock gating or the earlier shutdown outcome. It does not
 cover all interrupt races, data-channel wake or recovery after an
 uncertain disarm. Keep it out of boot images.
 
@@ -1146,8 +1217,8 @@ for a Bluetooth keyboard or cellular data.
 
 The [original](ram-window.md#handset-control-result) and
 [revised](ram-window.md#handset-guard-after-apu-initialization) RAM guards passed. The
-[shutdown trial](ram-window.md#handset-shutdown-attempt) rebooted
-unexpectedly and is excluded from board builds. The restored CCCI
+[shutdown trial](ram-window.md#handset-shutdown-attempt) has no confirmed
+outcome and remains excluded from board builds. The restored CCCI
 profile remains passive. Neither test enables RPC, CCIF transport,
 SIM access, a data channel or network registration. The RAM window is
 synchronous and cannot be held across a pair of calibration RPCs.

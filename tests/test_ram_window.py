@@ -208,6 +208,27 @@ next="$2"
             for name in PINS:
                 self.assertEqual((root / name).read_text(), 'unreviewed')
 
+    def test_ram_run_markers(self):
+        from ram_window_qemu import verify_progress
+
+        lines = [b'TINUX_RUN abcd0123 - ' + s for s in (
+            b'RAM TEST', b'EXPECT DARK SCREEN FOR ABOUT 20s',
+            b'SUSPEND REQUEST NEXT', b'RETURNED - CHECKING STORAGE',
+            b'POWER OFF IN 25s', b'POWER OFF IN 5s', b'REQUESTING POWER OFF')]
+        lines.insert(2, b'TINUX RAM guard - unplug USB now')
+        report = b'\n'.join(lines)
+        verify_progress(report, True, True)
+        verify_progress(b'\n'.join(lines[:1] + lines[-3:]), False, False)
+        for invalid in (b'', report + b'\n' + report,
+                        report.replace(b'abcd0123', b'1234abcd', 1),
+                        report.replace(b'abcd0123', b'unknown'),
+                        b'\n'.join(lines[:-1]),
+                        b'\n'.join(lines[:4] + lines[-3:])):
+            with self.assertRaises(ValueError):
+                verify_progress(invalid, True, True)
+        with self.assertRaises(ValueError):
+            verify_progress(report, True, False)
+
     def test_ram_fixtures(self):
         from ram_window_qemu import CASES, fixture
 

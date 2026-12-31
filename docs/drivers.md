@@ -376,7 +376,7 @@ firmware, memory or interrupts. Keep all seven files off the handset.
 - [ ] Establish clock return semantics, live WLUN lifetime, stable clock
   ownership and recovery for a stuck queue. The drain loop timeout does
   not bound waiting for locks. Keep live takeover disabled.
-- [x] Compare [recovered boot markers](ram-window.md#checking-the-reset-against-the-restored-boots),
+- [x] Compare [recovered boot markers](ram-window.md#checking-for-a-reset-after-recovery),
   require APU readiness in the RAM test and exercise both
   [runtime PM calls](network.md#runtime-pm-versus-modem-power) in isolation.
 - [x] Verify the [revised RAM guard](ram-window.md#handset-guard-after-apu-initialization)
@@ -385,10 +385,13 @@ firmware, memory or interrupts. Keep all seven files off the handset.
 - [x] Replay [domain attach through READY and suspend](network.md#replaying-ready-and-system-sleep)
   offline. Exercise [genpd wake routing](network.md#keeping-the-modem-domain-on-during-sleep)
   with a synthetic provider on one and four ARM64 virtual CPUs.
-- [ ] Check the revised passive interrupt map on the phone. Separately
-  validate physical wake routing before relying on incoming calls.
-- [ ] Identify the cause of the [unexpected reset](ram-window.md#handset-shutdown-attempt).
-  Keep the shutdown profile excluded from board builds.
+- [x] Match the passive interrupt map and wakeup setting on the phone.
+  Exercise [the MD provider with the storage owner](network.md#testing-serlks-md-power-callbacks-with-the-storage-owner)
+  in a diskless kernel with protection and ACK timeouts.
+- [ ] Verify physical wake routing before relying on incoming calls.
+- [ ] Require independent transition evidence and recovery after partial
+  protection. The [shutdown attempt](ram-window.md#handset-shutdown-attempt)
+  remains inconclusive. Keep that profile excluded from board builds.
 - [ ] Prepare an installable version with upgrade and removal tests.
   Check CCCI, DPMAIF, power,
   SIM wiring and calibration storage. Review [radio exposure during

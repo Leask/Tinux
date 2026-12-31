@@ -284,10 +284,10 @@ was restored and verified over SSH. The original control recorded MD requests
 at wake only. Do not infer continuous demand.
 
 The separate [shutdown trial](ram-window.md#handset-shutdown-attempt)
-rebooted after USB removal. There was no confirmed power transition or
+went dark after USB removal. A reboot was never confirmed. There was no confirmed power transition or
 sleep measurement. Fastboot restored the two-entry probe again. SSH
 confirmed the original kernel, passive CCCI, GNOME, UFS readback and
-healthy storage counters. The board builder now rejects the failed
+healthy storage counters. The board builder now rejects the retired
 profile. Do not retry it. Keep modem startup and data transport disabled.
 The [passive CCIF checks](network.md#passive-ccif-preflight) passed on the
 restored phone. Both [first-start replays](network.md#offline-first-handoff)
@@ -316,7 +316,7 @@ clear in the driver's final sample before accepting a gated clock.
 Next address real teardown, waiting outside the drain loop and independent
 clock verification. Do not retry the modem power transition.
 
-The [reset investigation](ram-window.md#checking-the-reset-against-the-restored-boots)
+The [recovery check](ram-window.md#checking-for-a-reset-after-recovery)
 matched the two restored boots. All 35 retained Debian boots had the same
 initial SPM latch. No crash record identified the RAM trial. The RAM
 script now waits for the automatic APU deep idle stage before prompting
@@ -335,10 +335,17 @@ covers domain attachment, startup through READY and repeated sleep.
 The [genpd comparison](network.md#keeping-the-modem-domain-on-during-sleep)
 found that a held runtime PM reference alone cannot protect the modem
 during system sleep. Check both the provider flag and the in-band wake
-path. The passive interrupt table matched the pinned DTB offline. It
-has yet to be checked on the running phone with the revised reader.
+path. The passive interrupt table matched both the pinned DTB and
+the running phone. The device wake setting is enabled. No physical modem
+wake was tested.
 
-The next step is to test failed protection and release in the provider
-together with UFS ownership and timeout handling. Keep the passive probe
+The [provider tests](network.md#testing-serlks-md-power-callbacks-with-the-storage-owner)
+exercise partial protection, ACK and release failures with Linux genpd.
+The storage owner keeps its simulated hold on uncertain shutdown,
+including missing or inconsistent ACK and EMI readbacks. A new
+[display tag](ram-window.md#recognizing-a-single-ram-test) separates
+suspend intent, return and poweroff intent in future RAM runs.
+Next establish independent completion evidence and a recovery path
+when the core and provider disagree. Keep the passive probe
 and both recovery copies. Do not repeat the retired shutdown experiment
 or enable modem control on this evidence.

@@ -43,6 +43,37 @@ class ModemTest(unittest.TestCase):
             (node / 'no-map').touch()
             (node / 'reg').write_bytes(struct.pack('>QQ', 65536 * i, 65536))
 
+    def test_checked_provider_sources(self):
+        from hashlib import sha256
+        import ccci_provider as provider
+
+        pins = {}
+        for name in provider.PINS:
+            data = name.as_posix().encode()
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            pins[name] = sha256(data).hexdigest()
+
+        with patch.object(provider, 'PINS', pins):
+            for name in pins:
+                with self.subTest(name=name):
+                    path = self.root / name
+                    original = path.read_bytes()
+                    path.write_bytes(original + b'!')
+                    with self.assertRaisesRegex(ValueError, 'unrecognized'):
+                        provider.source(self.root)
+                    path.unlink()
+                    with self.assertRaisesRegex(ValueError, 'missing regular'):
+                        provider.source(self.root)
+                    target = path.with_suffix('.copy')
+                    target.write_bytes(original)
+                    path.symlink_to(target)
+                    with self.assertRaisesRegex(ValueError, 'missing regular'):
+                        provider.source(self.root)
+                    path.unlink()
+                    path.write_bytes(original)
+
     def test_stages(self):
         ccci.check_handoff(self.root, False)
         with self.assertRaises(ValueError):

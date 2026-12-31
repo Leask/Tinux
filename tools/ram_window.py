@@ -49,7 +49,7 @@ def add_entry(menu: bytes, mode: str) -> bytes:
 
 
 def make_tree(base: Path, output: Path, mode: str) -> None:
-    # The shutdown image reset the handset. Retain its identity for
+    # The shutdown outcome is unknown. Retain the image identity for
     # offline inspection, but never reproduce that board configuration.
     require(mode == 'guard', 'only the UFS guard is qualified for packaging')
     check_file(base, PROBE_TREE)

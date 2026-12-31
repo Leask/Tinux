@@ -138,7 +138,7 @@ passed manual bring-up, LE and Classic discovery with Wi-Fi SSH traffic.
 Pairing, headset audio and automatic startup remain unverified. The
 [passive modem probe](docs/network.md#passive-modem-probe) verified
 the bootloader handoff and one RTC wake. A separate [RAM shutdown
-trial](docs/ram-window.md#handset-shutdown-attempt) rebooted unexpectedly.
+trial](docs/ram-window.md#handset-shutdown-attempt) has no confirmed outcome.
 The passive build was restored. Keep the shutdown image off hardware.
 A [read-only CCIF check](docs/network.md#passive-ccif-preflight) passed.
 [First-handoff recovery](docs/network.md#partial-handoff-recovery) and
@@ -154,7 +154,9 @@ both stayed at zero.
 The [offline power handoff replay](docs/network.md#replaying-ready-and-system-sleep)
 now covers modem startup through READY, wake interrupts and two sleep
 cycles. The handset still leaves modem power under bootloader control.
-The shutdown reset remains unexplained and cellular service remains untested.
+The passive interrupt map matched on the phone. [Provider tests](docs/network.md#testing-serlks-md-power-callbacks-with-the-storage-owner)
+showed that a successful Linux PM return can hide a protection timeout.
+Cellular service remains untested.
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.

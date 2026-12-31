@@ -768,8 +768,8 @@ probe as the fallback. The [handset control](ram-window.md#handset-control-resul
 slept for 19.061 seconds. A [second control](ram-window.md#handset-guard-after-apu-initialization)
 waited for automatic APU deep idle and slept for 18.747 seconds. Both
 recorded zero 26 MHz and Vcore off ticks. The
-[shutdown trial](ram-window.md#handset-shutdown-attempt) rebooted
-without a usable measurement. Keep that profile out of board builds.
+[shutdown trial](ram-window.md#handset-shutdown-attempt) yielded no
+usable measurement or confirmation of a reset. Keep that profile out of board builds.
 The installed power policy excludes all three tests.
 
 ## Cellular standby on Debian

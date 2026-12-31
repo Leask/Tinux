@@ -1,7 +1,7 @@
 # Titan 2 RAM tests for UFS and the LK modem
 
-**Only the UFS guard is available for board builds.** The handset rebooted
-during the [shutdown attempt](#handset-shutdown-attempt). The board
+**Only the UFS guard is available for board builds.** The [shutdown
+attempt](#handset-shutdown-attempt) has no confirmed outcome. The board
 builder rejects that profile. Do not flash an old copy. Retain the
 verified two-entry probe and its matching public key on the recovery Mac.
 Keep USB Rescue independent. Do not start the modem from the encrypted root.
@@ -9,7 +9,7 @@ Keep USB Rescue independent. Do not start the modem from the encrypted root.
 ## What the comparison tests
 
 A valid comparison needs matched kernels, userspace, board and power
-conditions. The failed trial has no comparable sleep measurement. A successful RTC wake from the installed system
+conditions. The shutdown attempt has no comparable sleep measurement. A successful RTC wake from the installed system
 cannot substitute for the RAM control. Compare the raw sleep duration and
 the two clock-off counters. Zero residency is a valid measurement. One
 nonzero sample does not establish standby current or long-term reliability.
@@ -108,6 +108,32 @@ rejection, missing evidence, unexpected reboot, abnormal temperature or
 display failure. Restore the probe build through the stock Fastboot menu.
 Never use the shutdown trial to troubleshoot a failed control.
 
+### Recognizing a single RAM test
+
+The next guard prints `TINUX_RUN` with a fresh eight-digit hexadecimal
+tag. This is a visual aid only. A tag can repeat, and `unknown` means
+it could not be generated. No device or Linux boot ID is shown.
+The earlier handset trials did not display these tags.
+
+- Note the tag before unplugging. A dark screen for about 20 seconds
+  is expected after the suspend request. Leave the controls alone.
+- `SUSPEND REQUEST NEXT` marks intent. `RETURNED - CHECKING STORAGE`
+  with the same tag indicates the suspend write returned successfully.
+  Only the paired sleep record and both UFS checks qualify the run.
+- Capture the final `TINUX_RAM_OK guard` or `TINUX_REJECT` and any
+  counters. Both paths announce 25 and 5 seconds remaining, then
+  `REQUESTING POWER OFF`. The last line confirms intent only.
+- A fresh boot logo or menu without a manual start is evidence of
+  another boot. A dark screen alone leaves the outcome unknown.
+  If there is no visible return after 60 seconds, stop and report the
+  last marker. Do not repeat the experiment to fill in a missing result.
+
+The encrypted ARM64 VM exercised 17 RAM cases, installation and final
+rescue. The RAM cases checked the tag sequence and result order, recorded
+zero writes and matched the entire synthetic user LUN each time. The
+fixture shortens the countdown and simulates PM. It cannot verify panel
+behavior or physical sleep.
+
 ## Original control build results
 
 The pinned ARM64 lab kernel matched the baseline configuration. The host
@@ -153,13 +179,19 @@ Btrfs device error counts and no failed units.
 
 ## Handset shutdown attempt
 
-The operator selected the temporary shutdown trial once. After USB
-removal the phone rebooted unexpectedly. No window completion, suspend,
-rejection or final result was confirmed. After Fastboot recovery there
-was no matching pstore record. The available firmware counters could
-not be tied to this attempt. The last completed step, modem power state
-and cause of the reset are unknown. Leave both residency measurements
-unavailable. This run cannot isolate the modem as a sleep blocker.
+The operator selected the temporary shutdown trial once and saw the screen
+go dark after unplugging. The initial report of a reboot was later
+qualified. No fresh boot logo, menu countdown, window completion,
+suspend return, rejection or final result was confirmed. The script in
+`de68ace` displayed either result for 25 seconds and requested poweroff.
+Normal sleep followed by poweroff, a rejection and an unexpected reset
+remain possible. The later passive guard also appeared to turn off
+during sleep and then lit up again. That was a separate run.
+
+No matching pstore record survived recovery. The available firmware
+counters could not be tied to this attempt. Keep the modem power state,
+last completed step and both residency measurements **unknown**. Do not
+count this run as a reset, successful shutdown or zero-residency sample.
 
 The recovery host checked the handset and restored only `boot_a` from
 the signed two-entry probe. A new SSH session confirmed the original
@@ -183,7 +215,7 @@ request at the power-off site. Keep power switching disabled until
 storage coordination and partial handoff recovery are validated.
 
 The revised passive guard displays the checkpoints below. They were
-added after the reset. See the [handset result](#handset-guard-after-apu-initialization).
+added after the shutdown attempt. See the [handset result](#handset-guard-after-apu-initialization).
 
 | Last marker | What it confirms |
 | --- | --- |
@@ -201,10 +233,10 @@ added after the reset. See the [handset result](#handset-guard-after-apu-initial
 A reset can happen before the display updates. A missing marker cannot
 identify the failing instruction. No persistent logging was added.
 
-## Checking the reset against the restored boots
+## Checking for a reset after recovery
 
 The recovery receipts identify the first Debian boots after the successful
-guard and the failed shutdown attempt. A read-only check matched those two
+guard and the shutdown attempt. A read-only check matched those two
 boots locally and compared their kernel logs with the other 33 retained
 Debian boots. Only counts and stage comparisons left the phone.
 
@@ -216,7 +248,7 @@ Debian boots. Only counts and stage comparisons left the phone.
 - The [SPM latch at probe](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2865-L2869)
   showed step **0.1** and identical step word, footprint, event and EMI
   status on all 35 boots. The 19 wake records inside running systems
-  showed step **0.0**. The probe value cannot distinguish the failed
+  showed step **0.0**. The probe value cannot distinguish the shutdown
   trial from the successful control on this recovery path.
 - All 19 retained sleep entry handshakes showed both APU request and
   acknowledgement asserted. [Serlk observed this while awake](https://github.com/Serlk/titan2-linux/commit/774ab96665320dbd6481c917f3de1175a2adace7).
@@ -225,7 +257,7 @@ Debian boots. Only counts and stage comparisons left the phone.
 
 ### APU readiness before the RAM window
 
-The failed build had the APU power driver enabled. Its [automatic
+The shutdown build had the APU power driver enabled. Its [automatic
 sequence](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-apu-pwr.c#L2753-L2845)
 waits for the running kernel and a further 20 seconds by default. The
 driver blocks suspend while that sequence runs. The initial delay falls
@@ -236,7 +268,7 @@ The [SPM firmware description](https://github.com/Serlk/titan2-linux/blob/fbb73d
 identifies a possible reset about 30 seconds after the bus transition stalls
 waiting for the APU. This explanation requires reaching that transition.
 No timing, suspend entry or completed modem power switch was captured
-during the failed trial. A fault before suspend, including during the
+during the shutdown trial. A fault before suspend, including during the
 domain transition, remains possible. A later successful APU initialization
 in Debian cannot establish the state of the previous RAM boot.
 
@@ -292,7 +324,7 @@ the modem requested power throughout sleep.
 Waiting for the APU and passing the stricter UFS check still produced
 zero measured off time, as in the [first control](#handset-control-result).
 Neither run identifies a sole blocker or explains the separate shutdown
-reset. The shutdown profile remains excluded.
+attempt. The shutdown profile remains excluded.
 
 Fastboot restored the signed two-entry image. A read-only SHA-256 check
 of the full `boot_a` partition matched both fallback copies before the
