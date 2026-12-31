@@ -36,7 +36,7 @@ def check_isolation(code: str) -> str:
             raise ValueError(f'expected one isolation {action}')
         code = code.replace(call, (
             '{\n'
-            f'\t\tret = test_isolation(scpsys, pd->data, {state});\n'
+            f'\t\tret = tinux_md_isolation(scpsys, pd->data, {state});\n'
             '\t\tif (ret)\n'
             f'\t\t\t{failure};\n'
             '\t}'))
@@ -46,11 +46,6 @@ def check_isolation(code: str) -> str:
 def check_bus(code: str) -> str:
     """Keep Serlk's polls. Check MD writes and enable levels separately."""
     md = 'pd->data == &mt6878_scpsys_data.domains_data[MT6878_POWER_DOMAIN_MD]'
-    marker = 'static int scpsys_power_on_internal('
-    if code.count(marker) != 1:
-        raise ValueError('expected one power-on callback')
-    proto = 'static bool tinux_md_bus(struct scpsys_domain *pd, bool block);'
-    code = code.replace(marker, proto + '\n\n' + marker)
     for action, call, expect, fail in (
         ('set', 'enable', 'true', 'return -EIO;'),
         ('clr', 'disable', 'false', 'ret = -EIO;\n\t\tgoto err_disable_sram;'),
@@ -69,6 +64,19 @@ def check_bus(code: str) -> str:
                             ' &&\n\t    !tinux_md_bus(pd, ' + expect +
                             ')) {\n\t\t' + fail + '\n\t}')
     return code
+
+
+def checked_provider(code: str) -> str:
+    """Apply the same MD checks in KUnit and the board-configured objects."""
+    code = check_bus(check_isolation(code))
+    marker = 'static int scpsys_power_on_internal('
+    if code.count(marker) != 1:
+        raise ValueError('expected one power-on callback')
+    prototypes = (
+        'static int tinux_md_isolation(struct scpsys *spm,\n'
+        '    const struct scpsys_domain_data *data, bool set);\n'
+        'static bool tinux_md_bus(struct scpsys_domain *pd, bool block);\n\n')
+    return code.replace(marker, prototypes + marker)
 
 
 def shutdown(fsm: str, checked: bool) -> str:
@@ -196,7 +204,7 @@ def source(root: Path, checked: bool = False) -> str:
     template = template.replace(notify, notifications() if checked else '')
     callbacks = '\n'.join(blocks)
     if checked:
-        callbacks = check_bus(check_isolation(callbacks))
+        callbacks = checked_provider(callbacks)
     return template.replace(marker, f'#define CHECK_ISO {int(checked)}\n'
                             + callbacks)
 

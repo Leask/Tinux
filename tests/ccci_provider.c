@@ -227,29 +227,6 @@ static int sample(struct regmap *map, u32 reg, u32 *out)
 #define readx_poll_timeout(op, pd, val, cond, delay, limit) \
     ({ (val) = op(pd); (cond) ? 0 : -ETIMEDOUT; })
 
-/* Used only by the optional diskless variant. */
-static int __maybe_unused
-test_isolation(struct scpsys *spm, const struct scpsys_domain_data *data,
-               bool set)
-{
-    struct regmap *map = spm->base;
-    u32 offset = data->ext_buck_iso_offs;
-    u32 mask = data->ext_buck_iso_mask;
-    u32 value;
-    int ret;
-
-    if (data != &mt6878_scpsys_data.domains_data[MT6878_POWER_DOMAIN_MD])
-        return -EINVAL;
-    ret = set ? regmap_set_bits(map, offset, mask) :
-                regmap_clear_bits(map, offset, mask);
-    if (ret)
-        return ret;
-    ret = regmap_read(map, offset, &value);
-    if (ret)
-        return ret;
-    return (value & mask) == (set ? mask : 0) ? 0 : -EIO;
-}
-
 /* No real suppliers, SRAM, MMIO, sleeps or non-modem callbacks. */
 static int account(int *refs, int delta)
 {

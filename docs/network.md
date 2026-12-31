@@ -1115,7 +1115,15 @@ The second KUnit variant checks that return and immediately verifies
 both bits against the expected mask. It only accepts the MT6878 MD
 descriptor. On a clear failure it takes the existing basic clock and
 regulator cleanup path. On a set failure it returns before subsystem
-clocks have been dropped. This code only runs in the diskless model.
+clocks have been dropped.
+
+The [shared helper](../tests/ccci_fields.h) now runs in the checked
+KUnit provider and compiles into the disposable board-configured
+provider. Only MT6878 MD gains the readback. Other domains keep the
+original write and return handling. The unmodified provider remains
+the KUnit control. A host regression checks that the board generator
+emits both isolation checks and both bus protection checks. The
+board-configured objects refuse modem startup and were never installed.
 
 Use the same build as above. Generate a second translation unit with
 `python3 -IB tests/ccci_provider.py --checked-isolation src >src/lib/kunit/ccci_checked.c`.
@@ -1735,6 +1743,14 @@ that exclusion held continuously and the old writer stays excluded.
 There is no unlock or retry on an ambiguous result. This is a contract
 for a future hardware implementation. A Linux mutex, CPU memory barrier
 or repeated inspection of shared words cannot provide that contract.
+
+Serlk's [DPMAIF pre-stop](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_dpmaif.c#L1297-L1313)
+only checks a data interface already started by Linux. Its
+[idle polling](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_dpmaif.c#L1105-L1121)
+logs timeouts without returning a failure to the caller. Even a
+successful poll of those two queues would leave the first handoff
+from LK unverified. Keep the old writer excluded through the last
+CCB header write and the memory barrier.
 
 The standalone ARM64 build still refuses the capability check before
 the first clock request. Both that check and the guard return false.

@@ -1,4 +1,29 @@
 // SPDX-License-Identifier: GPL-2.0-only
+/* Shared by both offline builds. Keep the original write on every
+ * domain. Check its result and read back both bits only on MT6878 MD.
+ */
+static int __maybe_unused
+tinux_md_isolation(struct scpsys *spm, const struct scpsys_domain_data *data,
+                   bool set)
+{
+    struct regmap *map = spm->base;
+    u32 offset = data->ext_buck_iso_offs;
+    u32 mask = data->ext_buck_iso_mask;
+    u32 value;
+    int ret;
+
+    ret = set ? regmap_set_bits(map, offset, mask) :
+                regmap_clear_bits(map, offset, mask);
+    if (data != &mt6878_scpsys_data.domains_data[MT6878_POWER_DOMAIN_MD])
+        return 0;
+    if (ret)
+        return ret;
+    ret = regmap_read(map, offset, &value);
+    if (ret)
+        return ret;
+    return (value & mask) == (set ? mask : 0) ? 0 : -EIO;
+}
+
 /* MT6878 MD only. The Android table names separate enable registers.
  * A matching request and acknowledgement do not prove a DMA drain.
  */

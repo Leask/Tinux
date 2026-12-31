@@ -441,6 +441,9 @@ now checks protection commands and enable levels separately from ACK.
 Five shutdown faults stopped before isolation. Five restart faults
 were detected after power had already been requested. Keep UFS held
 on ambiguous outcomes. The physical recovery path is still open.
+The disposable ARM64 objects and checked KUnit provider share the
+[immediate isolation readback](network.md#checking-md-isolation-before-changing-power).
+Both peer checks in the ARM64 objects still return false.
 
 The [CCB preflight](network.md#preparing-ccb-control-headers-before-handoff) matched
 the handset metadata. The diskless test now uses the pinned header writer.

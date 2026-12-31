@@ -43,36 +43,44 @@ class ModemTest(unittest.TestCase):
             (node / 'no-map').touch()
             (node / 'reg').write_bytes(struct.pack('>QQ', 65536 * i, 65536))
 
-    def test_isolation_experiment_requires_both_writes(self):
-        import ccci_provider as provider
-
+    def isolation_calls(self):
         clear = ('regmap_clear_bits(scpsys->base, pd->data->ext_buck_iso_offs,'
                  '\n\t\t\t\t  pd->data->ext_buck_iso_mask);')
         enable = ('regmap_set_bits(scpsys->base, pd->data->ext_buck_iso_offs,'
                   '\n\t\t\t\tpd->data->ext_buck_iso_mask);')
+        return clear, enable
+
+    def test_isolation_experiment_requires_both_writes(self):
+        import ccci_provider as provider
+
+        clear, enable = self.isolation_calls()
         output = provider.check_isolation(clear + '\n' + enable)
         before, after = output.split('}\n')
-        self.assertIn('test_isolation(scpsys, pd->data, false)', before)
+        self.assertIn('tinux_md_isolation(scpsys, pd->data, false)', before)
         self.assertIn('goto err_pwr_ack;', before)
-        self.assertIn('test_isolation(scpsys, pd->data, true)', after)
+        self.assertIn('tinux_md_isolation(scpsys, pd->data, true)', after)
         self.assertIn('return ret;', after)
         for code in (clear, enable, clear * 2 + enable, clear + enable * 2):
             with self.assertRaisesRegex(ValueError, 'expected one isolation'):
                 provider.check_isolation(code)
 
-    def test_bus_protection_is_checked_at_both_boundaries(self):
-        import ccci_provider as provider
-
+    def provider_calls(self):
         marker = 'static int scpsys_power_on_internal('
-        body = [marker]
+        body = [marker, *self.isolation_calls()]
         for direction, action in (('disable', 'clr'), ('enable', 'set')):
             body.extend([
                 f'\tret = scpsys_bus_protect_{direction}(pd, 0);',
                 f'\telse\n\t\tregmap_write(regmap, bpd->bus_prot_{action}, '
                 'bpd->bus_prot_set_clr_mask);',
             ])
+        return body
+
+    def test_bus_protection_is_checked_at_both_boundaries(self):
+        import ccci_provider as provider
+
+        body = self.provider_calls()
         source = '\n'.join(body)
-        result = provider.check_bus(source)
+        result = provider.checked_provider(source)
         for direction, block in (('disable', 'false'), ('enable', 'true')):
             call = f'ret = scpsys_bus_protect_{direction}(pd, 0);'
             self.assertIn(call + '\n\tif (!ret && pd->data ==', result)
@@ -82,7 +90,21 @@ class ModemTest(unittest.TestCase):
             with self.subTest(key=key):
                 for change in ('', key + '\n' + key):
                     with self.assertRaises(ValueError):
-                        provider.check_bus(source.replace(key, change))
+                        provider.checked_provider(source.replace(key, change))
+
+    def test_board_objects_include_the_checked_callbacks(self):
+        import ccci_provider as provider
+        import ccci_standby as standby
+
+        source = '\n'.join(self.provider_calls())
+        files = {provider.DRIVER: source}
+        with patch.object(provider, 'verified', return_value=files):
+            output = standby.provider(self.root)
+        self.assertTrue(output.startswith(provider.checked_provider(source)))
+        for state in ('true', 'false'):
+            isolation = f'tinux_md_isolation(scpsys, pd->data, {state})'
+            self.assertEqual(output.count(isolation), 1)
+            self.assertEqual(output.count(f'tinux_md_bus(pd, {state})'), 1)
 
     def test_provider_shutdown_substitutions(self):
         import ccci_provider as provider
