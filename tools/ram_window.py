@@ -6,12 +6,18 @@ import subprocess
 from boot_ram import check_file
 from crypt_menu import INSTALL_ONLY
 from titan2_ccci import MODEM, PROBE_TREE
+from titan2_gauge import read_property
 from ufs_inventory import require
 
 TOOLS = Path(__file__).resolve().parent
+CONTROLLER = '/soc@0/syscon@1c001000/power-controller'
+DOMAIN = CONTROLLER + '/power-domain@0'
+LINK = 'mediatek,modem-power-domain'
 MARKER = 'tinux,ram-window'
-KERNEL = '0bee48243909dbd70038c32850ae6b753e4651810395b43d152a727df879f6de'
+KERNEL = 'b46b497a23d0d8130a40a9d679593df4bf9e9166eeab8b15bcf5b14cacdbaa53'
+RESULTS = {'guard': b'lk', 'attach': b'attached', 'off': b'off'}
 TREES = {
+    'attach': 'b1b16026da9b7b449e93583e605b4412e8ba8fca0d47f1d93e1110fcdb6361d1',
     'guard': '9d0a12e70ec057a27c79da6945f665dd6fbf4e2ff3371d7916d7abc4df89acd6',
     'off': '40e8fe60382b5e0adaec3efd77d8ca0a546348731f05e7cc2f781835a601858b',
 }
@@ -26,7 +32,7 @@ def program(mode: str, retention: bytes) -> bytes:
     report = (TOOLS / 'titan2_lpm.sh').read_bytes()
     require(template.count(b'@LPM@') == 1, 'missing sleep report')
     return (template.replace(b'@MODE@', mode.encode())
-            .replace(b'@RESULT@', b'lk' if mode == 'guard' else b'off')
+            .replace(b'@RESULT@', RESULTS[mode])
             .replace(b'@LPM@', report.rstrip())
             .replace(b'@IDLE@', idle.rstrip())
             .replace(b'@READBACK@', anchor + readback.rstrip()))
@@ -36,7 +42,8 @@ def add_entry(menu: bytes, mode: str) -> bytes:
     from titan2_gpu import installed_menu
 
     require(mode in TREES and menu == installed_menu(), 'RAM menu base')
-    title = 'RAM UFS guard' if mode == 'guard' else 'RAM MD power off'
+    title = {'guard': 'RAM UFS guard', 'attach': 'RAM MD attach',
+             'off': 'RAM MD power off'}[mode]
     # The installed loader permits automatic selection on two entries only.
     # Leave Debian highlighted. Never dispatch a lab on a timer.
     return menu.replace(b'TIMEOUT 30\n', b'TIMEOUT 0\n') + (
@@ -51,10 +58,21 @@ def add_entry(menu: bytes, mode: str) -> bytes:
 def make_tree(base: Path, output: Path, mode: str) -> None:
     # The shutdown outcome is unknown. Retain the image identity for
     # offline inspection, but never reproduce that board configuration.
-    require(mode == 'guard', 'only the UFS guard is qualified for packaging')
+    require(mode in ('guard', 'attach'), 'only passive UFS guard profiles')
     check_file(base, PROBE_TREE)
     with output.open('xb') as stream:
         stream.write(base.read_bytes())
+    if mode == 'attach':
+        # Private genpd attachment only. Standard power-domains at probe
+        # would allow platform code to start the domain before CCCI.
+        handle = read_property(base, CONTROLLER, 'phandle', 'u')
+        require(handle == '37', 'unexpected SPM phandle')
+        subprocess.run(['fdtput', '-c', output, DOMAIN], check=True)
+        for key in ('reg', '#power-domain-cells'):
+            subprocess.run(['fdtput', '-t', 'u', output, DOMAIN, key, '0'],
+                           check=True)
+        subprocess.run(['fdtput', '-t', 'u', output, MODEM, LINK, handle, '0'],
+                       check=True)
     subprocess.run(['fdtput', '-t', 's', output, MODEM, MARKER, mode],
                    check=True)
     check_file(output, TREES[mode])

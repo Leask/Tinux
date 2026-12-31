@@ -92,7 +92,7 @@ passive() {
     if [ "$mode" = guard ]; then
         test ! -e "$md/of_node/mediatek,modem-power-domain"
     else
-        test "$mode" = off
+        test "$mode" = attach || test "$mode" = off
         test -e "$md/of_node/mediatek,modem-power-domain"
     fi
 }
@@ -107,9 +107,9 @@ battery() {
     test "$t" -lt 400
 }
 
-# Read as PID 1 after each guard readback. The MD is never attached.
+# Read as PID 1 after each guard readback. The modem remains under LK.
 observe_md() {
-    test "$mode" = guard || return 0
+    if [ "$mode" = off ]; then return 0; fi
     step=md-status-$1
     set -- "$1" /sys/bus/platform/drivers/mtk-power-controller/*/tinux_md_status
     test "$#" = 2

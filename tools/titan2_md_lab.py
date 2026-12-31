@@ -55,6 +55,25 @@ def patch(files: dict[str, str], guard: str, modem: str) -> dict[str, str]:
     return {HEADER: header, HOST: host + '\n' + guard, FSM: fsm}
 
 
+def block_md_switches(code: str) -> str:
+    """Reject MD changes even during early probe and error cleanup."""
+    first = 'static int scpsys_power_on_internal(struct scpsys_domain *pd)'
+    code = replace(code, first, (
+        'static atomic_t tinux_switch_denied = ATOMIC_INIT(0);\n\n' + first))
+    for action in ('on', 'off'):
+        start = code.index('static int scpsys_power_' + action +
+                           '_internal(struct scpsys_domain *pd)\n{')
+        end = code.index('\n}', start)
+        body = code[start:end]
+        decl = '\tint ret;\n\n'
+        barrier = ('\tif (pd->data == &scpsys_domain_data_mt6878['
+                   'MT6878_POWER_DOMAIN_MD]) {\n'
+                   '\t\tatomic_set(&tinux_switch_denied, 1);\n'
+                   '\t\treturn -EPERM;\n\t}\n\n')
+        code = replace(code, body, replace(body, decl, decl + barrier))
+    return code
+
+
 def observer(code: str, monitor: str) -> str:
     probe = 'static int scpsys_probe(struct platform_device *pdev)'
     tail = '\treturn 0;\n\nerr_cleanup_domains:'
@@ -76,7 +95,7 @@ def apply(root: Path) -> None:
     updated = patch(sources, (here / 'ufs_window.c').read_text('utf-8'),
                     (here / 'ccci_window.c').read_text('utf-8'))
     updated[PROVIDER] = observer(
-        sources[PROVIDER], (here / 'md_status.c').read_text('utf-8'))
+        block_md_switches(sources[PROVIDER]), (here / 'md_status.c').read_text('utf-8'))
     for name, text in updated.items():
         (root / name).write_text(text, encoding='utf-8')
 

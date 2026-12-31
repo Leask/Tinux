@@ -84,6 +84,7 @@ def replay(program: Path, native: bool) -> None:
 
     if not native:
         for variant, title in (('guard', 'RAM UFS guard'),
+                               ('attach', 'RAM MD attach'),
                                ('off', 'RAM MD power off')):
             lab = add_entry(normal, variant)
             for boot_mode in (0, 3, 2):

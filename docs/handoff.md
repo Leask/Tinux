@@ -381,3 +381,11 @@ already have changed power. The next step is to establish exclusive
 ownership during the last checks and recovery after a partial switch.
 Keep the [synthetic overlay tests](drivers.md#offline-modem-replay)
 separate from private backup checks. Neither authorizes a live start.
+
+The [notification tests](network.md#distinguishing-domain-notifications-from-hardware-state)
+now distinguish an OFF event after a failed start from a successful
+shutdown. The manual [RAM MD attach](ram-window.md#attaching-the-modem-domain-without-switching-it)
+profile allows only the passive case on a board. It keeps both provider
+and notifier interlocks and the original PLL and UFS checks. Hold the
+two-entry fallback for restoration. The lab driver no longer accepts
+the retired power-off command.

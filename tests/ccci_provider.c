@@ -610,7 +610,12 @@ static void standby(struct kunit *test, struct fixture *f,
 enum path_kind {
     RUNTIME, IN_BAND, MISSING_PATH, LK_GET, STOP, RESTART, CONSUMER,
     JOIN_STOP, EARLY_STOP, LATE_STOP, INVALID_STOP, NEW_HOLDER,
-    FAILED_FLIGHT, FAILED_GATE
+    FAILED_FLIGHT, FAILED_GATE,
+    PASSIVE_STAY, PASSIVE_GET, PASSIVE_NORESUME,
+    PASSIVE_DENIED, PASSIVE_MISSING, PASSIVE_SHARED,
+    PASSIVE_WAKE, PASSIVE_CORRUPT, TRACK_OFF,
+    TRACK_FAIL, TRACK_MISSED, TRACK_LOST_ON,
+    TRACK_RESTART
 };
 
 /* An error on the first Linux get is distinct from a restart after OFF.
@@ -683,6 +688,7 @@ static void isolation_trial(struct kunit *test, struct fixture *f,
     }
 }
 
+#if CHECK_ISO
 static void shutdown_worker(struct work_struct *work)
 {
     struct stop_work *op = container_of(work, struct stop_work, work);
@@ -775,6 +781,9 @@ static void join_stop(struct kunit *test, struct fixture *f,
     KUNIT_EXPECT_EQ(test, o.thaws, 1);
 }
 
+/* TINUX_NOTIFICATIONS */
+#endif
+
 static void exercise(struct kunit *test, enum failure fault,
                      enum path_kind path, enum read_fault read_fault)
 {
@@ -797,7 +806,7 @@ static void exercise(struct kunit *test, enum failure fault,
     /* The handset's LK baseline precedes any power writes. */
     KUNIT_ASSERT_TRUE(test, matches_power(f, true));
     pd = &f->pd.genpd;
-    pd->name = "tinux-test-provider";
+    pd->name = "md";
     pd->power_on = observed_on;
     pd->power_off = observed_off;
     if (MTK_SCPD_CAPS(&f->pd, MTK_SCPD_ACTIVE_WAKEUP))
@@ -821,9 +830,16 @@ static void exercise(struct kunit *test, enum failure fault,
     KUNIT_EXPECT_EQ(test, ret, 0);
     if (!ret) {
         pm_runtime_enable(dev);
-        if (CHECK_ISO && path >= JOIN_STOP)
+#if CHECK_ISO
+        if (path >= TRACK_OFF)
+            observe_transition(test, f, dev, path);
+        else if (path >= PASSIVE_STAY)
+            passive_trial(test, f, dev, path);
+        else if (path >= JOIN_STOP)
             join_stop(test, f, dev, path);
-        else if (path == CONSUMER)
+        else
+#endif
+        if (path == CONSUMER)
             consumer(test, f, dev, fault, read_fault);
         else if (path == LK_GET || path == STOP || path == RESTART)
             isolation_trial(test, f, dev, fault, path);
@@ -892,6 +908,19 @@ PROVIDER_TEST(consumer_flight, FLIGHT_ERROR, CONSUMER, VALID)
 PROVIDER_TEST(consumer_gate, GATE_ERROR, CONSUMER, VALID)
 
 #if CHECK_ISO
+PROVIDER_TEST(passive_stay, NO_FAULT, PASSIVE_STAY, VALID)
+PROVIDER_TEST(passive_get, NO_FAULT, PASSIVE_GET, VALID)
+PROVIDER_TEST(passive_noresume, NO_FAULT, PASSIVE_NORESUME, VALID)
+PROVIDER_TEST(passive_denied, NO_FAULT, PASSIVE_DENIED, VALID)
+PROVIDER_TEST(passive_missing, NO_FAULT, PASSIVE_MISSING, VALID)
+PROVIDER_TEST(passive_shared, NO_FAULT, PASSIVE_SHARED, VALID)
+PROVIDER_TEST(passive_wake, NO_FAULT, PASSIVE_WAKE, VALID)
+PROVIDER_TEST(passive_corrupt, NO_FAULT, PASSIVE_CORRUPT, VALID)
+PROVIDER_TEST(track_off, NO_FAULT, TRACK_OFF, VALID)
+PROVIDER_TEST(track_fail, NO_FAULT, TRACK_FAIL, VALID)
+PROVIDER_TEST(track_missed, NO_FAULT, TRACK_MISSED, VALID)
+PROVIDER_TEST(track_lost_on, NO_FAULT, TRACK_LOST_ON, VALID)
+PROVIDER_TEST(track_restart, NO_FAULT, TRACK_RESTART, VALID)
 PROVIDER_TEST(worker_join, NO_FAULT, JOIN_STOP, VALID)
 PROVIDER_TEST(worker_revoke, NO_FAULT, EARLY_STOP, VALID)
 PROVIDER_TEST(worker_committed, NO_FAULT, LATE_STOP, VALID)
@@ -946,6 +975,19 @@ static struct kunit_case cases[] = {
     KUNIT_CASE(consumer_flight),
     KUNIT_CASE(consumer_gate),
 #if CHECK_ISO
+    KUNIT_CASE(passive_stay),
+    KUNIT_CASE(passive_get),
+    KUNIT_CASE(passive_noresume),
+    KUNIT_CASE(passive_denied),
+    KUNIT_CASE(passive_missing),
+    KUNIT_CASE(passive_shared),
+    KUNIT_CASE(passive_wake),
+    KUNIT_CASE(passive_corrupt),
+    KUNIT_CASE(track_off),
+    KUNIT_CASE(track_fail),
+    KUNIT_CASE(track_missed),
+    KUNIT_CASE(track_lost_on),
+    KUNIT_CASE(track_restart),
     KUNIT_CASE(worker_join),
     KUNIT_CASE(worker_revoke),
     KUNIT_CASE(worker_committed),

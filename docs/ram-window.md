@@ -1,6 +1,6 @@
 # Titan 2 RAM tests for UFS and the LK modem
 
-**Only the UFS guard is available for board builds.** The [shutdown
+**Board builds allow only passive guard and attach tests.** The [shutdown
 attempt](#handset-shutdown-attempt) has no confirmed outcome. The board
 builder rejects that profile. Do not flash an old copy. Retain the
 verified two-entry probe and its matching public key on the recovery Mac.
@@ -17,9 +17,10 @@ nonzero sample does not establish standby current or long-term reliability.
 | Manual third entry | Modem state | Expected evidence |
 | --- | --- | --- |
 | RAM UFS guard | Remains under LK control. No MD power domain in the test DTB. | `TINUX_WINDOW_OK guard`, two verified direct reads, both `TINUX_MD` samples and `TINUX_RAM_OK guard` |
+| RAM MD attach | Adds the Linux consumer and prevents MD power transitions. | `TINUX_WINDOW_OK attach`, unchanged LK observations, paired sleep counters, both direct reads and `TINUX_RAM_OK attach` |
 | RAM MD power off (retired) | Conditional takeover of an already powered modem, then one shutdown. | `TINUX_WINDOW_OK off`, two verified direct reads and `TINUX_RAM_OK off` |
 
-The retired image mapped power domain 0 only in its RAM DTB. The pinned
+The retired image let the RAM driver switch power domain 0. The pinned
 [MediaTek controller](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h)
 registers it as default-off even when LK has powered the hardware. Taking
 a runtime reference can execute power-on writes. An unreadable or cleared
@@ -77,7 +78,8 @@ UFS drain code with synthetic devices and no physical storage.
    not reuse the patched source for a release build.
 2. Use the normal installed native loader, never an emulated loader. Add
    `--ram-window guard` to the existing `--ccci-probe` board build with the
-   lab kernel. Keep the shutdown fixture in simulation only. Keep the
+   lab kernel. To test passive domain attachment instead, choose
+   `--ram-window attach`. Keep the shutdown fixture in simulation only. Keep the
    encrypted initramfs and extend it only with the
    test PID 1. The normal Debian DTB and Rescue DTB must match the probe
    build. Inspect both separately before signing.
@@ -90,7 +92,7 @@ UFS drain code with synthetic devices and no physical storage.
 
 ## Observing LK power without taking ownership
 
-Select only the manual RAM guard for this test. Its provider uses the
+The unattached guard uses the
 [existing MT6878 access controllers](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-pm-domains.c#L2006-L2045)
 and the [MD entry in Serlk's table](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L198-L230).
 It does not register an MD domain or call runtime PM. The probe only
@@ -137,6 +139,44 @@ of ACK after resume, alongside the original RAM tests. All 20 RAM
 cases matched the entire virtual user LUN with zero writes. The two
 sets of virtual tests covered 22 RAM-suite boots and 12 retention
 boots. The virtual kernel uses synthetic PM responses.
+
+## Attaching the modem domain without switching it
+
+`RAM MD attach` follows the [private domain attachment](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L1006-L1062)
+used by Serlk. Its DTB adds MD domain zero and the CCCI-specific
+`mediatek,modem-power-domain` link. There is no platform
+`power-domains` link, transport setup, SIM pin change or start command.
+The RAM kernel rejects both MD power operations in the MediaTek
+controller before any regulator or bus changes, including during probe
+and cleanup. It also registers a Linux power-domain notifier at the
+CCCI device. Any transition attempt invalidates the trial.
+
+The two layers deliberately expect different initial states. Linux
+starts with one suspended consumer in a logical OFF domain. LK has
+already left the modem physically powered. Both sets of checks have to
+pass. The guard requires the active wake flag, an isolated domain with
+one device, no outstanding runtime references, and no attempted switch.
+It drains runtime PM before taking the UFS locks, checks again inside
+the storage window, and re-enables runtime PM on every return path.
+The notifier stays installed over suspend. No storage lock is held
+while sleeping.
+
+The expected markers are `TINUX_WINDOW_OK attach`, the normal two
+`TINUX_MD` observations, two direct readbacks and `TINUX_RAM_OK attach`.
+A rejection before sleep does not qualify as a sleep result. Stop after
+one attempt and restore the matching two-entry probe. A passed run
+shows whether private attachment alone changes the sleep path. It
+cannot qualify a power cycle, prove a safe retry or measure standby
+current.
+
+The ARM64 guest ran 27 boots for this profile and 12 for the encrypted
+retention suite. All 25 RAM cases reported zero writes and matched the
+entire synthetic user LUN byte for byte. The five attachment cases
+covered success, a busy domain, a transition attempt, an unexpected
+EMI protection bit and a changed state after resume. The signed lab
+image was checked against the previous two-entry image for identical
+normal DTB, Debian and rescue scripts. These offline checks do not
+establish how the modem responds on the handset.
 
 ## Handset LK status comparison
 

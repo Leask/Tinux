@@ -5,11 +5,16 @@ import re
 
 from boot_ram import extend
 from crypt_menu import extension, menu, pack
-from ram_window import program
+from ram_window import RESULTS, program
 from retention_qemu import retention_probe
 from ufs_inventory import require
 
 CASES = {
+    'ram-attach': ('attach', b'TINUX_RAM_OK attach'),
+    'ram-attach-busy': ('attach', b'TINUX_REJECT window'),
+    'ram-attach-event': ('attach', b'TINUX_REJECT wake'),
+    'ram-attach-emi': ('attach', b'TINUX_REJECT md-status-before'),
+    'ram-attach-change': ('attach', b'TINUX_REJECT md-status-after'),
     'ram-guard': ('guard', b'TINUX_RAM_OK guard'),
     'ram-md-missing': ('guard', b'TINUX_REJECT md-status-before'),
     'ram-md-partial': ('guard', b'TINUX_REJECT md-status-before'),
@@ -97,7 +102,8 @@ def fixture(phase: str) -> bytes:
     sample = 'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0'
     bank = '/run/banks/spm/tinux_md_status'
     if phase != 'ram-md-missing':
-        value = sample.replace('emi=0', 'emi=1') if phase == 'ram-md-partial' else sample
+        partial = phase in ('ram-md-partial', 'ram-attach-emi')
+        value = sample.replace('emi=0', 'emi=1') if partial else sample
         setup += f"mkdir -p /run/banks/spm\necho '{value}' > {bank}\n"
     if phase in ('ram-apu-delay', 'ram-apu-timeout'):
         setup += 'echo none > "$apu"\n'
@@ -138,12 +144,14 @@ echo busy > "$apu"
         wake = wake.replace('26m_off_ticks 0', '26m_off_ticks 466944')
         wake = wake.replace('vcore_off_ticks 0', 'vcore_off_ticks 311296')
         wake = wake.replace('deepest 0', 'deepest 1')
-    if phase == 'ram-md-changed':
+    if phase in ('ram-md-changed', 'ram-attach-change'):
         value = sample.replace('ack=1', 'ack=0')
         wake += f"echo '{value}' > {bank}\n"
-    if phase == 'ram-returned':
+    if phase in ('ram-returned', 'ram-attach-event'):
         wake += 'echo lk > "$md/tinux_window"\n'
-    status = 'unknown' if phase == 'ram-denied' else 'lk' if mode == 'guard' else 'off'
+    status = RESULTS[mode].decode()
+    if phase in ('ram-denied', 'ram-attach-busy'):
+        status = 'unknown'
     for old, new in (
         ('test ! -e /tinux-virtual', 'test -f /tinux-virtual'),
         ('    sleep 5\n', ''),
@@ -206,12 +214,13 @@ def verify_window(phase: str, report: bytes) -> None:
             b'TINUX_USERDATA_RW' not in report and
             b'Enter passphrase' not in report and
             b'TINUX_DISK_HANDOFF' not in report, 'RAM stop condition')
-    success = phase in ('ram-guard', 'ram-off', 'ram-apu-delay')
+    success = phase in ('ram-guard', 'ram-attach', 'ram-off', 'ram-apu-delay')
     require(report.count(b'TINUX_RAM_OK') == int(success) and
             report.count(b'TINUX_REJECT') == int(not success),
             'unexpected RAM result')
-    paired = success or phase in ('ram-stale', 'ram-idle', 'ram-md-changed')
-    returned = paired or phase == 'ram-returned'
+    paired = success or phase in ('ram-stale', 'ram-idle', 'ram-md-changed',
+                                   'ram-attach-change')
+    returned = paired or phase in ('ram-returned', 'ram-attach-event')
     attempted = returned or phase == 'ram-refused'
     ready = phase not in ('ram-apu-stopped', 'ram-apu-timeout')
     entered = ready and phase not in ('ram-rtc-busy', 'ram-prior',
@@ -220,12 +229,13 @@ def verify_window(phase: str, report: bytes) -> None:
     verify_progress(report, attempted, returned)
     require(report.index(expected) < report.index(b'POWER OFF IN 25s'),
             'RAM result after shutdown prompt')
+    allowed = entered and phase not in ('ram-denied', 'ram-attach-busy')
     checkpoints = [
         (b'TINUX_RAM_APU_WAIT', True),
         (b'TINUX_RAM_APU_READY', ready),
         (b'TINUX_RAM_BATTERY_OK', ready),
         (b'TINUX_WINDOW_BEGIN', entered),
-        (b'TINUX_WINDOW_OK', entered and phase != 'ram-denied'),
+        (b'TINUX_WINDOW_OK', allowed),
         (b'TINUX_RAM_SLEEP', attempted),
         (b'TINUX_RAM_SUSPEND_RETURN', returned),
     ]
@@ -247,18 +257,20 @@ def verify_window(phase: str, report: bytes) -> None:
     require(b'TINUX_FAKE_RTC ' + saved + b'end' in report.splitlines(),
             'alarm lost or left armed')
     reads = report.count(b'TINUX_UFS_READBACK_OK')
-    first = entered and phase not in ('ram-denied', 'ram-corrupt')
+    first = allowed and phase != 'ram-corrupt'
     require(reads == int(first) + int(paired), 'wrong readback count')
 
     observations = [s for s in report.splitlines() if s.startswith(b'TINUX_MD ')]
     wanted = []
     good = b'req=1 ack=1 iso=0 infra1=0 infra=0 emi=0'
-    if (CASES[phase][0] == 'guard' and first
+    if (CASES[phase][0] != 'off' and first
             and phase not in ('ram-apu-alarm', 'ram-md-missing')):
-        before = good.replace(b'emi=0', b'emi=1') if phase == 'ram-md-partial' else good
+        partial = phase in ('ram-md-partial', 'ram-attach-emi')
+        before = good.replace(b'emi=0', b'emi=1') if partial else good
         wanted.append(b'TINUX_MD before ' + before)
         if paired:
-            after = good.replace(b'ack=1', b'ack=0') if phase == 'ram-md-changed' else good
+            changed = phase in ('ram-md-changed', 'ram-attach-change')
+            after = good.replace(b'ack=1', b'ack=0') if changed else good
             wanted.append(b'TINUX_MD after ' + after)
     require(observations == wanted, 'wrong modem observation')
     if success:

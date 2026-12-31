@@ -1165,6 +1165,44 @@ A live handoff would still need exclusive ownership through the last
 hardware operation and a recovery path for partial failure. Neither a
 safe retry nor cellular registration or deep sleep has been established.
 
+#### Distinguishing domain notifications from hardware state
+
+In the [pinned genpd core](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/core.c)
+a failed power-on can end in an OFF notification. A failed power-off
+can end in ON. Neither event identifies the operation on its own.
+The [notification tests](../tests/ccci_notify.h) register a notifier
+on a synthetic, single-consumer domain. The observer requires a single
+`PRE_OFF → OFF` sequence on the initiating task for the synchronous
+put. Extra references can suppress the callback entirely. A later
+`PRE_ON → ON` invalidates an otherwise successful observation.
+Only the clean case releases the simulated storage hold.
+
+The [RAM rehearsal](ram-window.md#attaching-the-modem-domain-without-switching-it)
+uses a different notifier. It denies all transitions. The checked suite
+uses the actual passive notifier and runtime PM guard from
+[the lab CCCI code](../tools/ccci_window.c). In the diskless guest a
+competing resume-and-get returned `-EACCES` while runtime PM was disabled.
+A no-resume reference can still increment the count. The guard rejects
+that case and leaves the reference to its owner. Runtime PM is restored
+after failure, including a simulated storage timeout. A request outside
+this interval is rejected by the notifier and invalidates the run.
+
+These observations are bounded to a single test device. Linux
+[runtime PM](https://docs.kernel.org/power/runtime_pm.html#c.pm_runtime_disable)
+may service a pending resume while disabling PM. This API does not lock
+out other domain consumers, platform firmware or direct hardware users.
+A future active implementation must retain the provider checks and
+keep the domain stable until verified clock readback. No simulated
+event authorizes a retry after a partial transition.
+
+The diskless suite ran 63 checked, 43 reference and 48 supporting
+cases with one and four ARM64 virtual CPUs. This includes eight passive
+checks and five notification traces in the checked kernel. The generator
+requires `tools/ccci_window.c` and `tests/ccci_notify.h` with the checkout
+layout intact. The notification trace uses a separate test-only
+observer that permits simulated transitions. Only the passive denial
+path is in the lab kernel.
+
 #### Keeping the modem domain on during sleep
 
 The [MT6878 domain description](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L198-L230)

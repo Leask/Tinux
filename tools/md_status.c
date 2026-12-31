@@ -8,6 +8,8 @@ struct tinux_md_sample {
     u32 protection[3];
 };
 
+static bool tinux_md_attached;
+
 /* Use the existing access controllers. Never acquire an MD reference. */
 static int tinux_md_read(struct scpsys *spm, struct tinux_md_sample *sample)
 {
@@ -17,7 +19,8 @@ static int tinux_md_read(struct scpsys *spm, struct tinux_md_sample *sample)
     int ret;
 
     if (soc != &mt6878_scpsys_data || !spm->bus_prot ||
-        spm->domains[MT6878_POWER_DOMAIN_MD])
+        !!spm->domains[MT6878_POWER_DOMAIN_MD] != tinux_md_attached ||
+        atomic_read(&tinux_switch_denied))
         return -ENODEV;
     md = &soc->domains_data[MT6878_POWER_DOMAIN_MD];
     ret = regmap_read(spm->base, md->ctl_offs, &value);
@@ -85,25 +88,28 @@ static void tinux_md_register(struct scpsys *spm)
 {
     struct device *dev = spm->dev;
     struct device_node *md;
-    bool guard;
+    bool guard, attached;
 
     if (spm->soc_data != &mt6878_scpsys_data ||
         !of_machine_is_compatible("unihertz,titan2") ||
         !strstr(saved_command_line, " rdinit=/tinux-ram-test ") ||
         !of_property_present(dev->of_node, "access-controllers") ||
-        spm->domains[MT6878_POWER_DOMAIN_MD] || dev_get_drvdata(dev))
+        dev_get_drvdata(dev))
         return;
     md = of_find_node_by_path("/soc@0/mddriver@d180000");
     if (!md)
         return;
+    attached = !!spm->domains[MT6878_POWER_DOMAIN_MD];
     guard = of_device_is_available(md) &&
             of_device_is_compatible(md, "mediatek,mt6878-ccci") &&
-            of_property_match_string(md, "tinux,ram-window", "guard") == 0 &&
+            of_property_match_string(md, "tinux,ram-window",
+                                     attached ? "attach" : "guard") == 0 &&
             !of_property_present(md, "power-domains") &&
-            !of_property_present(md, "mediatek,modem-power-domain");
+            of_property_present(md, "mediatek,modem-power-domain") == attached;
     of_node_put(md);
     if (!guard)
         return;
+    tinux_md_attached = attached;
     /* Never fail provider probe. PID 1 rejects a missing observation. */
     dev_set_drvdata(dev, spm);
     if (devm_device_add_group(dev, &tinux_md_group))

@@ -34,6 +34,25 @@ class WindowTest(unittest.TestCase):
                            check=True, input=source.encode())
             subprocess.run([out], check=True, timeout=5)
 
+    def test_lab_blocks_modem_power(self):
+        from titan2_md_lab import block_md_switches
+
+        parts = [
+            f'static int scpsys_power_{op}_internal(struct scpsys_domain *pd)'
+            '\n{\n\tint ret;\n\n\tCHANGE();\n}\n' for op in ('on', 'off')
+        ]
+        for broken in (parts[:1], parts[1:], parts + parts):
+            with self.assertRaises(ValueError):
+                block_md_switches(''.join(broken))
+        patched = block_md_switches(''.join(parts))
+        for body in patched.split('static int scpsys_power_')[1:]:
+            self.assertLess(body.index('return -EPERM;'), body.index('CHANGE'))
+        body = (TOOLS / 'ccci_window.c').read_text()
+        for forbidden in ('pm_runtime_put', 'pm_runtime_get',
+                          'pm_runtime_resume', 'mtk_ccci_sip(',
+                          'mtk_ccci_topckgen_md_clk(', 'regmap_write'):
+            self.assertNotIn(forbidden, body)
+
     def test_faults(self):
         harness = Path(__file__).with_name('ram_window.c').read_text()
         host = (TOOLS / 'ufs_window.c').read_text()
@@ -118,7 +137,7 @@ class WindowTest(unittest.TestCase):
 
         base = installed_menu()
         retention = (TOOLS / 'ufs_retention.sh').read_bytes()
-        for mode in ('guard', 'off'):
+        for mode in ('guard', 'attach', 'off'):
             entries = add_entry(base, mode)
             self.assertEqual(entries.count(b'\nLABEL '), 3)
             self.assertTrue(entries.startswith(

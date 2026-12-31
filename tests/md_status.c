@@ -76,6 +76,8 @@ static int regmap_read(struct regmap *map, u32 offset, u32 *out)
     return 0;
 }
 
+static int tinux_switch_denied;
+#define atomic_read(value) (*(value))
 /* TINUX_STATUS */
 
 static int observe(const char *expected)
@@ -101,7 +103,14 @@ int main(void)
     pid = 1;
     fixture.domains[0] = 1;
     assert(observe(NULL) == -ENODEV && !calls);
+    tinux_md_attached = true;
+    observe("req=1 ack=1 iso=0 infra1=0 infra=0 emi=0\n");
+    tinux_switch_denied = 1;
+    assert(observe(NULL) == -ENODEV && !calls);
+    tinux_switch_denied = 0;
     fixture.domains[0] = 0;
+    assert(observe(NULL) == -ENODEV && !calls);
+    tinux_md_attached = false;
     fixture.bus_prot_index[5] = 1;
     assert(observe(NULL) == -ENODEV && calls == 4);
     fixture.bus_prot_index[5] = 2;

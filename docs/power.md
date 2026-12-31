@@ -610,6 +610,18 @@ Standby energy savings remain unmeasured.
   a missing downstream UFS I/O hold during that change. Account for
   both the encrypted root and swap before considering it.
 
+### What the upstream low-power comparison measures
+
+Serlk's [short s2idle report](https://github.com/Serlk/titan2-docs/blob/main/docs/STATUS.md)
+records 74–83% residency across seven short sleeps. It does not give
+the modem state for each run or a standby current. Its
+[test script](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/t2-s2idle-test)
+defaults to leaving the radio alone. With `MODEM=off` it asks an
+already managed modem to enter low power and later asks it to return.
+The CCCI handoff and the subsequent radio policy are separate steps.
+Reproduce a managed low-power comparison only after a verified start
+and an independent wake test. Keep the PLL abort guard enabled.
+
 ### Passive CCCI sleep result
 
 With only the [modem probe](network.md#passive-modem-probe) added,

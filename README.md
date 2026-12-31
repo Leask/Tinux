@@ -161,6 +161,8 @@ checks both sides of sleep without taking modem ownership.
 The [handset comparison](docs/ram-window.md#handset-lk-status-comparison)
 found the same state before and after 19.619 seconds of sleep. Both
 clock-off counters remained zero.
+A new [passive attachment trial](docs/ram-window.md#attaching-the-modem-domain-without-switching-it)
+adds a Linux power-domain consumer and denies modem power changes.
 Cellular service remains untested.
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

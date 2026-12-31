@@ -76,6 +76,20 @@ def shutdown(fsm: str, checked: bool) -> str:
             '\t\treturn -EIO;' + block[end:])
 
 
+def notifications() -> str:
+    """Run the same passive notifier and PM guard in the test kernel."""
+    here = Path(__file__).resolve().parent
+    window = (here.parent / 'tools/ccci_window.c').read_text()
+    start = window.index('static atomic_t tinux_md_event')
+    end = window.index('/* One platform MD,', start)
+    fragment = window[start:end]
+    fixture = (here / 'ccci_notify.h').read_text()
+    marker = '/* TINUX_PASSIVE_GATE */'
+    if fixture.count(marker) != 1:
+        raise ValueError('expected a single passive guard insertion point')
+    return fixture.replace(marker, fragment)
+
+
 def source(root: Path, checked: bool = False) -> str:
     """Verify the callback bodies and the three headers of the domain table."""
     files = {}
@@ -126,6 +140,10 @@ def source(root: Path, checked: bool = False) -> str:
     if template.count(stop) != 1:
         raise ValueError('expected a single shutdown insertion point')
     template = template.replace(stop, shutdown(fsm, checked))
+    notify = '/* TINUX_NOTIFICATIONS */'
+    if template.count(notify) != 1:
+        raise ValueError('expected a single notification insertion point')
+    template = template.replace(notify, notifications() if checked else '')
     callbacks = '\n'.join(blocks)
     if checked:
         callbacks = check_isolation(callbacks)
