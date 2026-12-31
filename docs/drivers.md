@@ -421,6 +421,10 @@ firmware, memory or interrupts. Keep all seven files off the handset.
 - [x] [Inject completed writes between checks](network.md#a-peer-write-between-two-checks)
   in both rings and the CCB header, including a write that restores
   the original value. Only the diskless model provides exclusion.
+- [x] Match [MD and APU handshakes, oscillator votes and PLLs](power.md#modem-and-apu-handshakes-on-the-passive-handset)
+  to the same passive suspend on the handset.
+- [x] Check [MD bus protection writes and enable levels](network.md#checking-the-request-behind-each-protection-ack)
+  separately from the ACK in both directions in diskless KUnit.
 - [ ] Check peer activity, device removal and failure recovery with
   storage still held. Keep the board driver passive.
 - [x] Compare [all 15 LPM defaults](power.md#passive-profile-and-platform-readback)

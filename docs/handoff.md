@@ -432,6 +432,16 @@ captured one 17.878 s MCUSYS interval and state 5 callbacks on all eight
 CPUs. Both off times stayed zero. The `--power-path` comparison matched.
 Use this interval for the passive control. Do not change masks or clock
 ownership based on a snapshot.
+The [handoff reader](power.md#modem-and-apu-handshakes-on-the-passive-handset)
+matched the same interval. AP had no MD clock request. Four MD
+oscillator inputs requested full power at both boundaries. The APU
+ARE ACK was high in both samples. None measures continuous activity.
+The [provider test](network.md#checking-the-request-behind-each-protection-ack)
+now checks protection commands and enable levels separately from ACK.
+Five shutdown faults stopped before isolation. Five restart faults
+were detected after power had already been requested. Keep UFS held
+on ambiguous outcomes. The physical recovery path is still open.
+
 The [CCB preflight](network.md#preparing-ccb-control-headers-before-handoff) matched
 the handset metadata. The diskless test now uses the pinned header writer.
 The [queue replay](network.md#delaying-shared-queue-writes) now delays

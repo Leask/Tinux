@@ -411,6 +411,85 @@ PLL_NAMES = {1: 'mmpll', 2: 'ufspll', 3: 'msdcpll', 4: 'univpll'}
 EMI_NOTE = ' (emi0 on: the SPM powers it down itself)'
 
 
+# Serlk logs these on either side of sleep. The wake PLL snapshot comes
+# after restoring clocks. It cannot be used to infer sleep residency.
+HANDSHAKE = ', MD source / APU handshake: '
+OSCILLATOR = ', SRCLKEN_RC: '
+PLL = ', APMIXED: '
+HANDOFF_RECORDS = ('entry' + REQUESTS, 'entry' + OSCILLATOR,
+                   'entry' + CLOCKS, 'entry' + DOMAINS, BLOCKERS,
+                   'entry' + PLL, 'entry' + HANDSHAKE, 'wake up by ',
+                   'wake up' + REQUESTS, 'wake up' + OSCILLATOR,
+                   'wake up' + CLOCKS, 'wake up' + DOMAINS,
+                   'wake up' + HANDSHAKE, 'wake up' + PLL)
+RC_NAMES = ('suspend', 'md1', 'md2', 'md3', 'mdrf', 'mmw', 'gps', 'bt',
+            'wf', 'mcu', 'co-ant', 'nfc', 'suspend-rsv', 'ufs')
+APU_WARNING = ('; APU_ARE_ACK is set: the SPM will wait for the APU, '
+               'which has not reached its deep idle')
+
+
+def handshake_report(line: str, phase: str) -> str:
+    """Cross-check the decoded values against the two sampled words."""
+    fields = re.fullmatch(
+        r'AP_MDSRC_REQ 0x([0-9a-f]{8}) \(req ([01]) ack ([01]) wait ([01])\), '
+        r'SPM2MD_SWITCH_CTRL 0x[0-9a-f]{8}, RC_SPM_CTRL 0x[0-9a-f]{8}, '
+        r'SPM2APU_CON 0x([0-9a-f]{8}) \(ARE_REQ ([01]) ARE_ACK ([01]) '
+        r'ACTIVE ([01]) VCORE_OFF_ISO ([01]) SRAM_MUX ([01])\)(.*)', line)
+    if not fields:
+        raise ValueError('invalid MD or APU handshake')
+    md, apu = int(fields[1], 16), int(fields[5], 16)
+    values = [(md >> bit) & 1 for bit in (0, 4, 8)]
+    values += [(apu >> bit) & 1 for bit in (4, 8, 9, 1, 0)]
+    warning = APU_WARNING if phase == 'entry' and values[4] else ''
+    shown = [int(fields[i]) for i in (2, 3, 4, 6, 7, 8, 9, 10)]
+    if values != shown or fields[11] != warning:
+        raise ValueError('inconsistent MD or APU handshake')
+    return (f'{phase}_mdsrc req {values[0]} ack {values[1]} wait {values[2]} '
+            f'apu_req {values[3]} apu_ack {values[4]} active {values[5]} '
+            f'vcore_iso {values[6]} sram_mux {values[7]}')
+
+
+def oscillator_report(line: str, phase: str) -> str:
+    """Return the MD-related full-power votes and counts only."""
+    fields = re.fullmatch(
+        r'fsm 0x([0-9a-f]{8}) \(DCXO request (yes|no)\), cmd 0x[0-9a-f]{8}, '
+        r'latched 0x[01][0-9a-f]{3}; FPM requests: ([a-z0-9,-]+); '
+        r'software FPM: ([a-z0-9,-]+); software mode: ([a-z0-9,-]+)', line)
+    if (not fields or len(line) >= 255 or
+            bool(int(fields[1], 16) & 8) != (fields[2] == 'yes')):
+        raise ValueError('invalid oscillator report')
+    result = [phase + '_dcxo', fields[2]]
+    for label, text in zip(('fpm', 'sw_fpm', 'sw_mode'), fields.groups()[2:],
+                           strict=True):
+        names = [] if text == 'none' else text.split(',')
+        if names != [v for v in RC_NAMES if v in names]:
+            raise ValueError('invalid oscillator requester')
+        md = [v for v in names if v.startswith('md')]
+        result.extend((label, ','.join(md) or 'none', 'total', str(len(names))))
+    return ' '.join(result)
+
+
+def pll_report(line: str, phase: str) -> str:
+    fields = re.fullmatch(
+        r'PLL_EN 0x([0-9a-f]{3,8}) RSTB 0x[0-9a-f]{1,8}, CON0 bit 0: '
+        r'univpll ([01]) mmpll ([01]) msdcpll ([01]) ufspll ([01])'
+        r'( \(set: counted by TF-A as a running PLL\))?; voter: '
+        r'(?:not mapped|AP enable votes 0x[0-9a-f]{3,8}, reset-bar votes '
+        r'0x[0-9a-f]{1,8}, done 0x[0-9a-f]{3,8} 0x[0-9a-f]{1,8})', line)
+    if not fields:
+        raise ValueError('invalid PLL report')
+    enable = int(fields[1], 16)
+    names = ('univpll', 'mmpll', 'msdcpll', 'ufspll')
+    clocked = [name for name, bit in zip(names, (5, 3, 4, 2), strict=True)
+               if enable & (1 << bit)]
+    con = [name for i, name in enumerate(names, 2) if fields[i] == '1']
+    if bool(con) != bool(fields[6]):
+        raise ValueError('inconsistent PLL report')
+    return (f'{phase}_pll enabled ' + (','.join(clocked) or 'none')
+            + ' con0 ' + (','.join(con) or 'none')
+            + f' sleep_pattern {int(enable == 0x3c0)}')
+
+
 def domain_names(bits: int) -> str:
     names = []
     for bit in range(64):
@@ -555,7 +634,7 @@ def history(seq: int, records: tuple[str, ...]) -> dict[str, str]:
     pattern = re.escape(DEVICE) + '(' + '|'.join(map(re.escape, records)) + ')'
     size = len(records) * seq
     # One extra match detects duplicates. The driver logs no sequence
-    # number, so the last five messages alone cannot identify a trial.
+    # number, so the last group alone cannot identify a trial.
     log = subprocess.run(
         ['/usr/bin/journalctl', '--boot=0', '--dmesg', '--quiet', '--no-pager',
          '--output=cat', '--reverse', f'--lines={size + 1}',
@@ -574,9 +653,11 @@ def history(seq: int, records: tuple[str, ...]) -> dict[str, str]:
 
 
 def clock_gates(entry: str, wake: str, seq: int, *,
-                power: bool = False) -> list[str]:
+                power: bool = False, handoff: bool = False) -> list[str]:
     """Only correlate complete, current-boot logs with the latest LPM pair."""
-    rows = history(seq, POWER_RECORDS if power else RECORDS)
+    power = power or handoff
+    records = POWER_RECORDS if power else RECORDS
+    rows = history(seq, HANDOFF_RECORDS if handoff else records)
     for phase, record in (('entry', entry), ('wake up', wake)):
         message = rows[phase + REQUESTS]
         expected = (field(record, 'spm_honours') + '; masked: '
@@ -602,13 +683,17 @@ def clock_gates(entry: str, wake: str, seq: int, *,
         result.extend(gate_names(gates, phase))
         if power:
             result.extend(domain_report(rows[label + DOMAINS], gates, phase))
+        if handoff:
+            result.append(handshake_report(rows[label + HANDSHAKE], phase))
+            result.append(oscillator_report(rows[label + OSCILLATOR], phase))
+            result.append(pll_report(rows[label + PLL], phase))
     if power:
         result.extend(firmware_report(rows[BLOCKERS]))
     return result
 
 
 def last_platform(seq: int, *, gates: bool = False,
-                  power: bool = False) -> str:
+                  power: bool = False, handoff: bool = False) -> str:
     """Recover only the named platform pair from the current boot."""
     with stage('last sequence'):
         initial = counts()
@@ -619,9 +704,11 @@ def last_platform(seq: int, *, gates: bool = False,
         wake = (LPM / 'last_wake').read_text()
         extra = constraints(entry, wake, seq)
         report = platform_report(seq)
-    if gates or power:
-        with stage('power path history' if power else 'clock gate history'):
-            extra.extend(clock_gates(entry, wake, seq, power=power))
+    if gates or power or handoff:
+        label = 'power path history' if power else 'clock gate history'
+        with stage('handoff history' if handoff else label):
+            extra.extend(clock_gates(entry, wake, seq, power=power,
+                                     handoff=handoff))
     with stage('last sequence changed'):
         if counts() != initial:
             raise ValueError
@@ -680,7 +767,11 @@ if __name__ == '__main__':
                         help='match filtered kernel messages to --last-seq')
     parser.add_argument('--power-path', action='store_true',
                         help='also match power domains and BL31 clock reports')
+    parser.add_argument('--handoff', action='store_true',
+                        help='include power path, MD/APU, oscillator and PLL')
     args = parser.parse_args()
+    if args.handoff and args.last_seq is None:
+        parser.error('--handoff requires --last-seq')
     if args.power_path and args.last_seq is None:
         parser.error('--power-path requires --last-seq')
     if args.clock_gates and args.last_seq is None:
@@ -694,7 +785,7 @@ if __name__ == '__main__':
             print('LPM defaults match and CPU counters are readable')
         elif args.last_seq is not None:
             print(last_platform(args.last_seq, gates=args.clock_gates,
-                                power=args.power_path))
+                                power=args.power_path, handoff=args.handoff))
         else:
             print(observe(profile=args.profile))
     except Incomplete as exc:

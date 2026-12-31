@@ -1115,3 +1115,50 @@ requests from `cg_check` and `md`. At wake `mcupm` also requested
 26 MHz. No CPU missed the callback in this interval. Keep this as
 the passive control for a future radio-off or READY comparison.
 It does not identify a sole blocker or establish peer inactivity.
+
+### Modem and APU handshakes on the passive handset
+
+The [reader](../tools/titan2_md_sleep.py) accepts `--last-seq N --handoff`
+for the latest platform sequence in the current boot. It includes
+`--power-path` and pairs 14 ordered kernel messages per sequence.
+It rejects missing, extra and reordered records, inconsistent bit
+decodes and oscillator lines that reach the kernel buffer limit.
+It reports selected flags, requester counts and clock names without
+printing register dumps. This mode does not trigger another suspend.
+
+The same 17.878 s interval above gave the following readings while
+the modem remained under LK control.
+
+| Observation | Entry | Wake |
+| --- | --- | --- |
+| AP modem source request, ACK, wait | 0, 1, 0 | 0, 1, 0 |
+| APU ARE request, ACK, active | 1, 1, 0 | 1, 1, 0 |
+| APU Vcore isolation, SRAM mux | 0, 0 | 0, 0 |
+| DCXO request flag | Clear | Clear |
+| Full-power requests | 6 including md1, md2, md3, mdrf | Same count and MD subset |
+| Software full-power settings | 9 including the same MD subset | Same count and MD subset |
+| Software mode selected | None | None |
+| Enabled among the four sampled PLLs | None | UNIVPLL and MMPLL |
+| CON0 bit 0 among those PLLs | Clear on all four | Clear on all four |
+
+- The AP request was clear despite its ACK. The four MD labels are
+  [oscillator inputs](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L1305-L1325).
+  Their software settings alone do not show an active override.
+- The [entry warning](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L1503-L1521)
+  is expected for the sampled ARE ACK. Serlk
+  [observed both ARE bits high while awake](https://github.com/Serlk/titan2-linux/commit/774ab96665320dbd6481c917f3de1175a2adace7).
+  Neither sample shows whether the ACK followed the later request change.
+- The entry PLL enable word matched the expected sleep pattern.
+  [Early resume restores the PLLs](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2457-L2476)
+  before the wake sample. Neither clock can be assumed to have run
+  throughout sleep.
+
+The off counters and `deepest` stayed zero. Keep the other SPM
+requesters in the comparison. A future [managed modem trial](#what-the-upstream-low-power-comparison-measures)
+should compare READY with low radio power under the same sleep
+settings. Do not mask votes or cycle the domain on every suspend.
+
+A separate host test ran the pinned kernel log formatters over
+16,384 synthetic combinations. The reader rejected all 1,575
+oscillator lines at the length limit. The remaining records decoded
+successfully. No device registers were accessed in that test.

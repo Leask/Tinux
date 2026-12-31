@@ -60,6 +60,30 @@ class ModemTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'expected one isolation'):
                 provider.check_isolation(code)
 
+    def test_bus_protection_is_checked_at_both_boundaries(self):
+        import ccci_provider as provider
+
+        marker = 'static int scpsys_power_on_internal('
+        body = [marker]
+        for direction, action in (('disable', 'clr'), ('enable', 'set')):
+            body.extend([
+                f'\tret = scpsys_bus_protect_{direction}(pd, 0);',
+                f'\telse\n\t\tregmap_write(regmap, bpd->bus_prot_{action}, '
+                'bpd->bus_prot_set_clr_mask);',
+            ])
+        source = '\n'.join(body)
+        result = provider.check_bus(source)
+        for direction, block in (('disable', 'false'), ('enable', 'true')):
+            call = f'ret = scpsys_bus_protect_{direction}(pd, 0);'
+            self.assertIn(call + '\n\tif (!ret && pd->data ==', result)
+            self.assertIn(f'!tinux_md_bus(pd, {block})', result)
+        self.assertEqual(result.count('else if (regmap_write('), 2)
+        for key in body:
+            with self.subTest(key=key):
+                for change in ('', key + '\n' + key):
+                    with self.assertRaises(ValueError):
+                        provider.check_bus(source.replace(key, change))
+
     def test_provider_shutdown_substitutions(self):
         import ccci_provider as provider
 

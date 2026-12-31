@@ -174,6 +174,11 @@ could not be recovered. The [same-boot clock report](docs/power.md#clock-and-pow
 matched ten named gates at entry. Their effect on sleep remains open.
 A [later 17.878 s interval](docs/power.md#paired-cpu-and-firmware-sleep-on-the-passive-handset)
 captured state 5 callbacks on all eight CPUs. Both off times stayed zero.
+[Handshake records](docs/power.md#modem-and-apu-handshakes-on-the-passive-handset)
+showed the AP clock request clear and four MD oscillator requests
+at both boundaries. [Offline fault tests](docs/network.md#checking-the-request-behind-each-protection-ack)
+caught failed bus protection writes even when the status matched.
+
 The [offline handoff](docs/network.md#release-the-clock-before-publishing-ready)
 checks modem power and the CCIF clock reply before reporting READY.
 The [joint kernel test](docs/network.md#first-start-under-one-ufs-owner)

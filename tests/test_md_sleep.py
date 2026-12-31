@@ -306,6 +306,77 @@ class LastPlatformTest(unittest.TestCase):
         return [target + 'wake up' + domains, *logs[:3], target + hw,
                 target + 'entry' + domains, *logs[3:]] * 3
 
+    def handoff_history(self):
+        target = 'mtk-lpm 1c001000.syscon:low-power-manager: suspend '
+        handshake = (', MD source / APU handshake: AP_MDSRC_REQ 0x00000011 '
+                     '(req 1 ack 1 wait 0), SPM2MD_SWITCH_CTRL 0x12345678, '
+                     'RC_SPM_CTRL 0xabcdef12, SPM2APU_CON 0x00000003 '
+                     '(ARE_REQ 0 ARE_ACK 0 ACTIVE 0 VCORE_OFF_ISO 1 SRAM_MUX 1)')
+        rc = (', SRCLKEN_RC: fsm 0x00000008 (DCXO request yes), '
+              'cmd 0xfedcba98, latched 0x0000; FPM requests: md1,mdrf,wf; '
+              'software FPM: none; software mode: mcu')
+        pll = (', APMIXED: PLL_EN 0x3c0 RSTB 0x4, CON0 bit 0: univpll 0 '
+               'mmpll 0 msdcpll 0 ufspll 0; voter: not mapped')
+        restored = pll.replace('0x3c0', '0x3e8').replace(
+            'not mapped', 'AP enable votes 0x001, reset-bar votes 0x2, '
+            'done 0x004 0x5')
+        lines = self.power_history()[:8]
+        return [target + 'wake up' + restored, target + 'wake up' + handshake,
+                *lines[:2], target + 'wake up' + rc, *lines[2:4],
+                target + 'entry' + handshake, target + 'entry' + pll,
+                *lines[4:7], target + 'entry' + rc, lines[7]] * 3
+
+    def test_handoff_history(self):
+        lines = self.handoff_history()
+        with patch.object(md.subprocess, 'run') as journal:
+            journal.return_value.stdout = '\n'.join(lines)
+            report = md.clock_gates(ENTRY, WAKE, 3, handoff=True)
+            cmd = journal.call_args.args[0]
+            self.assertIn('--lines=43', cmd)
+            for line in lines:
+                self.assertRegex(line, cmd[-1].removeprefix('--grep='))
+        self.assertIn('entry_pll enabled none con0 none sleep_pattern 1', report)
+        self.assertIn('wake_pll enabled univpll,mmpll con0 none '
+                      'sleep_pattern 0', report)
+        self.assertIn('entry_dcxo yes fpm md1,mdrf total 3 sw_fpm none '
+                      'total 0 sw_mode none total 1', report)
+        self.assertIn('wake_mdsrc req 1 ack 1 wait 0 apu_req 0 apu_ack 0 '
+                      'active 0 vcore_iso 1 sram_mux 1', report)
+        for token in ('abcdef12', '12345678', 'fedcba98', '0x', 'wf'):
+            self.assertNotIn(token, ' '.join(report))
+
+    def test_handoff_anomalies(self):
+        lines = self.handoff_history()
+        msg = lines[7].split(md.HANDSHAKE)[1]
+        held = msg.replace('00000003', '00000103').replace(
+            'ARE_ACK 0', 'ARE_ACK 1')
+        self.assertIn('apu_ack 1', md.handshake_report(
+            held + md.APU_WARNING, 'entry'))
+        self.assertIn('apu_ack 1', md.handshake_report(held, 'wake'))
+        with self.assertRaises(ValueError):
+            md.handshake_report(held, 'entry')
+        pll = lines[8].split(md.PLL)[1].replace(
+            'ufspll 0;', 'ufspll 1 (set: counted by TF-A as a running PLL);')
+        self.assertIn('con0 ufspll', md.pll_report(pll, 'entry'))
+
+    def test_reject_inconsistent_handoff(self):
+        lines = self.handoff_history()
+        log = '\n'.join(lines)
+        for bad in ('\n'.join(lines[1:]), '\n'.join(lines + lines[:1]),
+                    '\n'.join(lines[1::-1] + lines[2:]),
+                    log.replace('ack 1', 'ack 0', 1),
+                    log.replace('ARE_REQ 0', 'ARE_REQ 1', 1),
+                    log.replace('DCXO request yes', 'DCXO request no', 1),
+                    log.replace('md1,mdrf,wf', 'md1,private', 1),
+                    log.replace('md1,mdrf,wf', 'mdrf,md1', 1),
+                    log.replace('md1,mdrf,wf', 'md1,md1', 1),
+                    log.replace('univpll 0', 'univpll 1', 1),
+                    log.replace('voter: not mapped', 'voter: unknown', 1)):
+            with patch.object(md.subprocess, 'run') as journal, \
+                    self.assertRaises(ValueError):
+                journal.return_value.stdout = bad
+                md.clock_gates(ENTRY, WAKE, 3, handoff=True)
+
     def test_power_path_pair(self):
         lines = self.power_history()
         with patch.object(md.subprocess, 'run') as journal:

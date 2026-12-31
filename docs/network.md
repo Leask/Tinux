@@ -1156,6 +1156,56 @@ prevent further transport access after an uncertain transition, even
 when upper layers return success. Do not infer an OFF state solely
 from the PM return or a single ACK.
 
+#### Checking the request behind each protection ACK
+
+Serlk's [bus protection functions](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-pm-domains.c#L374-L414)
+issue each write and poll the status. The MT6878
+[Android table](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/957dac185efe46cbf6336b0fff9516d84c8cd78f/drivers/soc/mediatek/mtk-scpsys-mt6878.c#L107-L122)
+also gives a separate enable register for each group. Its
+[SET helper](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/957dac185efe46cbf6336b0fff9516d84c8cd78f/drivers/soc/mediatek/mtk-scpsys.c#L414-L479)
+tries the enable readback in a retry loop, then returns the status
+poll result. The clear path uses the status poll alone.
+
+| Group | Enable | Status | MD bits |
+| --- | --- | --- | --- |
+| INFRA 1 | 0xc50 | 0xc5c | 9 |
+| INFRA | 0xc40 | 0xc4c | 11 |
+| EMI | 0x80 | 0x8c | 6 and 7 |
+
+The [test provider](../tests/ccci_provider.py) keeps the three Serlk
+polls. It checks the return from each write and compares the masked
+[enable and status fields](../tests/ccci_fields.h) before asserting
+isolation on shutdown and before declaring power-on complete. The
+consumer checks both sets of fields again with the power and isolation
+readbacks. Only the offline MD path gains these checks. No extra SET,
+CLEAR or runtime PM retry is issued.
+
+Eleven additional faults ran on each provider. The five in each
+direction included a bad enable bit in each group despite a matching
+status, an unreadable EMI enable register and an error on the second
+write despite matching levels. The last case changed one EMI enable
+bit on the consumer's second sample after shutdown.
+
+| Fault phase | Original provider | Checked provider |
+| --- | --- | --- |
+| Shutdown | All five reached isolation and sent OFF. A matching readback hid the write failure even from the consumer. | All five stopped before isolation and OFF. Runtime put still returned zero. |
+| Restart | All five reported success. The command and power ACK were high. | All five refused success. The command had already been sent and ACK was high. |
+| Late change | Consumer kept the storage hold. | Consumer kept the storage hold. |
+
+The checked runs kept storage blocked on every injected failure.
+The two provider suites passed 54 original and 136 checked cases
+on each of one and four ARM64 vCPUs. The other five suites passed
+67 cases in each configuration. The disposable board-configured
+objects also compiled with startup disabled.
+
+Checking command delivery cannot drain in-flight DMA.
+A failed restart can leave the modem powered even though Linux has
+rejected startup. Before a handset trial, establish how to exclude
+[late writes](#a-peer-write-between-two-checks) during initialization
+and how to contain a partially applied transition with UFS held.
+Keep the [passive handset](power.md#modem-and-apu-handshakes-on-the-passive-handset)
+as the control.
+
 #### Joining CCCI to the provider test
 
 The [same generator](../tests/ccci_provider.py) also extracts Serlk's

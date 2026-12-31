@@ -43,6 +43,34 @@ def check_isolation(code: str) -> str:
     return code
 
 
+def check_bus(code: str) -> str:
+    """Keep Serlk's polls. Check MD writes and enable levels separately."""
+    md = 'pd->data == &mt6878_scpsys_data.domains_data[MT6878_POWER_DOMAIN_MD]'
+    marker = 'static int scpsys_power_on_internal('
+    if code.count(marker) != 1:
+        raise ValueError('expected one power-on callback')
+    proto = 'static bool tinux_md_bus(struct scpsys_domain *pd, bool block);'
+    code = code.replace(marker, proto + '\n\n' + marker)
+    for action, call, expect, fail in (
+        ('set', 'enable', 'true', 'return -EIO;'),
+        ('clr', 'disable', 'false', 'ret = -EIO;\n\t\tgoto err_disable_sram;'),
+    ):
+        write = (f'regmap_write(regmap, bpd->bus_prot_{action}, '
+                 'bpd->bus_prot_set_clr_mask)')
+        branch = '\telse\n\t\t' + write + ';'
+        # Always perform the original write, including for other domains.
+        checked = ('\telse if (' + write + ' &&\n\t\t ' + md + ')\n'
+                   '\t\treturn -EIO;')
+        begin = f'\tret = scpsys_bus_protect_{call}(pd, 0);'
+        if code.count(branch) != 1 or code.count(begin) != 1:
+            raise ValueError('unexpected MD bus protection path')
+        code = code.replace(branch, checked)
+        code = code.replace(begin, begin + '\n\tif (!ret && ' + md +
+                            ' &&\n\t    !tinux_md_bus(pd, ' + expect +
+                            ')) {\n\t\t' + fail + '\n\t}')
+    return code
+
+
 def shutdown(fsm: str, checked: bool) -> str:
     """Replay the first CCCI put against the diskless provider."""
     start = fsm.index('static int mtk_ccci_power_off(')
@@ -168,7 +196,7 @@ def source(root: Path, checked: bool = False) -> str:
     template = template.replace(notify, notifications() if checked else '')
     callbacks = '\n'.join(blocks)
     if checked:
-        callbacks = check_isolation(callbacks)
+        callbacks = check_bus(check_isolation(callbacks))
     return template.replace(marker, f'#define CHECK_ISO {int(checked)}\n'
                             + callbacks)
 

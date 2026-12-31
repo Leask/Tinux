@@ -25,6 +25,7 @@ CONFIRM = 'bool tinux_md_verified(struct device *dev, bool on);'
 def provider(root: Path) -> str:
     """Type-check the shared readback on the disposable built-in driver."""
     code = ccci_provider.verified(root)[ccci_provider.DRIVER]
+    code = ccci_provider.check_bus(code)
     return code + '\n' + ccci_provider.fields() + '\n' + CONFIRM + """
 bool tinux_md_verified(struct device *dev, bool on)
 {

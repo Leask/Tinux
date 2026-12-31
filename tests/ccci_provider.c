@@ -52,11 +52,12 @@ enum failure {
     EXTRA_HOLDER,
     FLIGHT_ERROR,
     GATE_ERROR,
+    ENABLE_FIRST, ENABLE_SECOND, ENABLE_EMI, ENABLE_READ, BUS_ERROR,
 };
 
 enum read_fault {
     VALID, ACK_UNREADABLE, ACK_HIGH, EMI_UNREADABLE, EMI_INCOMPLETE,
-    REQUEST_HIGH, ISO_UNREADABLE, ISO_INCOMPLETE, EMI_LATE_CHANGE,
+    ENABLE_LATE, REQUEST_HIGH, ISO_UNREADABLE, ISO_INCOMPLETE, EMI_LATE_CHANGE,
 };
 
 struct mtk_ccci {
@@ -79,7 +80,8 @@ struct fixture {
     unsigned int off_calls;
     pid_t last_caller;
     unsigned int trace;
-    u32 status[3];
+    u32 status[3], enable[3];
+    unsigned int enable_samples;
     bool change_queue;
     bool requested;
     bool ack;
@@ -126,7 +128,7 @@ static int control(struct regmap *map, u32 reg, u32 mask, bool set)
     return 0;
 }
 
-static void protection(struct regmap *map, u32 reg, u32 mask)
+static int protection(struct regmap *map, u32 reg, u32 mask)
 {
     struct fixture *f = bank(map);
 
@@ -138,15 +140,21 @@ static void protection(struct regmap *map, u32 reg, u32 mask)
             continue;
         KUNIT_EXPECT_EQ(f->test, mask, b->bus_prot_set_clr_mask);
         f->trace = f->trace * 10 + i + 1;
+        /* Separate the sampled status from the commanded level. */
+        f->enable[i] = set ? mask : 0;
+        if (f->fault == ENABLE_FIRST + i)
+            f->enable[i] ^= mask & -mask;
         if (set && f->fault == SET_FIRST + i) {
             if (i == 2)
                 f->status[i] = b->bus_prot_sta_mask & -b->bus_prot_sta_mask;
         } else if (set || f->fault != CLEAR_FIRST - i) {
             f->status[i] = set ? b->bus_prot_sta_mask : 0;
         }
-        return;
+        /* Even a matching readback cannot clear a bus write failure. */
+        return i == 1 && f->fault == BUS_ERROR ? -EIO : 0;
     }
     KUNIT_FAIL(f->test, "unknown protection write");
+    return -EINVAL;
 }
 
 static u32 status_bits(struct regmap *map, u32 reg)
@@ -180,6 +188,18 @@ static int sample(struct regmap *map, u32 reg, u32 *out)
         f->iso_reads++;
         if (f->read_fault == ISO_UNREADABLE || f->fault == ISO_READ_ERROR)
             return -EIO;
+    }
+    for (int i = 0; i < 3; i++) {
+        const struct scpsys_bus_prot_data *b = &data->bp_cfg[i];
+
+        if (reg != b->bus_prot_sta - 12)
+            continue;
+        if (i == 2 && f->fault == ENABLE_READ)
+            return -EIO;
+        *out = f->enable[i] | BIT(31); /* unrelated requester */
+        if (i == 2 && f->read_fault == ENABLE_LATE && ++f->enable_samples == 2)
+            *out &= *out - 1;
+        return 0;
     }
     *out = status_bits(map, reg);
     if (reg == data->ctl_offs && f->read_fault == REQUEST_HIGH)
@@ -500,6 +520,8 @@ static void transition(struct kunit *test, struct fixture *f,
     close_epoch(&o, o.epoch, off);
     if (read_fault != VALID) {
         KUNIT_EXPECT_EQ(test, f->pd.genpd.status, GENPD_STATE_OFF);
+        if (read_fault == ENABLE_LATE)
+            KUNIT_EXPECT_EQ(test, f->enable_samples, 2);
         if (read_fault == EMI_LATE_CHANGE)
             KUNIT_EXPECT_EQ(test, f->emi_samples, 2);
         KUNIT_EXPECT_FALSE(test, off);
@@ -591,7 +613,7 @@ static void standby(struct kunit *test, struct fixture *f,
 }
 
 enum path_kind {
-    RUNTIME, IN_BAND, MISSING_PATH, LK_GET, STOP, RESTART, CONSUMER,
+    BUS_SET, BUS_CLEAR, RUNTIME, IN_BAND, MISSING_PATH, LK_GET, STOP, RESTART, CONSUMER,
     JOIN_STOP, EARLY_STOP, LATE_STOP, INVALID_STOP, NEW_HOLDER,
     FAILED_FLIGHT, FAILED_GATE,
     PASSIVE_STAY, PASSIVE_GET, PASSIVE_NORESUME,
@@ -608,6 +630,52 @@ enum path_kind {
     TAIL_LOST, TAIL_LOST_EMI, TAIL_LOST_GATE, TAIL_LOST_PUT,
     START_BASE,
 };
+
+/* Compare the same requests with Serlk's original provider and the
+ * offline variant. The synthetic owner cannot thaw on a failed command.
+ */
+static void bus_trial(struct kunit *test, struct fixture *f,
+                      struct device *dev, enum failure fault, bool stop)
+{
+    struct owner o = { .closed = true, .off = true };
+    bool write_error = fault == BUS_ERROR;
+    bool accepted;
+    unsigned int before;
+    int ret;
+
+    KUNIT_ASSERT_EQ(test, pm_runtime_resume_and_get(dev), 0);
+    KUNIT_ASSERT_TRUE(test, confirmed(f, true));
+    KUNIT_ASSERT_TRUE(test, open_epoch(&o));
+    KUNIT_ASSERT_EQ(test, finish(&o, admit(&o, o.epoch, HOLD), OK), COMPLETE);
+    close_epoch(&o, o.epoch, false);
+    if (!stop) {
+        KUNIT_ASSERT_EQ(test, pm_runtime_put_sync(dev), 0);
+        KUNIT_ASSERT_TRUE(test, confirmed(f, false));
+    }
+    before = f->commands;
+    f->fault = fault;
+    f->trace = 0;
+    ret = stop ? pm_runtime_put_sync(dev) : pm_runtime_resume_and_get(dev);
+    if (!stop && ret >= 0)
+        pm_runtime_put_noidle(dev);
+
+    KUNIT_EXPECT_EQ(test, f->last, CHECK_ISO ? -EIO : 0);
+    KUNIT_EXPECT_EQ(test, ret < 0, !stop && CHECK_ISO);
+    KUNIT_EXPECT_EQ(test, f->trace, stop ?
+                    (CHECK_ISO && write_error ? 12 : 123) :
+                    (CHECK_ISO && write_error ? 32 : 321));
+    KUNIT_EXPECT_EQ(test, f->commands - before, stop && CHECK_ISO ? 0U : 1U);
+    KUNIT_EXPECT_EQ(test, f->isolation != 0, stop && !CHECK_ISO);
+    KUNIT_EXPECT_EQ(test, f->ack, !stop || CHECK_ISO);
+    KUNIT_EXPECT_EQ(test, f->pd.powered, CHECK_ISO ? stop : !stop);
+    KUNIT_EXPECT_EQ(test, atomic_read(&dev->power.usage_count), 0);
+    accepted = !ret && confirmed(f, !stop);
+    KUNIT_EXPECT_EQ(test, accepted, !CHECK_ISO && write_error);
+    close_epoch(&o, o.epoch, accepted);
+    KUNIT_EXPECT_EQ(test, o.blocked, !accepted);
+    KUNIT_EXPECT_EQ(test, o.thaws, (unsigned int)accepted);
+    KUNIT_EXPECT_EQ(test, open_epoch(&o), accepted);
+}
 
 /* An error on the first Linux get is distinct from a restart after OFF.
  * LK starts with ACK high and no protection. Never retry a rejected step.
@@ -834,7 +902,9 @@ static void exercise(struct kunit *test, enum failure fault,
             join_stop(test, f, dev, path);
         else
 #endif
-        if (path == CONSUMER)
+        if (path == BUS_SET || path == BUS_CLEAR)
+            bus_trial(test, f, dev, fault, path == BUS_SET);
+        else if (path == CONSUMER)
             consumer(test, f, dev, fault, read_fault);
         else if (path == LK_GET || path == STOP || path == RESTART)
             isolation_trial(test, f, dev, fault, path);
@@ -858,6 +928,17 @@ put:
         exercise(test, fault, path, sample_fault);                    \
     }
 
+PROVIDER_TEST(bus_set_enable_first, ENABLE_FIRST, BUS_SET, VALID)
+PROVIDER_TEST(bus_set_enable_second, ENABLE_SECOND, BUS_SET, VALID)
+PROVIDER_TEST(bus_set_enable_emi, ENABLE_EMI, BUS_SET, VALID)
+PROVIDER_TEST(bus_set_enable_read, ENABLE_READ, BUS_SET, VALID)
+PROVIDER_TEST(bus_set_bus_error, BUS_ERROR, BUS_SET, VALID)
+PROVIDER_TEST(bus_clear_enable_first, ENABLE_FIRST, BUS_CLEAR, VALID)
+PROVIDER_TEST(bus_clear_enable_second, ENABLE_SECOND, BUS_CLEAR, VALID)
+PROVIDER_TEST(bus_clear_enable_emi, ENABLE_EMI, BUS_CLEAR, VALID)
+PROVIDER_TEST(bus_clear_enable_read, ENABLE_READ, BUS_CLEAR, VALID)
+PROVIDER_TEST(bus_clear_bus_error, BUS_ERROR, BUS_CLEAR, VALID)
+PROVIDER_TEST(enable_changed, NO_FAULT, RUNTIME, ENABLE_LATE)
 PROVIDER_TEST(round_trip, NO_FAULT, RUNTIME, VALID)
 PROVIDER_TEST(stop_first, SET_FIRST, RUNTIME, VALID)
 PROVIDER_TEST(stop_second, SET_SECOND, RUNTIME, VALID)
@@ -988,6 +1069,17 @@ PROVIDER_TEST(worker_gate, NO_FAULT, FAILED_GATE, VALID)
 #endif
 
 static struct kunit_case cases[] = {
+    KUNIT_CASE(bus_set_enable_first),
+    KUNIT_CASE(bus_set_enable_second),
+    KUNIT_CASE(bus_set_enable_emi),
+    KUNIT_CASE(bus_set_enable_read),
+    KUNIT_CASE(bus_set_bus_error),
+    KUNIT_CASE(bus_clear_enable_first),
+    KUNIT_CASE(bus_clear_enable_second),
+    KUNIT_CASE(bus_clear_enable_emi),
+    KUNIT_CASE(bus_clear_enable_read),
+    KUNIT_CASE(bus_clear_bus_error),
+    KUNIT_CASE(enable_changed),
     KUNIT_CASE(round_trip),
     KUNIT_CASE(stop_first),
     KUNIT_CASE(stop_second),
