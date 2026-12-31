@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -46,6 +47,92 @@ WAKE = (snapshot(0x20, 0x1ff, 'md(26m)', 'none')
         + 'rc_bus26m entered 1 residency_ms 10000\n'
         + 'rc_syspll entered 0 residency_ms 0\n')
 STAT = 'mcusys 2 16.301\n26m 1 1.092\nvcore 0 0.000\n'
+
+
+class ProfileTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for target in ('CPUS', 'PARAMS'):
+            context = patch.object(md, target, self.root)
+            context.start()
+            self.addCleanup(context.stop)
+        for key, value in md.DEFAULTS.items():
+            (self.root / key).write_text(value + '\n')
+        (self.root / 'online').write_text('0-7\n')
+        for cpu in range(8):
+            path = self.root / f'cpu{cpu}/cpuidle/state2/s2idle'
+            path.mkdir(parents=True)
+            (path / 'usage').write_text('5\n')
+            (path / 'time').write_text('1234\n')
+
+    def test_differences(self):
+        self.assertFalse(md.differences())
+        (self.root / 'sleep_pll_abort').write_text('N\n')
+        (self.root / 'sleep_gate_exclude').write_text('private\n')
+        self.assertEqual(md.differences(),
+                         ['sleep_gate_exclude', 'sleep_pll_abort'])
+        with patch.object(md, 'counts', return_value=(0, 0, 0)), \
+                self.assertRaisesRegex(ValueError, 'settings differ'):
+            md.observe(profile=True)
+
+    def test_each_cpu(self):
+        before = md.cpu_sample()
+        self.assertEqual(len(before), 8)
+        path = self.root / 'cpu3/cpuidle/state2/s2idle'
+        (path / 'time').write_text('1001234')
+        (path / 'usage').write_text('7')
+        report = md.cpu_deltas(before, md.cpu_sample())
+        self.assertIn('cpu3 state2 entries 2 time_us 1000000', report)
+        self.assertIn('cpu0 state2 entries 0 time_us 0', report)
+
+    def test_incomplete(self):
+        path = self.root / 'cpu2/cpuidle/state2/s2idle'
+        (path / 'usage').write_text('-1')
+        with self.assertRaises(ValueError):
+            md.cpu_sample()
+        (path / 'usage').write_text('5')
+        path.rename(path.with_name('off'))
+        with self.assertRaisesRegex(ValueError, 'missing s2idle'):
+            md.cpu_sample()
+        (self.root / 'online').write_text('0-6')
+        with self.assertRaisesRegex(ValueError, 'topology'):
+            md.cpu_sample()
+
+    def test_inconsistent(self):
+        before = md.cpu_sample()
+        for invalid in ((4, 1234), (6, 0), (5, 3333), None):
+            after = dict(before)
+            if invalid:
+                after[2, 2] = invalid
+            else:
+                del after[2, 2]
+            with self.assertRaises(ValueError):
+                md.cpu_deltas(before, after)
+
+    def test_profile_pair(self):
+        for changed in ([], ['sleep_pll_force']):
+            end = (3, 0, 3)
+            with patch.object(md, 'counts', side_effect=[
+                    (2, 0, 2), (2, 0, 2), end, end, end]), \
+                    patch.object(md, 'differences', side_effect=[[], changed]), \
+                    patch.object(md, 'LPM') as lpm, \
+                    patch.object(md, 'FSM') as fsm, \
+                    patch.object(md.subprocess, 'run') as reader:
+                lpm.__truediv__.return_value.read_text.side_effect = [
+                    STAT, ENTRY, WAKE, STAT]
+                fsm.read_text.side_effect = [READY, READY.replace(
+                    '5 suspends', '6 suspends')]
+                reader.return_value.stdout = 'seq 3 bl31_path suspend\n'
+                if changed:
+                    with self.assertRaisesRegex(ValueError, 'settings changed'):
+                        md.observe(profile=True)
+                else:
+                    result = md.observe(profile=True)
+                    self.assertIn('cpu7 state2 entries 0 time_us 0', result)
+                    self.assertIn('matched_at_both_samples', result)
+                    self.assertNotIn('private', result)
 
 
 class PowerReportTest(unittest.TestCase):
@@ -95,8 +182,6 @@ class PowerReportTest(unittest.TestCase):
                     md.statistics()
 
     def test_passive_interval(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for key, data in [('last_entry', ENTRY), ('last_wake', WAKE),

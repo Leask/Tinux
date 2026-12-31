@@ -34,7 +34,8 @@ enum failure {
     BOUND, BUSY_LIMIT, RELEASE_EXCEPTION, RELEASE_WDT, RELEASE_ACK,
     OFF_BUSY, FLIGHT_ON, ON_BUSY, ON_NO_ACK, ON_UNKNOWN,
     LK_IRQ, GAP_IRQ, OFF_CHECK, GATED_CHECK, ON_CHECK, VECTOR_CHECK,
-    FINAL_CHECK, VECTOR_IRQ, BAD_PHANDLE, AUTO_BOUND, DEFER, ADD_FAILED, NO_CLEANUP, LAST
+    FINAL_CHECK, VECTOR_IRQ, ARM_CLOSE, NOIRQ_CLOSE, NOIRQ_WDT, NOIRQ_PATH,
+    BAD_PHANDLE, AUTO_BOUND, DEFER, ADD_FAILED, NO_CLEANUP, LAST
 };
 
 struct arm_smccc_res { unsigned long a0, a1, a2, a3; };
@@ -318,6 +319,10 @@ static int enable_irq_wake(int irq)
         return -EINVAL;
     }
     arms++;
+    if (STRICT && fault == ARM_CLOSE && irq == 3) {
+        md.hif_on = false;
+        md.exception = true;
+    }
     if (fault == ARM_RACE && irq == 3)
         md.exception = true;
     if (fault == WATCHDOG && irq == 3)
@@ -391,11 +396,21 @@ static int sleep_once(void)
         device.wake = false;
     ret = mtk_ccci_suspend_late(&device);
     if (!ret) {
-        assert(!mtk_ccci_suspend_noirq(&device));
-        if (STRICT && md.hif_on)
-            assert(armed == 7 && !md.ccif_clk_req && md.md_domain_held);
-        cycles++;
-        assert(!mtk_ccci_resume_noirq(&device));
+        if (STRICT && fault == NOIRQ_CLOSE) {
+            md.hif_on = false;
+            md.exception = true;
+        }
+        if (fault == NOIRQ_WDT)
+            md.wdt_fired = true;
+        if (fault == NOIRQ_PATH)
+            device.path = false;
+        ret = mtk_ccci_suspend_noirq(&device);
+        if (!ret) {
+            if (STRICT && md.hif_on)
+                assert(armed == 7 && !md.ccif_clk_req && md.md_domain_held);
+            cycles++;
+            assert(!mtk_ccci_resume_noirq(&device));
+        }
         assert(!mtk_ccci_resume_early(&device));
     }
     assert(!mtk_ccci_resume(&device));
@@ -511,6 +526,10 @@ static void replay(enum failure inject)
     assert(!ret && md.state == MTK_CCCI_FSM_READY && md.lk_modem_gone);
     assert(md.md_domain_held && gets_pm == 2 && puts_pm == 1 && md.hif_on);
     assert(md.ccif_clk_req == ccif_clk_hold && releases == !ccif_clk_hold);
+    if (STRICT) {
+        assert(mtk_ccci_fsm_stop(&md) == -EPERM);
+        assert(md.state == MTK_CCCI_FSM_READY && md.hif_on && puts_pm == 1);
+    }
     if (fault == SECOND_ROM)
         assert(!STRICT && jiffies >= MTK_CCCI_BROM_TIMEOUT_MS);
     if (fault == FS_BUSY)
@@ -530,6 +549,13 @@ static void replay(enum failure inject)
     size_t before = strlen(trace);
     md.fsm_lock = fault == LOCKED;
     ret = sleep_once();
+    if (STRICT && fault >= ARM_CLOSE && fault <= NOIRQ_PATH) {
+        assert(ret == -EBUSY && !cycles && !md.sleep.suspends);
+        assert(arms == 3 && disarms == 3 && !armed && !md.sleep.wake_irqs);
+        assert(gets_pm == 2 && puts_pm == 1 && !md.fsm_lock);
+        assert(!strcmp(trace + before, fault == ARM_CLOSE ? "l" : "akl"));
+        return;
+    }
     bool blocked = fault == LOCKED || fault == NO_WAKE ||
         (STRICT && ((fault >= OUT_OF_BAND && fault <= LATE_NO_WAKE) ||
          fault == ROLLBACK));

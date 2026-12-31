@@ -87,6 +87,8 @@
 !/tests/ccci_standby.c
 !/tests/ccci_standby.h
 !/tests/ccci_standby.py
+!/tests/ccci_transport.py
+!/tests/ccci_transport.c
 !/tests/ufs_fixture.h
 !/tests/ram_window.c
 !/tests/md_status.c

@@ -408,7 +408,12 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   in the offline first-start replay. Reject faults at five provider checks.
 - [x] Run the [first-start replay](network.md#first-start-under-one-ufs-owner)
   with the kernel PM callbacks and one storage owner in diskless KUnit.
-- [ ] Account for in-flight senders, late IRQs and the fault return path.
+- [x] [Exercise in-flight sends and late IRQs](network.md#draining-ccci-after-a-fault)
+  at startup and in the READY fault worker in diskless KUnit.
+- [ ] Check peer activity, device removal and failure recovery with
+  storage still held. Keep the board driver passive.
+- [ ] Compare [per-CPU suspend counters](power.md#checking-the-sleep-profile)
+  and LPM defaults with the next paired handset observation.
 - [ ] Verify physical wake routing before relying on incoming calls.
 - [ ] Require independent transition evidence and recovery after partial
   protection. The [shutdown attempt](ram-window.md#handset-shutdown-attempt)

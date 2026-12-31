@@ -1,5 +1,6 @@
 """Read Serlk's CCCI sleep evidence without issuing any modem commands."""
 
+import argparse
 import re
 import subprocess
 import sys
@@ -10,6 +11,71 @@ from pathlib import Path
 LPM = Path('/sys/bus/platform/devices/1c001000.syscon:low-power-manager/lpm')
 STATS = Path('/sys/power/suspend_stats')
 FSM = Path('/sys/kernel/debug/d180000.mddriver/fsm')
+PARAMS = Path('/sys/module/mtk_lpm/parameters')
+CPUS = Path('/sys/devices/system/cpu')
+
+# Pinned mtk-lpm.c, fbb73db. Report differing names only. These values
+# are a comparison baseline, never settings to write to the handset.
+DEFAULTS = {
+    'enable': 'Y',
+    'runtime': 'N',
+    'suspend_rc': 'Y',
+    'res_ctrl': 'Y',
+    'validate': 'N',
+    'sleep_gate_unused': 'ifrao_dma,ifrao_cq_dma,peraop_',
+    'sleep_req_mask': '0',
+    'sleep_src_unmask': '0',
+    'dvfsrc_start': 'N',
+    'sleep_gate_exclude': '',
+    'suspend_src_all': 'Y',
+    'sleep_gate_pll': 'msdcpll,ufspll,apll1,apll2',
+    'sleep_pll_off': 'univpll,mmpll',
+    'sleep_pll_force': 'N',
+    'sleep_pll_abort': 'Y',
+}
+CpuSample = dict[tuple[int, int], tuple[int, int]]
+
+
+def differences() -> list[str]:
+    return [name for name, value in DEFAULTS.items()
+            if (PARAMS / name).read_text().removesuffix('\n') != value]
+
+
+def cpu_sample() -> CpuSample:
+    """Read completed s2idle callbacks on the eight Titan 2 CPUs."""
+    if (CPUS / 'online').read_text().strip() != '0-7':
+        raise ValueError('incomplete CPU topology')
+    counts = {}
+    for cpu in range(8):
+        base = CPUS / f'cpu{cpu}' / 'cpuidle'
+        for path in base.glob('state[0-9]*/s2idle'):
+            state = path.parent.name.removeprefix('state')
+            if not re.fullmatch(r'0|[1-9][0-9]*', state):
+                raise ValueError('invalid idle state')
+            values = [(path / key).read_text().strip()
+                      for key in ('usage', 'time')]
+            if any(not re.fullmatch(r'[0-9]+', v) for v in values):
+                raise ValueError('invalid s2idle counters')
+            counts[cpu, int(state)] = int(values[0]), int(values[1])
+        if not any(index == cpu for index, state in counts):
+            raise ValueError('missing s2idle counters')
+    return counts
+
+
+def cpu_deltas(before: CpuSample, after: CpuSample) -> list[str]:
+    """Count callbacks separately. CPUs can overlap or re-enter."""
+    if before.keys() != after.keys():
+        raise ValueError('changed idle states')
+    lines = []
+    for cpu, state in sorted(before):
+        key = cpu, state
+        uses = after[key][0] - before[key][0]
+        us = after[key][1] - before[key][1]
+        if uses < 0 or us < 0 or (not uses and us):
+            raise ValueError('inconsistent s2idle counters')
+        lines.append(f'cpu{cpu} state{state} entries {uses} time_us {us}')
+    return lines
+
 
 
 @dataclass(frozen=True)
@@ -167,9 +233,13 @@ def counts() -> tuple[int, int, int]:
             int((LPM / 'suspends').read_text()))
 
 
-def observe() -> str:
+def observe(*, profile: bool = False) -> str:
     """Watch one externally requested sleep, without inhibiting or starting it."""
     initial = counts()
+    if profile:
+        if differences():
+            raise ValueError('LPM settings differ from reference')
+        cpu_before = cpu_sample()
     before = parse(FSM.read_text())
     start = statistics()
     if counts() != initial:
@@ -189,6 +259,11 @@ def observe() -> str:
     extra = constraints((LPM / 'last_entry').read_text(),
                         (LPM / 'last_wake').read_text(), seq + 1)
     extra.extend(deltas(start, statistics()))
+    if profile:
+        extra.extend(cpu_deltas(cpu_before, cpu_sample()))
+        if differences():
+            raise ValueError('LPM settings changed')
+        extra.append('lpm_parameters matched_at_both_samples')
     # Run the same reader as the RAM test. Never save the debugfs dump.
     reader = Path(__file__).with_name('titan2_lpm.sh')
     report = subprocess.run(
@@ -200,7 +275,21 @@ def observe() -> str:
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--check', action='store_true',
+                      help='compare LPM defaults and check CPU files now')
+    mode.add_argument('--profile', action='store_true',
+                      help='require reference settings and pair CPU counters')
+    args = parser.parse_args()
     try:
-        print(observe())
+        if args.check:
+            changed = differences()
+            if changed:
+                sys.exit('LPM differences: ' + ', '.join(changed))
+            cpu_sample()
+            print('LPM defaults match and CPU counters are readable')
+        else:
+            print(observe(profile=args.profile))
     except (OSError, ValueError, subprocess.SubprocessError):
         sys.exit('Incomplete or mismatched power evidence')

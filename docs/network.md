@@ -1535,9 +1535,70 @@ of the checked and RPC suites passed on each configuration, with lockdep
 and atomic sleep checks enabled. These runs did not measure power.
 
 A late detection cannot recall I/O already dispatched by a real disk.
-Before a hardware attempt, account for concurrent TX, IRQs and recovery
-after a partial transition. A held lock on a mounted root volume can
+The [separate transport tests](#draining-ccci-after-a-fault) exercise
+concurrent TX and late IRQs. Recovery after a partial transition is open. A held lock on a mounted root volume can
 stall recovery itself. Keep the live driver passive.
+
+#### Draining CCCI after a fault
+
+The [pinned sender](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_hif.c#L151-L200)
+checks admission before taking the queue lock, then drops that lock
+before ringing the doorbell. The [exception path](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_ee.c#L229-L253)
+can replace the ring under the queue locks. The
+[transport replay](../tests/ccci_transport.py) pauses the sender before
+lock acquisition and runs local shutdown to completion. In this injected
+ordering the original sender still publishes a frame and notifies the peer.
+The candidate returns `-ENODEV` with both write index and doorbell untouched.
+
+- Check admission and ring length inside the queue lock and hold it
+  through CCIF notification. Only nest the CCIF lock inside a TX lock.
+  A busy doorbell after publication still consumes the packet once.
+- Serialize READY publication and the decision to queue exception work
+  with the CCIF lock. A fault before publication prevents READY. A fault
+  after publication closes the interface and schedules one terminal
+  worker, including when the startup task still holds the FSM mutex.
+- Stop IRQ producers, then fence external kicks and resume under the
+  CCIF lock. Drop it before joining TX locks individually. Cancel delayed
+  polling before RX and wait for both outside spinlocks. A cdev read can
+  also enqueue RX, so releasing the IRQs alone cannot satisfy the
+  [workqueue cancellation contract](https://docs.kernel.org/core-api/workqueue.html#c.cancel_work_sync).
+- Keep the power reference after a READY fault. No second OFF, shared
+  memory reset, automatic retry or successful stop is reported.
+  Normal modem stop remains unsupported in this one-shot test.
+
+Reproduce in the diskless kernel above with lockdep enabled. The
+[fixture](../tests/ccci_transport.c) uses the pinned frame writer, CCIF
+notify and interrupt handlers, the modified Linux driver functions and
+real kernel locks and workqueues. MMIO, IRQ delivery and masking, port
+lifetime, RX payload processing and power management endpoints are
+synthetic. The negative control deliberately accepts the late packet.
+
+```sh
+python3 -IB tests/ccci_transport.py "$src" > "$src/lib/kunit/ccci_transport.c"
+echo 'obj-y += ccci_transport.o' >> "$src/lib/kunit/Makefile"
+```
+
+Run the KUnit filter `tinux-ccci-transport`. For a separate object-only
+check on a fresh disposable tree, use `ccci_transport.kernel_sources(root)`
+in place of `ccci_standby.sources(root, True)` with the same provider.
+The generator verifies the exception reporter in addition to the six
+startup source files. Neither build is a phone image.
+
+The suspend check runs before arming, after arming and at entry to
+`suspend_noirq`. If the fault worker closes transport, the remaining PM
+callbacks cannot count the modem as passive. The noirq rejection path
+leaves disarming to `resume_early`. A failed disarm followed by a terminal
+fault masks all registered lines synchronously and retains their IRQ
+descriptors. That case has no in-place restart.
+
+Both host and ARM64 sanitizer runs matched **63** scenarios per variant.
+On one and four virtual CPUs the nine transport cases passed with 197
+companion cases per configuration. The transport, RPC and checked-domain
+suites passed three more times on each configuration. These injections
+test specific schedules. Real IRQ delivery, physical wake routing,
+device removal, peer DMA and recovery after uncertain power transitions
+remain unverified. Do not infer permission to release a storage hold
+from a local transport drain. Keep the handset on the passive probe.
 
 #### Checking the helpers before modem startup
 

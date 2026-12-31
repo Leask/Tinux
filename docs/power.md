@@ -837,6 +837,29 @@ reader recognized the passive FSM and both initial LPM records at
 sequence zero. A [paired passive interval](#passive-debian-entry-votes-on-the-handset)
 has since been recorded. READY remains synthetic. The reader does not enable telephony.
 
+### Checking the sleep profile
+
+Before comparing a passive boot with READY, use the same installed
+[reader](../tools/titan2_md_sleep.py) with `--check` to compare the 15
+[MT6878 LPM parameters](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L77-L260)
+and check CPU counter availability. This option exits immediately and
+reports only differing parameter names. Investigate differences before
+either run. It never applies settings.
+
+Use `--profile` for an independently requested single suspend. It requires
+the reference values at both reads, CPUs 0 through 7 online and a stable
+set of idle states. It reports the change in each CPU state's
+`s2idle/usage` and `s2idle/time`. The [kernel](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/cpuidle/cpuidle.c)
+counts completed callbacks and elapsed microseconds. A CPU can enter
+more than once. Times overlap across CPUs. Do not sum them or use them
+in place of 26 MHz and Vcore residency. Compare zero entries with the
+BL31 path, MCUSYS delta and any wake activity. Even full participation
+cannot establish what each client requested during sleep.
+
+The baseline values were checked against the pinned source. The CPU
+reader and comparison ran on synthetic sysfs data. The earlier phone
+sample below predates these fields.
+
 ### Which requests count at suspend entry
 
 The installed-system reader now includes Serlk's

@@ -135,27 +135,32 @@ def guarded_start(fsm: str) -> str:
         '\t' + ready + '\n\t' + ports))
     # No second put, reset, shared-memory inspection or firmware request
     # after an ambiguous switch. This is containment, not live recovery.
+    terminal = (
+        'static void tinux_terminal(struct mtk_ccci *ccci)\n{\n'
+        '\tccci->tinux_uncertain_boot = true;\n'
+        '\tWRITE_ONCE(ccci->state, MTK_CCCI_FSM_FAILED);\n'
+        '\tWRITE_ONCE(ccci->hif_on, false);\n'
+        '\tmtk_ccci_wdt_irq_stop(ccci);\n'
+        '\tmtk_ccci_ccif_irq_stop(ccci);\n'
+        '\tmtk_ccci_hif_stop(ccci);\n}\n\n')
     start = replace(start, '\nfail:\n', (
         '\nfail:\n'
         '\tif (switching) {\n'
-        '\t\tccci->tinux_uncertain_boot = true;\n'
-        '\t\tWRITE_ONCE(ccci->state, MTK_CCCI_FSM_FAILED);\n'
-        '\t\tmtk_ccci_wdt_irq_stop(ccci);\n'
-        '\t\tmtk_ccci_ccif_irq_stop(ccci);\n'
-        '\t\tmtk_ccci_hif_stop(ccci);\n'
+        '\t\ttinux_terminal(ccci);\n'
         '\t\treturn ret;\n\t}\n'))
     stop = '\tswitch (ccci->state) {'
     suffix = fsm[end:]
     pos = suffix.index(stop)
     suffix = (suffix[:pos] +
-              '\tif (ccci->tinux_uncertain_boot)\n\t\treturn -EPERM;\n' +
+              '\tif (ccci->tinux_uncertain_boot || ccci->md_domain_held)\n'
+              '\t\treturn -EPERM;\n' +
               suffix[pos:])
     command = '\tif (!strcmp(cmd, "dry-run")) {'
     suffix = replace(suffix, command, (
         '\tif (ccci->tinux_uncertain_boot) {\n'
         '\t\tmutex_unlock(&ccci->fsm_lock);\n'
         '\t\treturn -EPERM;\n\t}\n' + command))
-    return fsm[:idx] + start + suffix
+    return fsm[:idx] + terminal + start + suffix
 
 
 def sources(root: Path, strict: bool) -> dict[str, str]:
@@ -230,13 +235,18 @@ def sources(root: Path, strict: bool) -> dict[str, str]:
         '\t\treturn -EBUSY;\n\t}\n' + wake))
     call = '\tmtk_ccci_irq_wake(ccci, true);'
     platform = replace(platform, call, (
-        '\tif (!tinux_sleep_allowed(ccci))\n\t\treturn -EBUSY;\n' +
+        '\tif (!tinux_sleep_allowed(ccci, false))\n\t\treturn -EBUSY;\n' +
         call + '\n'
-        '\tif (READ_ONCE(ccci->hif_on) &&\n'
-        '\t    (ccci->sleep.wake_irqs != GENMASK(2, 0) ||\n'
-        '\t     READ_ONCE(ccci->wdt_fired) || READ_ONCE(ccci->exception))) {\n'
+        '\tif (!tinux_sleep_allowed(ccci, true)) {\n'
         '\t\tmtk_ccci_irq_wake(ccci, false);\n'
         '\t\treturn -EBUSY;\n\t}'))
+    # A fault may close HIF after late suspend completed. On a noirq
+    # refusal PM still invokes resume_early to drop the wake references.
+    marker = '\t\tccci->sleep.suspends++;'
+    sample = '\tif (READ_ONCE(ccci->hif_on)) {\n' + marker
+    platform = replace(platform, sample, (
+        '\tif (!tinux_sleep_allowed(ccci, true))\n'
+        '\t\treturn -EBUSY;\n' + sample))
     files[MD] = platform
     return files
 
@@ -279,7 +289,8 @@ def source(root: Path, strict: bool, *, kunit: bool = False) -> str:
     pm_start = ('static bool tinux_sleep_allowed(' if strict
                 else 'static int mtk_ccci_prepare(')
     code = [
-        section('_hif.c', 'void mtk_ccci_hif_start(', '/**'),        section('_fsm.c', 'static void mtk_ccci_md_domain_detach(',
+        section('_hif.c', 'void mtk_ccci_hif_start(', '/**'),
+        section('_fsm.c', 'static void mtk_ccci_md_domain_detach(',
                 '/**\n * mtk_ccci_fsm_init()'),
         section('_fsm.c', 'static int mtk_ccci_wait_brom(',
                 '/*\n * Is the modem asleep?'),
