@@ -1501,7 +1501,7 @@ strategy for a mounted root disk. Keep the board driver passive.
 The [joint KUnit fixture](../tests/ccci_handoff.c) runs the guarded
 first-start FSM, the pinned domain callbacks, Linux runtime PM and two
 synthetic block queues in the same diskless kernel. Its hardware,
-firmware, interrupts, handshake packets and port registration are mocks.
+firmware, interrupts and handshake packets are mocks.
 The FSM waits, PM reference changes, release of the UFS locks and queue
 restart execute on the initiating test task. No calibration packet is
 required to take the initial hold.
@@ -1520,7 +1520,9 @@ through OFF, ON and the ROM checks. During release it rereads the
 provider after unlocking scaling, restarting queues, releasing the scan
 mutex and dropping the PM reference. The diagnostic checks count the OFF
 callback and verify its task as well as reading the simulated register
-bank. All eight paths reject another start in this trial.
+bank. In the initial eight-case trial port registration was mocked.
+All eight paths rejected another start. The next trial also covers
+the first writes into shared memory and omits port registration.
 
 | Injected condition | Expected result |
 | --- | --- |
@@ -1529,7 +1531,7 @@ bank. All eight paths reject another start in this trial.
 | Ambiguous CCIF release reply | Handshake completed once. No port registration or READY |
 | Normal path | One OFF callback, one HS1 exchange, one clock release, one request to register ports and READY with the domain reference held |
 
-Each of one and four virtual ARM64 CPUs passed 99 checked provider
+In that initial run one and four virtual ARM64 CPUs each passed 99 checked provider
 cases and 98 cases across the five companion suites. Three extra runs
 of the checked and RPC suites passed on each configuration, with lockdep
 and atomic sleep checks enabled. These runs did not measure power.
@@ -1538,6 +1540,70 @@ A late detection cannot recall I/O already dispatched by a real disk.
 The [separate transport tests](#draining-ccci-after-a-fault) exercise
 concurrent TX and late IRQs. Recovery after a partial transition is open. A held lock on a mounted root volume can
 stall recovery itself. Keep the live driver passive.
+
+#### Delaying shared queue writes
+
+In the pinned [Serlk start path](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L640-L675),
+[CCIF setup](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_ccif.c#L612-L682)
+runs before the first power-off. Both calls into the
+[ring layout](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_ring.c#L70-L110)
+clear the entire region, including each 384-byte tail. Deferring the RX
+worker alone still lets Linux overwrite the old queues. The
+[optional DPMAIF data path](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_dpmaif.c#L1588-L1610)
+is a separate interface. This observation establishes the order of
+writes. It does not establish that the old modem was using those bytes
+or explain a handset reset.
+
+The [offline generator](../tests/ccci_queues.py) separates mapping,
+shared writes, and the MMIO reset. Only the joint KUnit fixture supplies
+a synthetic answer about the old peer. Without an independent contract
+the object build refuses takeover before the first clock request.
+
+1. Keep the clock and mapping functions. Validate all three lengths
+   before formatting either queue. On a failed map, unmap without
+   resetting CCIF. Exclude DPMAIF, omit WWAN publication and require
+   the runtime-data handshake.
+2. Keep UFS held. Check OFF, the consumer and domain states, protection
+   fields, firmware clock request and the independent peer condition
+   before the first write, between the two regions and on both sides
+   of CCB setup. Stop on any failed check. A later failure cannot undo
+   a previous write.
+3. In simulation only, defer the CCIF reset until the second boot ROM
+   wait completes with power back on. Require quiet status and both
+   IRQs before releasing the boot vector. An interrupt that races the
+   reset or a failed IRQ setup prevents release.
+
+The experiment does not establish that MD-side SRAM is accessible at
+that point, that the hardware permits the new reset order, or that a
+peer can be kept quiescent during writes. IRQ silence, runtime PM and
+a local worker flush cannot supply that guarantee. A later live design
+needs an exclusion mechanism spanning the writes and evidence that
+in-flight transfers have drained. A poll before and after a write can
+miss an intervening access.
+
+In the control, the pinned start routine wrote both synthetic regions
+(738,304 and 123,904 bytes) before any OFF callback. The candidate
+uses the same ring writer. The maps, CCB call, SRAM, IRQs and hardware
+remain synthetic. Tests check the bytes just outside each region, the
+first header, the final byte, and any region expected to be untouched.
+
+| Fault | Result in the diskless test |
+| --- | --- |
+| No peer check or a DPMAIF instance | Stopped before requesting clocks |
+| Short exception region or failed runtime map | Neither ring changed, no reset even on repeated cleanup |
+| Peer busy after OFF | Both regions untouched |
+| Lost peer condition after writing normal queues | Exception queues untouched, no restart |
+| CCB error or loss after the CCB call | Both queue regions written, no restart |
+| Pending work before reset, IRQ setup failure or a pending IRQ during setup | No vector release, storage held |
+| Normal simulated handoff | READY without registering a WWAN port |
+
+The twelve new cases bring the joint start coverage to 20. One and four
+virtual ARM64 CPUs each passed 111 checked-provider cases and 110 cases
+in the six other suites. Three additional runs of all 111 cases per CPU
+configuration passed with lockdep and atomic sleep checks. In a separate
+ARM64 object build, the FSM references the power verifier and both peer
+checks. Both peer functions return false in the CCIF object. No boot
+image or live modem test was produced.
 
 #### Draining CCCI after a fault
 

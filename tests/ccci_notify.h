@@ -476,6 +476,6 @@ static void first_start(struct kunit *test, struct fixture *f,
     dev_set_drvdata(dev, f);
     tinux_test_handoff(test, dev, mode);
     dev_set_drvdata(dev, NULL);
-    KUNIT_EXPECT_EQ(test, f->off_calls, 1);
+    KUNIT_EXPECT_EQ(test, f->off_calls, (int)(mode >= BOOT_EMI));
     KUNIT_EXPECT_EQ(test, atomic_read(&dev->power.usage_count), 0);
 }

@@ -20,15 +20,17 @@ last wake-up packet: private
 """
 
 
-def snapshot(requests, mask, active, ignored):
-    def registers(bits):
+def snapshot(requests, mask, active, ignored, *, extra=()):
+    def registers(bits, column):
         values = [0] * 13
         values[9] = (bits & 255) << 24
         values[10] = bits >> 8
+        for word, req, enabled in extra:
+            values[word] |= (req, enabled)[column]
         return ' '.join(f'0x{value:08x}' for value in values)
 
-    return (f'seq 3\nreq_sta {registers(requests)}\n'
-            f'src_mask {registers(mask)}\n'
+    return (f'seq 3\nreq_sta {registers(requests, 0)}\n'
+            f'src_mask {registers(mask, 1)}\n'
             f'spm_honours {active}\nspm_masked {ignored}\n')
 
 
@@ -225,6 +227,83 @@ class LastPlatformTest(unittest.TestCase):
                     self.assertRaisesRegex(md.Incomplete, '^platform records$'):
                 md.last_platform(3)
 
+    @staticmethod
+    def gate_history():
+        # cg0.1 has no driver label. cg1.12 is CCIF1 AP.
+        banks = []
+        for i, value in enumerate((2, 0x1000, 0, 0)):
+            banks.append(
+                f'cg{i} open {value:08x} 26m-mask 00000000 '
+                f'counted {value:08x}, ddren ffffffff counted 00000000')
+        gates = ('; '.join(banks) + '; pwr-status 26m-mask '
+                 '00000000 00000000, busy 26m-mask 00000000')
+        lines = [
+            'entry, all request lines the SPM honours: md(vcore,vrf18); '
+            'masked: md(apsrc,ddren,emi,infra,26m,26m1)',
+            'entry, cg_check: ' + gates,
+            'wake up by EINT_EVENT_B, slept 20.000 s, 26M off 50%, '
+            'vcore off 0%, deepest no, requests: md(26m)',
+            'wake up, all request lines the SPM honours: md(26m); masked: none',
+            'wake up, cg_check: ' + gates.replace('00001000', '00000000'),
+        ]
+        return ['mtk-lpm 1c001000.syscon:low-power-manager: suspend ' + line
+                for line in reversed(lines)] * 3
+
+    def test_filtered_gate_history(self):
+        lines = self.gate_history()
+        run = md.subprocess.run
+
+        def read(cmd, **kwargs):
+            if cmd[0] == '/bin/sh':
+                return run(cmd, **kwargs)
+            self.assertEqual(cmd[0], '/usr/bin/journalctl')
+            self.assertIn('--boot=0', cmd)
+            self.assertIn('--dmesg', cmd)
+            self.assertIn('--lines=16', cmd)
+            self.assertIn('--reverse', cmd)
+            pattern = cmd[-1].removeprefix('--grep=')
+            for line in lines:
+                self.assertRegex(line, pattern)
+            self.assertNotRegex('unrelated message', pattern)
+            return md.subprocess.CompletedProcess(cmd, 0, '\n'.join(lines))
+
+        with patch.object(md, 'counts', return_value=(3, 0, 3)), \
+                patch.object(md.subprocess, 'run', side_effect=read) as calls:
+            result = md.last_platform(3, gates=True)
+            self.assertEqual(calls.call_count, 2)
+        self.assertIn('entry_counted_26m cg0.1,ifrao_ccif1_ap\n', result)
+        self.assertIn('wake_counted_26m cg0.1\n', result)
+        self.assertIn('entry_counted_ddren none', result)
+        self.assertNotIn('00001000', result)
+        self.assertNotIn('mtk-lpm', result)
+
+    def test_unpaired_or_corrupt_gate_logs(self):
+        lines = self.gate_history()
+        log = '\n'.join(lines)
+        for bad in ('', log + '\nextra', '\n'.join(lines[:-1]),
+                    '\n'.join(lines[1::-1] + lines[2:]),
+                    log.replace('20.000', '20.001', 1),
+                    log.replace('50%', '51%', 1),
+                    log.replace('md(26m)', 'none', 1),
+                    log.replace('vcore,vrf18', 'vcore', 1),
+                    log.replace('ddren ffffffff', 'ddren 00000000', 1),
+                    log.replace('cg2 open', 'cg1 open', 1),
+                    log.replace('counted 00001000', 'counted 00000000', 1),
+                    log.replace('busy 26m-mask', 'truncated', 1)):
+            with patch.object(md.subprocess, 'run') as read, \
+                    self.assertRaises(ValueError):
+                read.return_value.stdout = bad
+                md.clock_gates(ENTRY, WAKE, 3)
+
+    def test_unavailable_gate_history(self):
+        report = md.subprocess.CompletedProcess([], 0, 'seq 3')
+        failure = OSError('private details')
+        with patch.object(md, 'counts', return_value=(3, 0, 3)), \
+                patch.object(md.subprocess, 'run',
+                             side_effect=[report, failure]), \
+                self.assertRaisesRegex(md.Incomplete, '^clock gate history$'):
+            md.last_platform(3, gates=True)
+
 
 class PowerReportTest(unittest.TestCase):
     def test_split_md_votes(self):
@@ -238,6 +317,48 @@ class PowerReportTest(unittest.TestCase):
         votes = md.votes(snapshot(0, 0, 'ccif(apsrc)', 'ccif(apsrc)'), 'wake')
         self.assertEqual(votes, ['wake_spm_honours ccif(apsrc)',
                                  'wake_spm_masked ccif(apsrc)'])
+
+    def test_honoured_clients_at_each_boundary(self):
+        extra = [(4, 0x30, 0x30), (11, 1 << 18, 1 << 18)]
+        text = 'cg_check(26m,vcore) md(26m,26m1,vcore) sspm(26m)'
+        entry = snapshot(0xe0, 0xe0, text, 'none', extra=extra)
+        entry += ENTRY[ENTRY.index('requests md'):]
+        report = md.constraints(entry, WAKE, 3)
+        self.assertIn('entry_clients_26m cg_check,md,sspm', report)
+        self.assertIn('entry_clients_26m1 md', report)
+        self.assertIn('entry_clients_vcore cg_check,md', report)
+        self.assertIn('wake_clients_26m md', report)
+        self.assertIn('wake_clients_vcore none', report)
+        self.assertIn('wake_clients_26m1 none', report)
+        for bad in (entry.replace(' sspm(26m)', ''),
+                    entry.replace('sspm(26m)', 'ufs(26m)'),
+                    entry.replace('cg_check(26m,vcore)', 'cg_check(26m)'),
+                    entry.replace('sspm(26m)', 'sspm(26m,26m)')):
+            with self.assertRaises(ValueError):
+                md.constraints(bad, WAKE, 3)
+
+    def test_multi_channel_masks_do_not_cancel_whole_requesters(self):
+        # Two CCIF channels and two DPM channels disagree on their masks.
+        extra = [(3, 0x801, 0x800), (6, 0x9, 0x1)]
+        text = 'ccif(26m) dpm(vcore)'
+        record = snapshot(0, 0, text, text, extra=extra)
+        self.assertEqual(len(md.votes(record, 'entry')), 2)
+        for label in ('spm_masked', 'spm_honours'):
+            bad = record.replace(label + ' ' + text, label + ' none')
+            with self.assertRaises(ValueError):
+                md.votes(bad, 'entry')
+
+    def test_separate_clock_signals_and_masked_ufs(self):
+        extra = [(4, 1 << 13, 1 << 13), (12, 1, 0)]
+        entry = snapshot(0x40, 0x40, 'conn(26mb) md(26m1)', 'ufs(26m)',
+                         extra=extra)
+        entry += ENTRY[ENTRY.index('requests md'):]
+        report = md.constraints(entry, WAKE, 3)
+        self.assertIn('entry_clients_26m none', report)
+        self.assertIn('entry_clients_26m1 md', report)
+        self.assertIn('entry_clients_26mb conn', report)
+        with self.assertRaises(ValueError):
+            md.constraints(entry.replace('conn(26mb)', 'conn(26m)'), WAKE, 3)
 
     def test_invalid_evidence(self):
         for bad in (

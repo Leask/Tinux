@@ -606,7 +606,7 @@ enum path_kind {
     TAIL_SCALE_GET, TAIL_QUEUES_GET, TAIL_SCAN_GET, TAIL_PM_GET,
     TAIL_SCALE_REF, TAIL_QUEUE_GATE, TAIL_PUT_ERROR,
     TAIL_LOST, TAIL_LOST_EMI, TAIL_LOST_GATE, TAIL_LOST_PUT,
-    START_BASE, START_LAST = START_BASE + 7,
+    START_BASE,
 };
 
 /* An error on the first Linux get is distinct from a restart after OFF.
@@ -944,6 +944,18 @@ PROVIDER_TEST(tail_lost, NO_FAULT, TAIL_LOST, VALID)
 PROVIDER_TEST(tail_lost_emi, NO_FAULT, TAIL_LOST_EMI, VALID)
 PROVIDER_TEST(tail_lost_gate, NO_FAULT, TAIL_LOST_GATE, VALID)
 PROVIDER_TEST(tail_lost_put, NO_FAULT, TAIL_LOST_PUT, VALID)
+PROVIDER_TEST(boot_control, NO_FAULT, START_BASE + BOOT_CONTROL, VALID)
+PROVIDER_TEST(boot_unsupported, NO_FAULT, START_BASE + BOOT_UNSUPPORTED, VALID)
+PROVIDER_TEST(boot_data, NO_FAULT, START_BASE + BOOT_DATA, VALID)
+PROVIDER_TEST(boot_short, NO_FAULT, START_BASE + BOOT_SHORT, VALID)
+PROVIDER_TEST(boot_map, NO_FAULT, START_BASE + BOOT_MAP, VALID)
+PROVIDER_TEST(boot_busy, NO_FAULT, START_BASE + BOOT_BUSY, VALID)
+PROVIDER_TEST(boot_late, NO_FAULT, START_BASE + BOOT_LATE, VALID)
+PROVIDER_TEST(boot_ccb, NO_FAULT, START_BASE + BOOT_CCB, VALID)
+PROVIDER_TEST(boot_after_ccb, NO_FAULT, START_BASE + BOOT_AFTER_CCB, VALID)
+PROVIDER_TEST(boot_pre_reset, NO_FAULT, START_BASE + BOOT_PRE_RESET, VALID)
+PROVIDER_TEST(boot_irq, NO_FAULT, START_BASE + BOOT_IRQ, VALID)
+PROVIDER_TEST(boot_race, NO_FAULT, START_BASE + BOOT_RACE, VALID)
 PROVIDER_TEST(boot_emi, NO_FAULT, START_BASE + BOOT_EMI, VALID)
 PROVIDER_TEST(boot_iso, NO_FAULT, START_BASE + BOOT_ISO, VALID)
 PROVIDER_TEST(boot_read, NO_FAULT, START_BASE + BOOT_READ, VALID)
@@ -1047,6 +1059,18 @@ static struct kunit_case cases[] = {
     KUNIT_CASE(tail_lost_emi),
     KUNIT_CASE(tail_lost_gate),
     KUNIT_CASE(tail_lost_put),
+    KUNIT_CASE(boot_control),
+    KUNIT_CASE(boot_unsupported),
+    KUNIT_CASE(boot_data),
+    KUNIT_CASE(boot_short),
+    KUNIT_CASE(boot_map),
+    KUNIT_CASE(boot_busy),
+    KUNIT_CASE(boot_late),
+    KUNIT_CASE(boot_ccb),
+    KUNIT_CASE(boot_after_ccb),
+    KUNIT_CASE(boot_pre_reset),
+    KUNIT_CASE(boot_irq),
+    KUNIT_CASE(boot_race),
     KUNIT_CASE(boot_emi),
     KUNIT_CASE(boot_iso),
     KUNIT_CASE(boot_read),

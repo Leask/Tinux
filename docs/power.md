@@ -973,3 +973,50 @@ The stable entry and wake records supplied the following evidence.
 The revised reader passed synthetic delayed, missing, extra and failed
 outcomes and rejected mixed, aborted or stale records. It has not run
 on the handset yet. Collect paired CPU data in the next useful comparison.
+
+### Separating clock and Vcore requesters
+
+The reader cross-checks the honoured and masked clients of `26m`,
+`26m1`, `26mb` and `vcore` against the
+[MT6878 request fields](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L661-L918).
+It applies each source mask before combining channels. The
+`entry_clients_*` and `wake_clients_*` lines list only honoured clients.
+
+Regrouping the saved labels from the 17.982 s passive trial gives the
+following comparison. The raw arrays for other clients were not retained,
+so the new register checks apply to future readbacks only.
+
+| Resource | At entry | At wake |
+| --- | --- | --- |
+| 26m | cg_check, md, sspm | cg_check, mcupm, md, sspm |
+| 26m1 | md | md |
+| 26mb | none | none |
+| vcore | cg_check, md | cg_check, md |
+
+Even with MD absent, the entry sample contains other requests for
+26 MHz and Vcore. It cannot predict which requests would remain if
+the modem changed state. Do not ignore a requester or force a clock
+off to improve the counters.
+
+With approval for a local kernel journal read, use
+`python3 -IB tools/titan2_md_sleep.py --last-seq N --clock-gates`
+on the same boot. The optional [journal query](https://manpages.debian.org/trixie/systemd/journalctl.1.en.html)
+selects five LPM messages per suspend. These messages lack sequence numbers.
+Require complete ordered history from sequence one, capped at 64 pairs
+to bound the query. Match both lists of votes, wake sources, elapsed
+time, off percentages, deepest flag and wake requests to the latest
+platform records. If matching fails, leave gate evidence unavailable.
+The ordinary profile and platform readback do not query the journal.
+
+Serlk's [gate report](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L1128-L1153)
+uses **one to ignore** a gate. Verify `open & ~mask` separately for
+26 MHz and DDREN. The reader reports counted
+[clock names](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/clk/mediatek/clk-mt6878-infra_ao.c#L91-L123)
+or bank and bit for unknowns. It covers four banks. The fifth bank,
+including `ifrao_dpmaif_26m`, and other power or busy sources are outside
+this measurement. An empty list does not rule out `cg_check`.
+
+Offline comparison against the pinned C decoder passed 832 single-bit
+inputs and 1,024 mixed inputs. The pinned gate formatter with simulated
+registers matched 256 sets across four banks and twelve named clocks.
+Journal matching has only been tested with synthetic messages.

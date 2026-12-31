@@ -82,6 +82,7 @@
 !/tests/ccci_candidate.py
 !/tests/ccci_recovery.c
 !/tests/ccci_faults.h
+!/tests/ccci_queues.py
 !/tests/ccci_replay.c
 !/tests/ccci_replay.py
 !/tests/ccci_standby.c

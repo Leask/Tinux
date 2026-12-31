@@ -410,6 +410,11 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   with the kernel PM callbacks and one storage owner in diskless KUnit.
 - [x] [Exercise in-flight sends and late IRQs](network.md#draining-ccci-after-a-fault)
   at startup and in the READY fault worker in diskless KUnit.
+- [x] [Delay the first shared writes](network.md#delaying-shared-queue-writes)
+  in diskless KUnit and verify refusals without a simulated peer drain.
+- [x] Check [shared requesters and gate decoding](power.md#separating-clock-and-vcore-requesters)
+  against the pinned LPM code offline.
+- [ ] Match the gate records to a real platform pair on the same boot.
 - [ ] Check peer activity, device removal and failure recovery with
   storage still held. Keep the board driver passive.
 - [x] Compare [all 15 LPM defaults](power.md#passive-profile-and-platform-readback)

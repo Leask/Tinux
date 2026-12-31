@@ -145,6 +145,60 @@ MD_LINES = ('apsrc', 'ddren', 'emi', 'infra', 'pmic', '26m', '26m1',
             'vcore', 'vrf18')
 STATES = ('mcusys', '26m', 'vcore')
 
+# MT6878, pinned mtk-lpm.c (fbb73db), mtk_lpm_req_bits.
+# Requester, word, first bit, width. Match mask and status per channel
+# before grouping by requester. The three clock signals are distinct.
+RESOURCE_FIELDS = {
+    '26m': (
+        ('apu', 0, 5, 1),
+        ('audio_dsp', 0, 12, 1),
+        ('cam', 0, 20, 1),
+        ('ccif', 3, 0, 12),
+        ('ccu', 3, 29, 1),
+        ('cg_check', 4, 4, 1),
+        ('conn', 4, 12, 1),
+        ('mcupm', 4, 21, 1),
+        ('disp0', 4, 28, 1),
+        ('disp1', 5, 3, 1),
+        ('dpm', 5, 25, 4),
+        ('dpmaif', 6, 13, 1),
+        ('gce_d', 6, 24, 1),
+        ('gce_m', 6, 31, 1),
+        ('gpueb', 7, 6, 1),
+        ('hwccf', 7, 13, 1),
+        ('img', 7, 21, 1),
+        ('mcusys', 9, 8, 8),
+        ('md', 9, 29, 1),
+        ('mm_proc', 10, 8, 1),
+        ('pcie0', 10, 16, 1),
+        ('pcie1', 10, 21, 1),
+        ('perisys', 10, 28, 1),
+        ('scp', 11, 4, 1),
+        ('srcclkeni', 11, 11, 2),
+        ('sspm', 11, 18, 1),
+        ('ssr', 11, 25, 1),
+        ('ufs', 12, 0, 1),
+        ('vdec', 12, 7, 1),
+        ('venc', 12, 14, 1),
+    ),
+    '26m1': (
+        ('md', 9, 30, 1),
+    ),
+    '26mb': (
+        ('conn', 4, 13, 1),
+    ),
+    'vcore': (
+        ('audio_dsp', 0, 13, 1),
+        ('cg_check', 4, 5, 1),
+        ('conn', 4, 14, 1),
+        ('dpm', 6, 0, 4),
+        ('hwccf', 7, 14, 1),
+        ('md', 9, 31, 1),
+        ('perisys', 10, 29, 1),
+        ('scp', 11, 5, 1),
+    ),
+}
+
 
 def field(record: str, label: str) -> str:
     rows = [line for line in record.splitlines()
@@ -154,35 +208,63 @@ def field(record: str, label: str) -> str:
     return rows[0][len(label) + 1:]
 
 
-def md_bits(record: str, label: str) -> int:
+def registers(record: str, label: str) -> list[int]:
     words = field(record, label).split()
     if len(words) != 13 or any(not re.fullmatch('0x[0-9a-f]{8}', word)
                                for word in words):
         raise ValueError('invalid MT6878 resource registers')
-    return (int(words[9], 16) >> 24) | ((int(words[10], 16) & 1) << 8)
+    return [int(word, 16) for word in words]
+
+
+def vote_groups(value: str) -> dict[str, list[str]]:
+    groups = {}
+    for group in ([] if value == 'none' else value.split(' ')):
+        match = re.fullmatch(r'([a-z0-9_]+)\(([a-z0-9]+(?:,[a-z0-9]+)*)\)',
+                             group)
+        if not match or match[1] in groups:
+            raise ValueError('invalid SPM requester')
+        names = match[2].split(',')
+        if len(set(names)) != len(names):
+            raise ValueError('duplicate SPM resource')
+        groups[match[1]] = names
+    return groups
+
+
+def check_votes(words: list[int], groups: dict[str, list[str]]) -> None:
+    """Verify all MD lines and all clients of the clock and Vcore rails."""
+    bits = (words[9] >> 24) | ((words[10] & 1) << 8)
+    expected = [res for i, res in enumerate(MD_LINES) if bits & (1 << i)]
+    if groups.get('md', []) != expected:
+        raise ValueError('inconsistent MD votes')
+    for resource, fields in RESOURCE_FIELDS.items():
+        clients = {name for name, word, bit, width in fields
+                   if (words[word] >> bit) & ((1 << width) - 1)}
+        if clients != {name for name in groups if resource in groups[name]}:
+            raise ValueError('inconsistent clock or Vcore votes')
 
 
 def votes(record: str, phase: str) -> list[str]:
-    """Cross-check only MD against the register words. Never export the dump."""
-    asserted = md_bits(record, 'req_sta')
-    enabled = md_bits(record, 'src_mask')
+    """Check both views before exporting labels. Never export the dump."""
+    requests = registers(record, 'req_sta')
+    masks = registers(record, 'src_mask')
     lines = []
-    for name, bits in [('honours', asserted & enabled),
-                       ('masked', asserted & ~enabled)]:
+    for name in ('honours', 'masked'):
         value = field(record, 'spm_' + name)
-        groups = [] if value == 'none' else value.split(' ')
-        seen = set()
-        for group in groups:
-            match = re.fullmatch(r'([a-z0-9_]+)\(([a-z0-9]+(?:,[a-z0-9]+)*)\)',
-                                 group)
-            if not match or match[1] in seen:
-                raise ValueError('invalid SPM requester')
-            seen.add(match[1])
-        expected = [res for i, res in enumerate(MD_LINES) if bits & (1 << i)]
-        actual = [g for g in groups if g.startswith('md(')]
-        if actual != (['md(' + ','.join(expected) + ')'] if expected else []):
-            raise ValueError('inconsistent MD votes')
+        words = [req & (mask if name == 'honours' else ~mask)
+                 for req, mask in zip(requests, masks, strict=True)]
+        check_votes(words, vote_groups(value))
         lines.append(f'{phase}_spm_{name} {value}')
+    return lines
+
+
+def clients(value: str, phase: str) -> list[str]:
+    """Summarize the honoured clients at one boundary, without attribution."""
+    groups = vote_groups(value)
+    lines = []
+    for resource in RESOURCE_FIELDS:
+        names = sorted(name for name in groups if resource in groups[name])
+        names_text = ','.join(names) or 'none'
+        lines.append(f'{phase}_clients_{resource} {names_text}')
     return lines
 
 
@@ -202,6 +284,8 @@ def constraints(entry: str, wake: str, seq: int) -> list[str]:
         if not re.fullmatch(r'entered [0-9]+ residency_ms [0-9]+', result):
             raise ValueError('invalid wake constraint')
         lines.append(f'rc_{name} {detail} {result}')
+    lines.extend(clients(field(entry, 'spm_honours'), 'entry'))
+    lines.extend(clients(field(wake, 'spm_honours'), 'wake'))
     return lines
 
 
@@ -286,15 +370,114 @@ def platform_report(seq: int) -> str:
         check=True, capture_output=True, text=True, timeout=5).stdout
 
 
-def last_platform(seq: int) -> str:
+# clk-mt6878-infra_ao.c in the same pin as mtk-lpm.c. The latter
+# samples four banks (0x90, 0x94, 0xac, 0xc8). It omits bank 4.
+INFRA_GATES = {
+    (0, 28): 'ifrao_dma',
+    (1, 12): 'ifrao_ccif1_ap',
+    (1, 13): 'ifrao_ccif1_md',
+    (1, 23): 'ifrao_ccif_ap',
+    (1, 26): 'ifrao_ccif_md',
+    (2, 3): 'ifrao_cldmabclk',
+    (2, 27): 'ifrao_cq_dma',
+    (3, 10): 'ifrao_ccif5_md',
+    (3, 16): 'ifrao_ccif2_ap',
+    (3, 17): 'ifrao_ccif2_md',
+    (3, 26): 'ifrao_dpmaif_main',
+    (3, 29): 'ifrao_ccif4_md',
+}
+DEVICE = '1c001000.syscon:low-power-manager: suspend '
+REQUESTS = ', all request lines the SPM honours: '
+CLOCKS = ', cg_check: '
+RECORDS = ('entry' + REQUESTS, 'entry' + CLOCKS, 'wake up by ',
+           'wake up' + REQUESTS, 'wake up' + CLOCKS)
+
+
+def gate_names(line: str, phase: str) -> list[str]:
+    """Match the four infrastructure banks and check both mask results."""
+    hex32 = r'([0-9a-f]{8})'
+    banks, _, footer = line.partition('; pwr-status 26m-mask ')
+    if not re.fullmatch(f'{hex32} {hex32}, busy 26m-mask {hex32}', footer):
+        raise ValueError('invalid gate trailer')
+    counted = {'26m': [], 'ddren': []}
+    for index, bank in zip(range(4), banks.split('; '), strict=True):
+        match = re.fullmatch(
+            f'cg{index} open {hex32} 26m-mask {hex32} counted {hex32}, '
+            f'ddren {hex32} counted {hex32}', bank)
+        if not match:
+            raise ValueError('invalid gate bank')
+        opened, clock, active, ddr, memory = (
+            int(word, 16) for word in match.groups())
+        # Gate masks ignore set bits. SPM source masks use the opposite.
+        if active != (opened & ~clock) or memory != (opened & ~ddr):
+            raise ValueError('inconsistent gate accounting')
+        for key, bits in (('26m', active), ('ddren', memory)):
+            for bit in range(32):
+                if bits & (1 << bit):
+                    label = INFRA_GATES.get((index, bit), f'cg{index}.{bit}')
+                    counted[key].append(label)
+    return [f'{phase}_counted_{key} ' + (','.join(names) or 'none')
+            for key, names in counted.items()]
+
+
+def clock_gates(entry: str, wake: str, seq: int) -> list[str]:
+    """Only correlate complete, current-boot logs with the latest LPM pair."""
+    if not 1 <= seq <= 64:
+        raise ValueError('gate history outside supported range')
+    pattern = re.escape(DEVICE) + '(' + '|'.join(map(re.escape, RECORDS)) + ')'
+    size = len(RECORDS) * seq
+    # One extra match detects duplicates. The driver logs no sequence
+    # number, so the last five messages alone cannot identify a trial.
+    log = subprocess.run(
+        ['/usr/bin/journalctl', '--boot=0', '--dmesg', '--quiet', '--no-pager',
+         '--output=cat', '--reverse', f'--lines={size + 1}',
+         '--grep=' + pattern],
+        check=True, capture_output=True, text=True, timeout=5)
+    messages = log.stdout.splitlines()[::-1]
+    if len(messages) != size:
+        raise ValueError('incomplete gate history')
+    for i, line in enumerate(messages):
+        label = RECORDS[i % len(RECORDS)]
+        prefix, sep, body = line.partition(DEVICE + label)
+        if not sep or prefix not in ('', 'mtk-lpm '):
+            raise ValueError('unexpected gate record')
+        messages[i] = body
+    first, before, timing, last, after = messages[-len(RECORDS):]
+    for message, record in ((first, entry), (last, wake)):
+        expected = (field(record, 'spm_honours') + '; masked: '
+                    + field(record, 'spm_masked'))
+        if field(record, 'seq') != str(seq) or message != expected:
+            raise ValueError('gate request mismatch')
+    ticks = int(field(wake, 'timer_out'))
+    elapsed = int(field(wake, 'slept_ms'))
+    if ticks <= 0 or elapsed != ticks * 1000 // 32768:
+        raise ValueError('invalid gate interval')
+    clock = int(field(wake, '26m_off_ticks')) * 100 // ticks
+    core = int(field(wake, 'vcore_off_ticks')) * 100 // ticks
+    deep = {'0': 'no', '1': 'yes'}.get(field(wake, 'deepest'))
+    source = field(wake, 'sources')
+    expected = (f'{source}, slept {elapsed // 1000}.{elapsed % 1000:03d} s, '
+                f'26M off {clock}%, vcore off {core}%, deepest {deep}, '
+                'requests: ' + field(wake, 'requests'))
+    if not deep or timing != expected:
+        raise ValueError('gate wake mismatch')
+    return gate_names(before, 'entry') + gate_names(after, 'wake')
+
+
+def last_platform(seq: int, *, gates: bool = False) -> str:
     """Recover only the named platform pair from the current boot."""
     with stage('last sequence'):
         initial = counts()
         if seq < 1 or initial[2] != seq:
             raise ValueError
     with stage('platform records'):
-        extra = platform_fields(seq)
+        entry = (LPM / 'last_entry').read_text()
+        wake = (LPM / 'last_wake').read_text()
+        extra = constraints(entry, wake, seq)
         report = platform_report(seq)
+    if gates:
+        with stage('clock gate history'):
+            extra.extend(clock_gates(entry, wake, seq))
     with stage('last sequence changed'):
         if counts() != initial:
             raise ValueError
@@ -349,7 +532,11 @@ if __name__ == '__main__':
                       help='recover only the current boot LPM pair at N')
     mode.add_argument('--profile', action='store_true',
                       help='require reference settings and pair CPU counters')
+    parser.add_argument('--clock-gates', action='store_true',
+                        help='match filtered kernel messages to --last-seq')
     args = parser.parse_args()
+    if args.clock_gates and args.last_seq is None:
+        parser.error('--clock-gates requires --last-seq')
     try:
         if args.check:
             changed = differences()
@@ -358,7 +545,7 @@ if __name__ == '__main__':
             cpu_sample()
             print('LPM defaults match and CPU counters are readable')
         elif args.last_seq is not None:
-            print(last_platform(args.last_seq))
+            print(last_platform(args.last_seq, gates=args.clock_gates))
         else:
             print(observe(profile=args.profile))
     except Incomplete as exc:

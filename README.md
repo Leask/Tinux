@@ -174,7 +174,9 @@ could not be recovered.
 The [offline handoff](docs/network.md#release-the-clock-before-publishing-ready)
 checks modem power and the CCIF clock reply before reporting READY.
 The [joint kernel test](docs/network.md#first-start-under-one-ufs-owner)
-uses synthetic storage and modem hardware. The [transport
+uses synthetic storage and modem hardware. It now
+[delays shared queue writes](docs/network.md#delaying-shared-queue-writes)
+until the simulated peer has stopped. The [transport
 test](docs/network.md#draining-ccci-after-a-fault) reproduced a late packet
 and blocked it in the offline candidate. Cellular service remains untested.
 The [combined sensor

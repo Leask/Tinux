@@ -10,6 +10,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / 'tools')]
 import ccci_provider  # noqa: E402
+import ccci_queues  # noqa: E402
 from ccci_replay import verified  # noqa: E402
 from ccci_candidate import candidate  # noqa: E402
 from titan2_md_lab import FSM, replace  # noqa: E402
@@ -274,6 +275,10 @@ def source(root: Path, strict: bool, *, kunit: bool = False) -> str:
     if kunit:
         if not strict:
             raise ValueError('joint test requires the guarded FSM')
+        control = files[ccci_queues.CCIF]
+        ccci_queues.adapt(files)
+        queue_types, queues = ccci_queues.fixture(files, control)
+        types.append(queue_types)
         body = section('_fsm.c', 'static int mtk_ccci_wait_brom(',
                        '/*\n * Is the modem asleep?')
         body += section('_fsm.c', 'static int mtk_ccci_power_off(',
@@ -285,6 +290,7 @@ def source(root: Path, strict: bool, *, kunit: bool = False) -> str:
             '\tif (ret)\n\t\tgoto fail;\n' + enable))
         harness = (HERE / 'ccci_handoff.c').read_text()
         harness = replace(harness, '/* TINUX_TYPES */', '\n'.join(types))
+        harness = replace(harness, '/* TINUX_QUEUES */', queues)
         return replace(harness, '/* TINUX_START */', body)
     pm_start = ('static bool tinux_sleep_allowed(' if strict
                 else 'static int mtk_ccci_prepare(')

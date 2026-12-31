@@ -8,15 +8,13 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from ccci_standby import FSM, replace, sources  # noqa: E402
+import ccci_queues  # noqa: E402
 
 HIF = 'mtk_ccci_hif.c'
 CONTROL = 'mtk_ccci_ctl.c'
 CTL_HASH = '7b61ee094e9f7e700b83088e7ecdc7358934c3bec95e016e3d5a230f97ddc028'
 
-
-def function(code: str, signature: str) -> str:
-    start = code.index('\n' + signature + '(') + 1
-    return code[start:code.index('\n}', start) + 2] + '\n'
+function = ccci_queues.function
 
 
 def transport(hif: str) -> str:
@@ -222,6 +220,7 @@ static void mtk_ccci_fsm_ex_work(struct work_struct *work)
 def kernel_sources(root: Path) -> dict[str, str]:
     """For a disposable object build only. Keep the lab off the board."""
     files = sources(root, True)
+    ccci_queues.adapt(files)
     path = (root / FSM).with_name(CONTROL)
     if path.is_symlink() or not path.is_file():
         raise ValueError('expected a regular exception reporter')
