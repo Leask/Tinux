@@ -97,7 +97,9 @@ three-entry menu highlights Debian first and waits for a manual selection.
 There is no automatic dispatch of a RAM test. The normal two-entry build
 retains its three-second timer.
 
-Select only the agreed third entry. Unplug the phone when prompted and
+Select only the agreed third entry. Leave the cable connected while
+`TINUX_RAM_APU_WAIT` is visible. Wait for `TINUX_RAM_APU_READY`
+and the separate unplug instruction. Unplug the phone when prompted and
 leave it still. There is no passphrase prompt in the test. Note the final
 stage, wake sources, request summary, `slept_ms`, `26m_off_ticks`,
 `vcore_off_ticks` and `deepest`. The test displays the result for about
@@ -185,6 +187,8 @@ added after the reset and have only been tested in emulation.
 
 | Last marker | What it confirms |
 | --- | --- |
+| `TINUX_RAM_APU_WAIT` | Waiting for the APU before unplugging |
+| `TINUX_RAM_APU_READY` | The automatic APU sequence reported deep idle |
 | `TINUX_RAM_BATTERY_OK` | USB role, charger and battery checks passed after unplugging |
 | `TINUX_UFS_IDLE_WAIT` | The script started waiting for UFS idle |
 | `TINUX_WINDOW_BEGIN guard` | UFS reported suspended and the kernel window request is next |
@@ -196,6 +200,66 @@ added after the reset and have only been tested in emulation.
 
 A reset can happen before the display updates. A missing marker cannot
 identify the failing instruction. No persistent logging was added.
+
+## Checking the reset against the restored boots
+
+The recovery receipts identify the first Debian boots after the successful
+guard and the failed shutdown attempt. A read-only check matched those two
+boots locally and compared their kernel logs with the other 33 retained
+Debian boots. Only counts and stage comparisons left the phone.
+
+- The kernel registered ramoops on both recovery boots. The
+  [systemd pstore journal attachment](https://github.com/systemd/systemd/blob/v257/src/pstore/pstore.c#L106-L142)
+  and the filesystem archive each yielded one historical console record.
+  Neither had a RAM profile or window marker. No matching crash survived.
+  Registration on a later boot cannot establish retention across Fastboot.
+- The [SPM latch at probe](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2865-L2869)
+  showed step **0.1** and identical step word, footprint, event and EMI
+  status on all 35 boots. The 19 wake records inside running systems
+  showed step **0.0**. The probe value cannot distinguish the failed
+  trial from the successful control on this recovery path.
+- All 19 retained sleep entry handshakes showed both APU request and
+  acknowledgement asserted. [Serlk observed this while awake](https://github.com/Serlk/titan2-linux/commit/774ab96665320dbd6481c917f3de1175a2adace7).
+  The SPM drops the request later. A high acknowledgement at entry alone
+  cannot establish a stuck transition.
+
+### APU readiness before the RAM window
+
+The failed build had the APU power driver enabled. Its [automatic
+sequence](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-apu-pwr.c#L2753-L2845)
+waits for the running kernel and a further 20 seconds by default. The
+driver blocks suspend while that sequence runs. The initial delay falls
+outside that protection. The old RAM script checked USB removal, battery,
+RTC and UFS but had no dependency on APU completion.
+
+The [SPM firmware description](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L433-L445)
+identifies a possible reset about 30 seconds after the bus transition stalls
+waiting for the APU. This explanation requires reaching that transition.
+No timing, suspend entry or completed modem power switch was captured
+during the failed trial. A fault before suspend, including during the
+domain transition, remains possible. A later successful APU initialization
+in Debian cannot establish the state of the previous RAM boot.
+
+The revised RAM PID 1 waits **with USB still attached** for the exact
+[driver stage](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-apu-pwr.c#L2614-L2637)
+`r done, w used, r used, RISC-V deep idle, automatic run`. It polls a
+software attribute with up to 120 one-second waits. Missing, failed,
+manual, ambiguous and timed-out states stop the test. It checks again
+before the window, before arming the RTC and before suspend. A late
+failure goes through the normal alarm cleanup. It never commands an APU
+transition. This prerequisite does not measure 26 MHz or Vcore residency.
+
+The installed Debian system matched the driver stage, automatic enable
+and 20-second delay in a separate ordinary-user read. No setting changed.
+The 19-boot ARM64 suite with the rebuilt RAM kernel passed a disposable
+installation, 17 RAM scenarios and final Rescue. All 17 RAM boots
+reported zero writes and unchanged full virtual user LUNs. The new
+scenarios cover delayed completion, a failed stage, timeout, readiness
+lost at each recheck and replacement of our RTC alarm. A replacement
+alarm remains untouched and the test reports `TINUX_RTC_BUSY` and
+`TINUX_REJECT rtc-disarm`. The separate 12-boot encrypted storage suite
+also passed, including two installed boots and a final Rescue boot.
+No physical suspend was attempted here.
 
 ## Paired sleep measurements
 
@@ -214,11 +278,13 @@ A stale or missing record, an abort, invalid durations or a path other than
   firmware flag. The two percentages do not measure their overlap.
   A valid zero-depth sample can pass the storage test.
 
-The updated ARM64 RAM suite exercised twelve boots, including ten RAM
+The earlier ARM64 RAM suite exercised twelve boots, including ten RAM
 cases with zero writes and matching full virtual user LUNs. It covers a
 synthetic nonzero residency, an old entry, a prior sample before takeover,
 a refused suspend and an idle firmware path. It checks marker order.
 A rejected suspend never prints the return marker. Synthetic percentages
 are test values.
-The kernel and normal Debian and Rescue device trees are unchanged from
-the previous RAM build.
+That run predates the stricter clock check. Rebuild the RAM kernel
+from the clean pinned source. The builder now checks the updated
+kernel digest. The kernel configuration and base DTB were byte-identical
+to the previous RAM build.

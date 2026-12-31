@@ -110,10 +110,12 @@ class WindowTest(unittest.TestCase):
             self.assertIn(b'1c001000.syscon:low-power-manager/lpm\n', script)
             self.assertIn(b'\nmode=' + mode.encode() + b'\n', script)
             steps = (b'/tinux-window lock', b'cryptsetup isLuks',
-                     b'TINUX_RAM_BATTERY_OK', b'step=ufs-idle',
+                     b'\nwait_apu\n', b'TINUX_RAM_BATTERY_OK',
+                     b'step=ufs-idle', b'step=apu-window',
                      b'step=window\n', b'TINUX_WINDOW_BEGIN',
                      b'echo "$mode" > "$md/tinux_window"',
-                     b'step=ufs-readback', b'step=alarm', b'echo freeze',
+                     b'step=ufs-readback', b'step=apu-alarm',
+                     b'step=alarm', b'step=apu-suspend', b'echo freeze',
                      b'step=wake', b'TINUX_RAM_SUSPEND_RETURN',
                      b'. /tinux-retention', b'step=done')
             positions = [script.index(step) for step in steps]
@@ -128,6 +130,58 @@ class WindowTest(unittest.TestCase):
             add_entry(base.replace(b'DEFAULT debian', b'DEFAULT ram'), 'off')
         with self.assertRaises(ValueError):
             program('off', retention + retention)
+
+    def test_apu_startup(self):
+        from ram_window import program
+
+        script = program('guard', (TOOLS / 'ufs_retention.sh').read_bytes())
+        self.assertNotIn(b'> "$apu"', script)
+        start = script.index(b'apu_ready=')
+        stop = script.index(b'disarm() {', start)
+        check = script[start:stop].decode()
+        prefix = 'r done, w used, r used, RISC-V '
+        ready = prefix + 'deep idle, automatic run'
+        # Advance time without any real waits, firmware or sysfs.
+        run = """
+set -eu
+apu=fixture
+trap 'echo "$step"' 0
+cat() {
+    test "$1" = fixture
+    printf '%s\\n' "$state"
+}
+sleep() {
+    test "$1" = 1
+    state="$next"
+}
+state="$1"
+next="$2"
+""" + check + '\nwait_apu\nstep=done\n'
+        for first, second, outcome, count in (
+            (ready, ready, 'done', 1),
+            ('none', ready, 'done', 2),
+            ('busy', ready, 'done', 2),
+            (prefix + 'running, automatic run', ready, 'done', 2),
+            (prefix + 'powering off, automatic run', ready, 'done', 2),
+            (prefix + 'booting, automatic run', ready, 'done', 2),
+            ('none', 'busy', 'apu-timeout', 0),
+            ('busy', 'r stopped', 'apu-stage', 0),
+            ('none, w used', ready, 'apu-stage', 0),
+            (prefix + 'deep idle', ready, 'apu-stage', 0),
+            (prefix + 'stopped, automatic run', ready, 'apu-stage', 0),
+            ('', ready, 'apu-stage', 0),
+            (ready + '\nextra', ready, 'apu-stage', 0),
+        ):
+            with self.subTest(first=first, second=second):
+                result = subprocess.run(
+                    ['sh', '-c', run, 'test', first, second],
+                    text=True, capture_output=True, timeout=4)
+                self.assertEqual(result.returncode == 0, outcome == 'done')
+                expected = ['TINUX_RAM_APU_WAIT']
+                if count:
+                    expected.append(f'TINUX_RAM_APU_READY polls={count}')
+                self.assertEqual(result.stdout.splitlines(),
+                                 expected + [outcome])
 
     def test_shutdown_only_in_simulation(self):
         from ram_window import make_tree

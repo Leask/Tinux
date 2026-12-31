@@ -317,3 +317,12 @@ This change has only been tested offline. Next address real teardown, waiting
 outside the drain loop and independent clock verification.
 Do not retry the transition. The guard markers and paired sleep checks
 need separate approval for physical validation.
+
+The [reset investigation](ram-window.md#checking-the-reset-against-the-restored-boots)
+matched the two restored boots. All 35 retained Debian boots had the same
+initial SPM latch. No crash record identified the RAM trial. The RAM
+script now waits for the automatic APU deep idle stage before prompting
+for USB removal. The resulting kernel and 19 virtual boots passed offline.
+The installed system only had read-only checks. See the
+[domain tests](network.md#runtime-pm-versus-modem-power) before changing
+the modem handoff. The old shutdown path stays disabled.

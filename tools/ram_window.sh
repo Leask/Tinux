@@ -15,18 +15,55 @@ enabled=no
 opened=no
 install=no
 
+apu=/sys/bus/platform/drivers/mtk-apu-pwr/190f0000.system-controller/stage
+apu_ready='r done, w used, r used, RISC-V deep idle, automatic run'
+
+# The kernel vetoes sleep only while the automatic run is in progress.
+# Before it starts, "none" is possible even with autostart enabled.
+wait_apu() {
+    step=apu-stage
+    left=120
+    echo TINUX_RAM_APU_WAIT
+    while :; do
+        state=$(cat "$apu")
+        case "$state" in
+            "$apu_ready") break ;;
+            none|busy|\
+            'r done, w used, r used, RISC-V booting, automatic run'|\
+            'r done, w used, r used, RISC-V running, automatic run'|\
+            'r done, w used, r used, RISC-V powering off, automatic run')
+                if [ "$left" = 0 ]; then
+                    step=apu-timeout
+                    exit 1
+                fi
+                left=$((left - 1))
+                sleep 1
+                ;;
+            *) exit 1 ;;
+        esac
+    done
+    echo "TINUX_RAM_APU_READY polls=$((121 - left))"
+}
+
 disarm() {
-    if [ -n "$alarm" ] && [ "$(cat "$rtc/wakealarm")" = "$alarm" ]; then
-        echo 0 > "$rtc/wakealarm"
+    # Also used from the exit trap with errexit disabled.
+    armed=$(cat "$rtc/wakealarm") || return 1
+    if [ -n "$armed" ]; then
+        test "$armed" = "$alarm" || return 1
+        echo 0 > "$rtc/wakealarm" || return 1
+        armed=$(cat "$rtc/wakealarm") || return 1
+        test -z "$armed" || return 1
     fi
-    test -z "$(cat "$rtc/wakealarm")"
     alarm=
 }
 
 finish() {
     trap - 0
     set +e
-    if [ -n "$alarm" ]; then disarm || echo TINUX_RTC_BUSY; fi
+    if [ -n "$alarm" ] && ! disarm; then
+        echo TINUX_RTC_BUSY
+        step=rtc-disarm
+    fi
     if [ "$step" = done ]; then
         echo "TINUX_RAM_OK $mode"
     else
@@ -109,6 +146,7 @@ test "$(cryptsetup luksUUID "$target")" = "$(cat /tinux-luks)"
 step=handoff
 passive
 test -w "$md/tinux_window"
+wait_apu
 step=battery
 echo 'TINUX RAM @MODE@ - unplug USB now'
 for retry in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
@@ -123,7 +161,8 @@ test "$(cat /sys/power/mem_sleep)" = '[s2idle]'
 test "$(cat /sys/module/mtk_lpm/parameters/sleep_pll_abort)" = Y
 test "$(cat /sys/module/mtk_lpm/parameters/sleep_pll_force)" = N
 test "$(cat "$rtc/device/power/wakeup")" = enabled
-test -z "$(cat "$rtc/wakealarm")"
+armed=$(cat "$rtc/wakealarm")
+test -z "$armed"
 test "$(cat /sys/power/suspend_stats/success)" = 0
 test "$(cat /sys/power/suspend_stats/fail)" = 0
 lpm=/sys/bus/platform/devices/1c001000.syscon:low-power-manager/lpm
@@ -133,6 +172,8 @@ for record in last_entry last_wake; do
 done
 
 @IDLE@
+step=apu-window
+test "$(cat "$apu")" = "$apu_ready"
 step=window
 echo "TINUX_WINDOW_BEGIN $mode"
 echo "$mode" > "$md/tinux_window"
@@ -140,16 +181,21 @@ confirm
 echo "TINUX_WINDOW_OK $mode"
 @READBACK@
 
+step=apu-alarm
+test "$(cat "$apu")" = "$apu_ready"
 step=alarm
 battery
 confirm
-test -z "$(cat "$rtc/wakealarm")"
+armed=$(cat "$rtc/wakealarm")
+test -z "$armed"
 now=$(cat "$rtc/since_epoch")
 deadline=$((now + 20))
 alarm=$deadline
 echo "$alarm" > "$rtc/wakealarm"
 test "$(cat "$rtc/wakealarm")" = "$alarm"
 test "$((alarm - $(cat "$rtc/since_epoch")))" -ge 18
+step=apu-suspend
+test "$(cat "$apu")" = "$apu_ready"
 step=suspend
 echo TINUX_RAM_SLEEP
 read -r events < /sys/power/wakeup_count

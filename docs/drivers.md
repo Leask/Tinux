@@ -376,6 +376,9 @@ firmware, memory or interrupts. Keep all seven files off the handset.
 - [ ] Establish clock return semantics, live WLUN lifetime, stable clock
   ownership and recovery for a stuck queue. The drain loop timeout does
   not bound waiting for locks. Keep live takeover disabled.
+- [x] Compare [recovered boot markers](ram-window.md#checking-the-reset-against-the-restored-boots),
+  require APU readiness in the RAM test and exercise both
+  [runtime PM calls](network.md#runtime-pm-versus-modem-power) in isolation.
 - [ ] Identify the cause of the [unexpected reset](ram-window.md#handset-shutdown-attempt).
   Keep the shutdown profile excluded from board builds.
 - [ ] Prepare an installable version with upgrade and removal tests.

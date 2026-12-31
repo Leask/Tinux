@@ -108,3 +108,5 @@
 [原廠模組檢查](network.md#ccif-clock-return-values)確認兩種時鐘操作都記錄回傳值，數值的實際含義尚未確定。[UFS 核心測試](network.md#ufs-runtime-pm-and-cancellation)在單核心和四核心 ARM64 虛擬機各通過 35 個情境，重現主控制器看似閒置時子裝置仍能喚醒。保留休眠狀態檢查供 RAM 診斷。校準改在合成裝置保持清醒時測試，已核對命令排空、取消與恢復派送。
 
 [實機唯讀核對](network.md#handset-ufs-power-topology)確認五條 UFS 電源管理連結都存在，需從 `/sys/class/devlink` 讀取。這台手機缺少個別裝置的捷徑，先前只查捷徑會漏報。[合成裝置測試](network.md#active-wlun-admission)涵蓋 WLUN 引用、解除驅動綁定、移除與鎖衝突。兩種模擬情境中，驅動回報成功，但時鐘沒有開啟的證據，測試流程都拒絕放行。RAM 測試版改用驅動最後一次讀值，只有請求和回覆位都清零且連線進入 Hibern8，才承認時鐘已關閉。這項修正僅通過離線驗證。下一步仍需驗證實際裝置移除、排空以外的等待上限與時鐘穩定性。實機意外重啟原因未明，不重試切換數據機電源。
+
+[重啟調查](ram-window.md#checking-the-reset-against-the-restored-boots)已核對兩次還原開機。35 次 Debian 開機的 SPM 初始紀錄完全相同，沒有可歸屬到失敗測試的崩潰紀錄。舊 RAM 測試可能早於 APU 自動初始化要求休眠。新版在提示拔線之前等候 APU 完成深度閒置，並在後續三處複查。新版核心完成 19 次虛擬開機。實機只做唯讀核對，未驗證新版休眠。請先讀[電源域對照](network.md#runtime-pm-versus-modem-power)，保留數據機切換停用。

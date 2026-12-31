@@ -590,7 +590,9 @@ Standby energy savings remain unmeasured.
   match. All CPUs were marked for system suspend. UNIVPLL, MMPLL,
   MSDCPLL and UFSPLL read off at entry. There were no software
   requests. Keep the PLL abort guard and the standard request masks.
-- The APU completed its initial deep idle handshake before suspend.
+- On installed Debian the APU completed its initial deep idle handshake
+  before suspend. [Early RAM boot](ram-window.md#apu-readiness-before-the-ram-window)
+  has different timing.
   [Serlk's measurements](https://github.com/Serlk/titan2-linux/commit/774ab96665320dbd6481c917f3de1175a2adace7)
   show that both ARE bits are high while awake. The SPM drops REQ
   later in the bus transition. The entry sample alone cannot prove

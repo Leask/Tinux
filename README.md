@@ -147,7 +147,9 @@ offline. [Kernel tests](docs/network.md#ufs-runtime-pm-and-cancellation)
 reproduced a child resume inside the idle window and exercised active
 queue handling on synthetic devices. The handset has [five UFS runtime
 PM links](docs/network.md#handset-ufs-power-topology). Clock checks and
-WLUN removal tests remain offline. Cellular service remains untested.
+WLUN removal tests remain offline. The [RAM suspend test](docs/ram-window.md#apu-readiness-before-the-ram-window)
+now waits for APU deep idle. The reset remains unexplained and cellular
+service remains untested.
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.

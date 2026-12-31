@@ -897,6 +897,63 @@ during live queue teardown. An active reference-clock sample would still
 be separate from the modem calibration acknowledgement and the later
 release message.
 
+#### Runtime PM versus modem power
+
+The retired shutdown trial used `pm_runtime_put_sync_suspend()`.
+Serlk and the factory path use `pm_runtime_put_sync()`. In Linux the
+[idle request](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/base/power/runtime.c#L473-L528)
+can consult an idle callback before suspend. Both paths can reach
+[genpd runtime suspend](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/core.c#L1180-L1193).
+A device can report successful runtime suspension even when its domain
+provider failed to switch off.
+
+The [MT6878 domain table](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mt6878-pm-domains.h#L178-L209)
+lists three protection requests for MD. In the pinned
+[provider](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-pm-domains.c#L1184-L1238)
+a failed protection can return before the power switch. The display
+recovery branch does not apply to MD. An earlier protection may already
+have taken effect. The actual bus state after a timeout is unknown.
+
+The [diskless domain test](../tests/ccci_domain.c) exercises both calls
+on fresh synthetic devices. The kernel runs real runtime PM and genpd.
+The provider models only the order of the three protections and the final
+power acknowledgement. There is a single consumer, no competing PM user,
+no idle veto and no autosuspend delay.
+
+Each call returned zero and released its usage reference in all five
+cases. The device reported suspended each time. The domain reached OFF
+only on the clean path. It stayed ON when the first, second or third
+protection timed out and when the simulated final acknowledgement failed.
+The [retired path](../tools/ccci_window.c) already required a separate
+ACK check. It could reject an asserted ACK after the return, but cannot
+undo a partial bus transition or help if the call never returns.
+The result does not explain the reset or make the calls interchangeable
+on every system. Keep modem control disabled. Before considering another
+handoff, establish how to observe completion and safely handle failure
+at each protection step.
+
+To reproduce, follow the [diskless KUnit setup](#calibration-request-lifetime)
+in a fresh private tree. Use the same PM, lockdep and serial console
+options. In the disposable test tree only, enable the hidden
+`CONFIG_PM_GENERIC_DOMAINS` dependency before `olddefconfig`.
+
+```sh
+cp tests/ccci_domain.c "$src/lib/kunit/"
+echo 'obj-y += ccci_domain.o' >> "$src/lib/kunit/Makefile"
+cat >> "$src/lib/kunit/Kconfig" <<'EOF'
+
+config TINUX_DOMAIN_TEST
+    def_bool y
+    select PM_GENERIC_DOMAINS
+    depends on KUNIT && PM
+EOF
+```
+
+Check `CONFIG_PM_GENERIC_DOMAINS=y` and keep `ARCH_MEDIATEK` and
+`MTK_CCCI` disabled. Filter with `kunit.filter_glob=tinux-md-domain`.
+Five cases, each exercising both calls, passed on one and four ARM64
+virtual CPUs. The UFS and owner suites passed again on this kernel.
+
 #### Separating modem boot from registration
 
 Retain Debian Stable, systemd and NetworkManager. The [Serlk init

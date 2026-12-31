@@ -11,6 +11,13 @@ from ufs_inventory import require
 CASES = {
     'ram-guard': ('guard', b'TINUX_RAM_OK guard'),
     'ram-off': ('off', b'TINUX_RAM_OK off'),
+    'ram-apu-delay': ('guard', b'TINUX_RAM_OK guard'),
+    'ram-apu-stopped': ('guard', b'TINUX_REJECT apu-stage'),
+    'ram-apu-timeout': ('guard', b'TINUX_REJECT apu-timeout'),
+    'ram-apu-window': ('guard', b'TINUX_REJECT apu-window'),
+    'ram-apu-alarm': ('guard', b'TINUX_REJECT apu-alarm'),
+    'ram-apu-suspend': ('guard', b'TINUX_REJECT apu-suspend'),
+    'ram-apu-replaced': ('guard', b'TINUX_REJECT rtc-disarm'),
     'ram-denied': ('off', b'TINUX_REJECT window'),
     'ram-rtc-busy': ('off', b'TINUX_REJECT rtc'),
     'ram-refused': ('guard', b'TINUX_REJECT suspend'),
@@ -26,6 +33,8 @@ CASES = {
 FAKE = r'''
 test -f /tinux-virtual
 test "$kind" = pci
+apu=/run/apu
+echo "$apu_ready" > "$apu"
 md=/run/md
 rtc=/run/rtc
 mkdir -p "$md" "$rtc/device/power" /run/lpm /run/pm/suspend_stats
@@ -72,12 +81,36 @@ def fixture(phase: str) -> bytes:
     host = 'bad-read' if phase == 'ram-corrupt' else 'normal'
     pre, post = retention_probe(host).decode().split('step=ufs-readback\n')
     start = script.index('# Sourced once by disk PID 1')
-    end = script.index('step=window\n', start)
+    end = script.index('step=apu-window\n', start)
     script = script[:start] + pre + script[end:]
     start = script.index('step=ufs-readback\n')
-    end = script.index('step=alarm\n', start)
+    end = script.index('step=apu-alarm\n', start)
     script = script[:start] + 'step=ufs-readback\n' + post + script[end:]
     setup = FAKE
+    if phase in ('ram-apu-delay', 'ram-apu-timeout'):
+        setup += 'echo none > "$apu"\n'
+        # Replace only the wait loop's sleep. Exercise all 121 polls.
+        wait = ':'
+        if phase == 'ram-apu-delay':
+            wait = """case "$left" in
+                    119) echo busy > "$apu" ;;
+                    118) echo "$apu_ready" > "$apu" ;;
+                esac"""
+        delay = '                sleep 1\n'
+        require(script.count(delay) == 1, 'APU wait anchor')
+        script = script.replace(delay, '                ' + wait + '\n')
+    if phase == 'ram-apu-stopped':
+        setup += 'echo stopped > "$apu"\n'
+    for stage in ('window', 'alarm', 'suspend'):
+        if phase == 'ram-apu-' + stage:
+            marker = 'step=apu-' + stage + '\n'
+            require(script.count(marker) == 1, 'APU fault anchor')
+            script = script.replace(marker, marker + 'echo busy > "$apu"\n')
+    if phase == 'ram-apu-replaced':
+        script = script.replace('step=apu-suspend\n', """step=apu-suspend
+echo 901 > "$rtc/wakealarm"
+echo busy > "$apu"
+""")
     if phase == 'ram-rtc-busy':
         setup += 'echo 900 > "$rtc/wakealarm"\n'
     wake = 'false' if phase == 'ram-refused' else WAKE
@@ -98,7 +131,8 @@ def fixture(phase: str) -> bytes:
     status = 'unknown' if phase == 'ram-denied' else 'lk' if mode == 'guard' else 'off'
     for old, new in (
         ('test ! -e /tinux-virtual', 'test -f /tinux-virtual'),
-        ('sleep 25', ':'),
+        ('sleep 25', r"""echo "TINUX_FAKE_RTC $(cat "$rtc/wakealarm")end" """),
+        ('echo 0 > "$rtc/wakealarm" ||', ': > "$rtc/wakealarm" ||'),
         ('sleep 3\nbattery', 'battery'),
         ('test "$kind" = board', 'test "$kind" = pci'),
         ('step=handoff', setup + 'step=handoff'),
@@ -137,16 +171,20 @@ def verify_window(phase: str, report: bytes) -> None:
             b'TINUX_USERDATA_RW' not in report and
             b'Enter passphrase' not in report and
             b'TINUX_DISK_HANDOFF' not in report, 'RAM stop condition')
-    success = phase in ('ram-guard', 'ram-off')
+    success = phase in ('ram-guard', 'ram-off', 'ram-apu-delay')
     require(report.count(b'TINUX_RAM_OK') == int(success) and
             report.count(b'TINUX_REJECT') == int(not success),
             'unexpected RAM result')
     paired = success or phase in ('ram-stale', 'ram-idle')
     returned = paired or phase == 'ram-returned'
     attempted = returned or phase == 'ram-refused'
-    entered = phase not in ('ram-rtc-busy', 'ram-prior')
+    ready = phase not in ('ram-apu-stopped', 'ram-apu-timeout')
+    entered = ready and phase not in ('ram-rtc-busy', 'ram-prior',
+                                      'ram-apu-window')
     checkpoints = [
-        (b'TINUX_RAM_BATTERY_OK', True),
+        (b'TINUX_RAM_APU_WAIT', True),
+        (b'TINUX_RAM_APU_READY', ready),
+        (b'TINUX_RAM_BATTERY_OK', ready),
         (b'TINUX_WINDOW_BEGIN', entered),
         (b'TINUX_WINDOW_OK', entered and phase != 'ram-denied'),
         (b'TINUX_RAM_SLEEP', attempted),
@@ -159,8 +197,19 @@ def verify_window(phase: str, report: bytes) -> None:
             position = report.index(marker)
             require(position > previous, 'out-of-order RAM checkpoint')
             previous = position
+    if ready:
+        polls = b'3' if phase == 'ram-apu-delay' else b'1'
+        require(b'TINUX_RAM_APU_READY polls=' + polls in report.splitlines(),
+                'wrong APU poll count')
+    replaced = phase == 'ram-apu-replaced'
+    require(report.count(b'TINUX_RTC_BUSY') == int(replaced),
+            'unconfirmed alarm cleanup')
+    saved = b'901' if replaced else b'900' if phase == 'ram-rtc-busy' else b''
+    require(b'TINUX_FAKE_RTC ' + saved + b'end' in report.splitlines(),
+            'alarm lost or left armed')
     reads = report.count(b'TINUX_UFS_READBACK_OK')
-    require(reads == (2 if paired else int(attempted)), 'wrong readback count')
+    first = entered and phase not in ('ram-denied', 'ram-corrupt')
+    require(reads == int(first) + int(paired), 'wrong readback count')
 
     if success:
         for line in (b'seq 1 bl31_path suspend', b'entry_sw none',
@@ -175,5 +224,5 @@ def verify_window(phase: str, report: bytes) -> None:
                         b'26m_off_ticks 466944 (75.00%)',
                         b'vcore_off_ticks 311296 (50.00%)', b'deepest 1'),
         }
-        for line in evidence[phase]:
+        for line in evidence['ram-off' if phase == 'ram-off' else 'ram-guard']:
             require(line in report.splitlines(), 'wrong residency report')
