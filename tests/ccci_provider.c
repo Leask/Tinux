@@ -2,9 +2,11 @@
 /* Diskless KUnit only. No registers, modem, storage or hardware clocks. */
 #include <kunit/test.h>
 #include <linux/arm-smccc.h>
+#include <linux/completion.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
+#include <linux/workqueue.h>
 #include "../../drivers/pmdomain/mediatek/mt6878-pm-domains.h"
 #include "ccci_owner.h"
 
@@ -48,6 +50,8 @@ enum failure {
     ISO_READ_ERROR,
     PRIOR_STOP,
     EXTRA_HOLDER,
+    FLIGHT_ERROR,
+    GATE_ERROR,
 };
 
 enum read_fault {
@@ -62,6 +66,7 @@ struct mtk_ccci {
     bool lk_modem_gone;
     unsigned int stop_count, firmware, gates;
     unsigned int before_put;
+    struct stop_work *pending;
 };
 
 struct fixture {
@@ -316,7 +321,46 @@ static bool confirmed(struct fixture *f, bool on)
            matches_power(f, on) && matches_power(f, on);
 }
 
-/* One task, one consumer and serialized calls in this model only. */
+/*
+ * Diskless experiment. The owner retains the operation and the device
+ * through flush_work(). A worker may claim the final steps only once.
+ * The completions are test barriers, never held inside the provider.
+ */
+enum stop_phase { STOP_WAIT, STOP_CANCEL, STOP_COMMIT, STOP_FAILED };
+
+struct stop_work {
+    struct work_struct work;
+    struct completion paused, resume;
+    atomic_t phase;
+    struct mtk_ccci md;
+    uint64_t epoch;
+    bool late, timed_out;
+    int result;
+};
+
+static bool pause_stop(struct stop_work *op)
+{
+    complete(&op->paused);
+    op->timed_out = !wait_for_completion_timeout(&op->resume,
+                                                msecs_to_jiffies(2000));
+    return !op->timed_out;
+}
+
+static bool claim_stop(struct stop_work *op, bool valid)
+{
+    if (!op)
+        return valid;
+    if (!op->late && !pause_stop(op))
+        valid = false;
+    if (atomic_cmpxchg(&op->phase, STOP_WAIT,
+                       valid ? STOP_COMMIT : STOP_FAILED) != STOP_WAIT)
+        return false;
+    if (op->late)
+        pause_stop(op);
+    return valid;
+}
+
+/* One consumer and a synchronous put on the same task. */
 static int __maybe_unused test_put(struct mtk_ccci *md)
 {
     struct fixture *f = bank(md->scpsys);
@@ -325,7 +369,7 @@ static int __maybe_unused test_put(struct mtk_ccci *md)
     return pm_runtime_put_sync(md->dev);
 }
 
-static bool __maybe_unused test_off_complete(struct mtk_ccci *md)
+static bool test_still_off(struct mtk_ccci *md)
 {
     struct fixture *f = bank(md->scpsys);
 
@@ -333,6 +377,11 @@ static bool __maybe_unused test_off_complete(struct mtk_ccci *md)
            f->last_caller == task_pid_nr(current) &&
            pm_runtime_suspended(md->dev) &&
            !atomic_read(&md->dev->power.usage_count) && confirmed(f, false);
+}
+
+static bool __maybe_unused test_off_complete(struct mtk_ccci *md)
+{
+    return claim_stop(md->pending, test_still_off(md));
 }
 
 /* Pin the real consumer code. Model only its external side effects. */
@@ -350,8 +399,16 @@ static void mtk_ccci_wdt_irq_stop(struct mtk_ccci *md)
 }
 
 #define mtk_ccci_sip(md, op, a, b, res) \
-    do { (md)->firmware++; (res)->a0 = 0; } while (0)
-#define mtk_ccci_topckgen_md_clk(md, enable) ((md)->gates++)
+    do {                                                        \
+        (md)->firmware++;                                       \
+        (res)->a0 = bank((md)->scpsys)->during_stop == FLIGHT_ERROR; \
+    } while (0)
+
+static int mtk_ccci_topckgen_md_clk(struct mtk_ccci *md, bool enable)
+{
+    md->gates++;
+    return bank(md->scpsys)->during_stop == GATE_ERROR ? -EIO : 0;
+}
 
 /* TINUX_CCCI_STOP */
 
@@ -366,6 +423,7 @@ static void consumer(struct kunit *test, struct fixture *f,
     bool clean = (fault == NO_FAULT || fault == PRIOR_STOP) &&
                  after_put == VALID;
     bool rejected = CHECK_ISO && !clean;
+    bool final = fault == FLIGHT_ERROR || fault == GATE_ERROR;
     bool lost_get = CHECK_ISO && fault == ISO_CLEAR_LOST;
     bool ack_high = held || fault == SET_EMI || fault == ACK_OFF;
     bool accepted = !rejected && !ack_high;
@@ -405,8 +463,8 @@ static void consumer(struct kunit *test, struct fixture *f,
         /* Drop only the synthetic bystander's reference. Never put twice. */
         pm_runtime_put_noidle(dev);
     }
-    KUNIT_EXPECT_EQ(test, md.firmware, rejected ? 0 : 1);
-    KUNIT_EXPECT_EQ(test, md.gates, rejected ? 0 : 1);
+    KUNIT_EXPECT_EQ(test, md.firmware, !rejected || final);
+    KUNIT_EXPECT_EQ(test, md.gates, !rejected || fault == GATE_ERROR);
     if (!CHECK_ISO)
         return;
     close_epoch(&o, o.epoch, ret == 0);
@@ -550,7 +608,9 @@ static void standby(struct kunit *test, struct fixture *f,
 }
 
 enum path_kind {
-    RUNTIME, IN_BAND, MISSING_PATH, LK_GET, STOP, RESTART, CONSUMER
+    RUNTIME, IN_BAND, MISSING_PATH, LK_GET, STOP, RESTART, CONSUMER,
+    JOIN_STOP, EARLY_STOP, LATE_STOP, INVALID_STOP, NEW_HOLDER,
+    FAILED_FLIGHT, FAILED_GATE
 };
 
 /* An error on the first Linux get is distinct from a restart after OFF.
@@ -623,6 +683,98 @@ static void isolation_trial(struct kunit *test, struct fixture *f,
     }
 }
 
+static void shutdown_worker(struct work_struct *work)
+{
+    struct stop_work *op = container_of(work, struct stop_work, work);
+
+    op->result = mtk_ccci_power_off(&op->md);
+}
+
+static void join_stop(struct kunit *test, struct fixture *f,
+                      struct device *dev, enum path_kind path)
+{
+    struct stop_work *op = kunit_kzalloc(test, sizeof(*op), GFP_KERNEL);
+    struct owner o = { .closed = true, .off = true };
+    bool success = path == JOIN_STOP || path == LATE_STOP;
+    int phase = path == EARLY_STOP ? STOP_CANCEL :
+                path == INVALID_STOP ? STOP_FAILED : STOP_COMMIT;
+    bool paused, held = false;
+
+    KUNIT_ASSERT_NOT_NULL(test, op);
+    INIT_WORK(&op->work, shutdown_worker);
+    init_completion(&op->paused);
+    init_completion(&op->resume);
+    atomic_set(&op->phase, STOP_WAIT);
+    op->md.dev = dev;
+    op->md.scpsys = f->spm.base;
+    op->md.pending = op;
+    op->late = path == LATE_STOP || path == NEW_HOLDER;
+    op->result = -EINPROGRESS;
+    if (path == INVALID_STOP)
+        f->after_put = EMI_LATE_CHANGE;
+    if (path == FAILED_FLIGHT)
+        f->during_stop = FLIGHT_ERROR;
+    if (path == FAILED_GATE)
+        f->during_stop = GATE_ERROR;
+
+    /* Only this thread touches the owner. Never free a running worker. */
+    KUNIT_ASSERT_TRUE(test, open_epoch(&o));
+    op->epoch = o.epoch;
+    KUNIT_ASSERT_EQ(test, finish(&o, admit(&o, o.epoch, HOLD), OK),
+                    COMPLETE);
+    close_epoch(&o, op->epoch, false);
+    KUNIT_ASSERT_TRUE(test, schedule_work(&op->work));
+    paused = wait_for_completion_timeout(&op->paused,
+                                         msecs_to_jiffies(2000));
+    if (paused && path == NEW_HOLDER) {
+        /* A real runtime get between the two observations. */
+        held = pm_runtime_resume_and_get(dev) == 0;
+        KUNIT_EXPECT_TRUE(test, held);
+    }
+    if (path == EARLY_STOP || path == LATE_STOP) {
+        int previous = atomic_cmpxchg(&op->phase, STOP_WAIT, STOP_CANCEL);
+
+        KUNIT_EXPECT_EQ(test, previous, op->late ? STOP_COMMIT : STOP_WAIT);
+    }
+    KUNIT_EXPECT_TRUE(test, o.blocked && o.pm && o.scaled);
+    KUNIT_EXPECT_FALSE(test, open_epoch(&o));
+    complete(&op->resume);
+    flush_work(&op->work);
+
+    if (held) {
+        KUNIT_EXPECT_EQ(test, atomic_read(&dev->power.usage_count), 1);
+        KUNIT_EXPECT_TRUE(test, confirmed(f, true));
+        pm_runtime_put_noidle(dev);
+    }
+    KUNIT_ASSERT_TRUE(test, paused && !op->timed_out);
+    KUNIT_EXPECT_EQ(test, atomic_read(&op->phase), phase);
+    KUNIT_EXPECT_EQ(test, op->result, success ? 0 : -EIO);
+    KUNIT_EXPECT_EQ(test, f->off_calls, 1);
+    KUNIT_EXPECT_EQ(test, atomic_read(&dev->power.usage_count), 0);
+    KUNIT_EXPECT_EQ(test, op->md.firmware, success || path == FAILED_FLIGHT ||
+                    path == FAILED_GATE);
+    KUNIT_EXPECT_EQ(test, op->md.gates, success || path == FAILED_GATE);
+    KUNIT_EXPECT_EQ(test, op->md.lk_modem_gone, success);
+    close_epoch(&o, op->epoch, !op->result &&
+                atomic_read(&op->phase) == STOP_COMMIT);
+    KUNIT_EXPECT_EQ(test, o.puts, (int)success);
+    KUNIT_EXPECT_EQ(test, o.thaws, (int)success);
+    if (!success) {
+        KUNIT_EXPECT_TRUE(test, o.blocked && o.scaled && o.pm);
+        KUNIT_EXPECT_FALSE(test, open_epoch(&o));
+        return;
+    }
+
+    /* Deliver a duplicate verdict after the next hold has begun. */
+    KUNIT_ASSERT_TRUE(test, open_epoch(&o));
+    KUNIT_ASSERT_EQ(test, finish(&o, admit(&o, o.epoch, HOLD), OK),
+                    COMPLETE);
+    close_epoch(&o, op->epoch, true);
+    KUNIT_EXPECT_TRUE(test, !o.closed && o.blocked && o.pm && o.scaled);
+    KUNIT_EXPECT_EQ(test, o.puts, 1);
+    KUNIT_EXPECT_EQ(test, o.thaws, 1);
+}
+
 static void exercise(struct kunit *test, enum failure fault,
                      enum path_kind path, enum read_fault read_fault)
 {
@@ -669,7 +821,9 @@ static void exercise(struct kunit *test, enum failure fault,
     KUNIT_EXPECT_EQ(test, ret, 0);
     if (!ret) {
         pm_runtime_enable(dev);
-        if (path == CONSUMER)
+        if (CHECK_ISO && path >= JOIN_STOP)
+            join_stop(test, f, dev, path);
+        else if (path == CONSUMER)
             consumer(test, f, dev, fault, read_fault);
         else if (path == LK_GET || path == STOP || path == RESTART)
             isolation_trial(test, f, dev, fault, path);
@@ -734,6 +888,18 @@ PROVIDER_TEST(consumer_request, NO_FAULT, CONSUMER, REQUEST_HIGH)
 PROVIDER_TEST(consumer_changed, NO_FAULT, CONSUMER, EMI_LATE_CHANGE)
 PROVIDER_TEST(consumer_prior, PRIOR_STOP, CONSUMER, VALID)
 PROVIDER_TEST(consumer_held, EXTRA_HOLDER, CONSUMER, VALID)
+PROVIDER_TEST(consumer_flight, FLIGHT_ERROR, CONSUMER, VALID)
+PROVIDER_TEST(consumer_gate, GATE_ERROR, CONSUMER, VALID)
+
+#if CHECK_ISO
+PROVIDER_TEST(worker_join, NO_FAULT, JOIN_STOP, VALID)
+PROVIDER_TEST(worker_revoke, NO_FAULT, EARLY_STOP, VALID)
+PROVIDER_TEST(worker_committed, NO_FAULT, LATE_STOP, VALID)
+PROVIDER_TEST(worker_invalid, NO_FAULT, INVALID_STOP, VALID)
+PROVIDER_TEST(worker_reacquire, NO_FAULT, NEW_HOLDER, VALID)
+PROVIDER_TEST(worker_flight, NO_FAULT, FAILED_FLIGHT, VALID)
+PROVIDER_TEST(worker_gate, NO_FAULT, FAILED_GATE, VALID)
+#endif
 
 static struct kunit_case cases[] = {
     KUNIT_CASE(round_trip),
@@ -777,6 +943,17 @@ static struct kunit_case cases[] = {
     KUNIT_CASE(consumer_changed),
     KUNIT_CASE(consumer_prior),
     KUNIT_CASE(consumer_held),
+    KUNIT_CASE(consumer_flight),
+    KUNIT_CASE(consumer_gate),
+#if CHECK_ISO
+    KUNIT_CASE(worker_join),
+    KUNIT_CASE(worker_revoke),
+    KUNIT_CASE(worker_committed),
+    KUNIT_CASE(worker_invalid),
+    KUNIT_CASE(worker_reacquire),
+    KUNIT_CASE(worker_flight),
+    KUNIT_CASE(worker_gate),
+#endif
     {}
 };
 

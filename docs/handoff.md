@@ -372,3 +372,12 @@ covers a previous successful cycle and a competing runtime reference.
 All nine fault cases stopped before the simulated flight mode and
 clock calls. Keep hardware switching disabled pending a reliable way
 to associate a provider result with its transition in the real driver.
+
+The [shutdown workqueue test](network.md#cancellation-and-late-power-changes)
+adds late cancellation, a competing PM get, stale completion delivery
+and injected firmware and clock failures. Only the owner may release
+the simulated UFS hold after joining the worker. A cancelled put may
+already have changed power. The next step is to establish exclusive
+ownership during the last checks and recovery after a partial switch.
+Keep the [synthetic overlay tests](drivers.md#offline-modem-replay)
+separate from private backup checks. Neither authorizes a live start.

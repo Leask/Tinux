@@ -66,8 +66,11 @@ class ModemTest(unittest.TestCase):
         put = '\tret = pm_runtime_put_sync(ccci->dev);\n'
         ack = ('\tif (ret >= 0 && mtk_ccci_md_pwr_ack(ccci) > 0) {\n'
                '\t\tret = -EIO;\n\t}\n')
+        flight = ('\tmtk_ccci_sip(ccci, CCCI_SIP_MD_FLIGHT_MODE_SET, '
+                  '1, 0, &res);\n')
+        gate = '\tmtk_ccci_topckgen_md_clk(ccci, false);\n'
         off = ('static int mtk_ccci_power_off(void)\n{\n' + put + ack +
-               '\tmdelay(4);\n}\n')
+               '\tmdelay(4);\n' + flight + gate + '}\n')
         fsm = off + 'static int mtk_ccci_power_on(void)\n'
         self.assertEqual(provider.shutdown(fsm, False), off)
         updated = provider.shutdown(fsm, True)
@@ -76,7 +79,10 @@ class ModemTest(unittest.TestCase):
         self.assertLess(updated.index('test_put(ccci)'),
                         updated.index('test_off_complete(ccci)'))
         self.assertLess(updated.index('return -EIO;'), updated.index('mdelay'))
-        for anchor in (put, ack):
+        self.assertLess(updated.index('mdelay'), updated.index('test_still_off'))
+        self.assertLess(updated.index('test_still_off'), updated.index(flight))
+        self.assertIn('if (res.a0 || mtk_ccci_topckgen_md_clk', updated)
+        for anchor in (put, ack, flight, gate):
             for substitute in ('', anchor * 2):
                 with self.assertRaisesRegex(ValueError, 'expected one'):
                     provider.shutdown(fsm.replace(anchor, substitute), True)

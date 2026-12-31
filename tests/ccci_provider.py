@@ -58,6 +58,19 @@ def shutdown(fsm: str, checked: bool) -> str:
         raise ValueError('expected one post-put ACK check')
     pos = block.index(ack)
     end = block.index('\n\t}', pos) + len('\n\t}')
+    # Model a nonzero firmware result as unconfirmed in this test.
+    flight = ('\tmtk_ccci_sip(ccci, CCCI_SIP_MD_FLIGHT_MODE_SET, '
+              '1, 0, &res);')
+    gate = '\tmtk_ccci_topckgen_md_clk(ccci, false);'
+    pair = flight + '\n' + gate
+    if (block.count(flight) != 1 or block.count(gate) != 1 or
+            pair not in block[end:]):
+        raise ValueError('expected one flight and clock sequence')
+    block = block.replace(pair, (
+        '\tif (!test_still_off(ccci))\n'
+        '\t\treturn -EIO;\n' + flight + '\n'
+        '\tif (res.a0 || mtk_ccci_topckgen_md_clk(ccci, false))\n'
+        '\t\treturn -EIO;'))
     return (block[:pos] +
             '\tif (ret < 0 || !test_off_complete(ccci))\n'
             '\t\treturn -EIO;' + block[end:])

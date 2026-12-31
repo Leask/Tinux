@@ -1092,12 +1092,12 @@ The [same generator](../tests/ccci_provider.py) also extracts Serlk's
 [CCCI shutdown function](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L401-L443).
 The first get and synchronous put call real runtime PM and genpd in
 the diskless kernel. IRQ stop, the four millisecond delay, the firmware
-flight mode request and the clock operation are stubs. The last two
-count calls and model successful replies. No packet, SIM or radio
-operation is part of this test.
+flight mode request and the clock operation are stubs. In the first
+eleven cases the last two count calls and model successful replies.
+No packet, SIM or radio operation is part of this test.
 
-Eleven more cases use this consumer. A fault on the first get is
-injected before the call. Shutdown faults start inside the off callback.
+A fault on the first get is injected before the call. Shutdown faults
+start inside the off callback.
 Final read faults start only after the provider has returned.
 
 | Scenario | Pinned code with simulated hardware | Checked test |
@@ -1120,12 +1120,50 @@ variant passed **41 cases** alongside the other 48 domain, UFS and
 owner cases on one and four ARM64 virtual CPUs.
 
 The fixture can observe both sides of the operation. The runtime
-PM return alone cannot convey that information. The test serializes
-operations. Counting callbacks and comparing tasks in this model
-cannot protect against removal or delayed work in a real driver.
-It does not establish that a retry is safe. The phone build includes
-none of this fixture. Cellular registration and deep sleep remain
-unverified.
+PM return alone cannot convey that information. The tests above use
+a serialized caller.
+
+#### Cancellation and late power changes
+
+The same two suites now inject two additional failures in the final
+[flight and clock sequence](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L434-L443).
+The unmodified consumer reported success both when the simulated
+firmware returned a nonzero status and when the simulated clock update
+failed. In the checked test, a nonzero firmware result stops the clock
+call. Either failure keeps the hold and prevents another start.
+Treating a nonzero result as unconfirmed is a test assumption. The
+handset firmware contract and physical clock state need separate
+verification.
+
+Seven more cases in the checked suite schedule the shutdown function
+on a Linux workqueue. The owner closes admission and keeps the device
+alive until the work finishes. The worker and owner compete for one
+decision using an atomic state per work item. Only the owner publishes
+the result after `flush_work()`. A commit grants permission to attempt
+the remaining steps. Success still requires the complete sequence.
+
+| Forced order or injected fault | Expected result |
+| --- | --- |
+| No cancellation | One simulated flight request, one clock call and one release |
+| Cancellation wins after the synchronous put | Neither call runs. The owner retains the hold even if the domain has already switched off |
+| Commit wins before cancellation | Cancellation waits for the worker. Successful completion releases once |
+| EMI changes between samples | No commit or release |
+| A second actor resumes the device after commit | The check immediately before the firmware call rejects the stale observation. Only the second actor drops its new reference |
+| Firmware or clock failure after commit | No release or new epoch in either case |
+
+Both successful cases replay a duplicate completion against a fresh
+hold. The old epoch cannot release it. The fixture pauses the worker
+outside the domain callback to force both orders. It skips the
+physical delay. It does not run a real driver removal or prevent
+another PM consumer from changing state after the last check.
+Cancellation cannot reverse a power transition already attempted.
+
+The expanded suites passed **43** pinned and **50** checked cases on
+each of one and four ARM64 virtual CPUs. The other 48 tests also passed
+on each configuration. The handset build includes none of this fixture.
+A live handoff would still need exclusive ownership through the last
+hardware operation and a recovery path for partial failure. Neither a
+safe retry nor cellular registration or deep sleep has been established.
 
 #### Keeping the modem domain on during sleep
 
