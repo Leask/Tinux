@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* Shared only by the two built-in, diskless KUnit translation units. */
+/* Shared only by the built-in, diskless KUnit translation units. */
 #ifndef TINUX_UFS_JOIN_H
 #define TINUX_UFS_JOIN_H
 
@@ -14,6 +14,9 @@ struct ufs_join {
     bool held, fail_put;
 };
 
+struct owner;
+int tinux_test_rpc_hold(struct kunit *test, struct owner *owner,
+                        struct ufs_join *join, bool lose_reply);
 int tinux_test_pause(struct kunit *test, struct ufs_join *join);
 int tinux_test_resume(struct kunit *test, struct ufs_join *join);
 void tinux_test_dispose(struct kunit *test, struct ufs_join *join, bool held);

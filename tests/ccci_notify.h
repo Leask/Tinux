@@ -301,9 +301,9 @@ static int finish_tail(void *data)
         KUNIT_EXPECT_EQ(t->c.test, competing_get(dev), -EACCES);
     if (phase == TAIL_REF)
         pm_runtime_get_noresume(dev);
-    if (phase == TAIL_EMI)
+    if (phase == TAIL_EMI || phase == TAIL_LOST_EMI)
         f->read_fault = EMI_INCOMPLETE;
-    if (phase == TAIL_GATE_LATE)
+    if (phase == TAIL_GATE_LATE || phase == TAIL_LOST_GATE)
         t->md.clock_value &= ~BIT(8);
     if (!gates_confirmed(t) || !tail_quiet(t))
         return -EIO;
@@ -334,17 +334,21 @@ static void test_tail(struct kunit *test, struct fixture *f,
         .md = { .dev = dev, .scpsys = f->spm.base, .clock_value = BIT(15) },
         .storage = { .closed = true, .off = true },
         .veto = ATOMIC_INIT(0),
-        .join = { .observe = during_resume, .fail_put = phase == TAIL_PUT_ERROR },
+        .join = {
+            .observe = during_resume,
+            .fail_put = phase == TAIL_PUT_ERROR || phase == TAIL_LOST_PUT,
+        },
     };
     struct owner *o = &t.storage;
+    bool lost = phase >= TAIL_LOST;
     bool pass = phase == TAIL_CLEAN || phase == TAIL_BEFORE ||
                 phase == TAIL_BETWEEN || phase == TAIL_END ||
                 phase == TAIL_RELEASED_GET || phase == TAIL_SCALE_GET ||
                 phase == TAIL_QUEUES_GET || phase == TAIL_SCAN_GET ||
-                phase == TAIL_PM_GET;
+                phase == TAIL_PM_GET || phase == TAIL_LOST;
     bool late = phase == TAIL_RELEASED_REF || phase == TAIL_RELEASED_GATE ||
                 phase == TAIL_SCALE_REF || phase == TAIL_QUEUE_GATE ||
-                phase == TAIL_PUT_ERROR;
+                phase == TAIL_PUT_ERROR || phase == TAIL_LOST_PUT;
     bool thawed = pass || late;
     bool extra = phase == TAIL_REF || phase == TAIL_RELEASED_REF ||
                  phase == TAIL_SCALE_REF;
@@ -352,11 +356,11 @@ static void test_tail(struct kunit *test, struct fixture *f,
     int ret;
 
     KUNIT_ASSERT_TRUE(test, open_epoch(o));
-    KUNIT_ASSERT_EQ(test, finish(o, admit(o, o->epoch, HOLD), OK), COMPLETE);
-    close_epoch(o, o->epoch, false);
     KUNIT_ASSERT_EQ(test, pm_runtime_resume_and_get(dev), 0);
 
     if (phase == TAIL_CONTROL) {
+        KUNIT_EXPECT_EQ(test, finish(o, admit(o, o->epoch, HOLD), OK), COMPLETE);
+        close_epoch(o, o->epoch, false);
         /* A valid readback by itself cannot reserve the domain. */
         KUNIT_ASSERT_EQ(test, pm_runtime_put_sync(dev), 0);
         KUNIT_ASSERT_TRUE(test, confirmed(f, false));
@@ -367,13 +371,17 @@ static void test_tail(struct kunit *test, struct fixture *f,
     }
 
     KUNIT_ASSERT_EQ(test, dev_pm_genpd_add_notifier(dev, &t.c.observer), 0);
-    ret = tinux_test_pause(test, &t.join);
-    if (ret) {
+    ret = tinux_test_rpc_hold(test, o, &t.join, lost);
+    KUNIT_EXPECT_EQ(test, ret, lost ? -EIO : 0);
+    if (!t.join.held) {
         dev_pm_genpd_remove_notifier(dev);
         pm_runtime_put_noidle(dev);
         KUNIT_FAIL(test, "fixture admission failed: %d", ret);
         return;
     }
+    close_epoch(o, o->epoch, false);
+    KUNIT_EXPECT_FALSE(test, admit(o, o->epoch, RELEASE));
+    KUNIT_EXPECT_TRUE(test, o->blocked && o->scaled && o->pm && !o->thaws);
     ret = pm_runtime_put_sync(dev);
     commands = f->commands;
     KUNIT_EXPECT_EQ(test, ret, 0);
@@ -407,7 +415,8 @@ static void test_tail(struct kunit *test, struct fixture *f,
     KUNIT_EXPECT_EQ(test, t.md.gates, phase != TAIL_EARLY &&
                     phase != TAIL_FIRMWARE);
     KUNIT_EXPECT_EQ(test, ret == 0, pass);
-    KUNIT_EXPECT_EQ(test, o->stage, late ? STUCK : pass ? IDLE : PROTECTED);
+    KUNIT_EXPECT_EQ(test, o->stage, late ? STUCK : pass ? IDLE :
+                    lost ? UNCERTAIN : PROTECTED);
     if (late)
         close_epoch(o, o->epoch, true); /* Replay a stale success. */
     KUNIT_EXPECT_EQ(test, o->puts, (unsigned int)thawed);

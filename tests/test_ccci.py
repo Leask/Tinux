@@ -343,6 +343,21 @@ class CcifTest(unittest.TestCase):
 
 
 class ReplayTest(unittest.TestCase):
+    def test_rpc_sources_pinned(self):
+        import ccci_rpc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            header = root / ccci_rpc.BASE / 'mtk_ccci.h'
+            header.parent.mkdir(parents=True)
+            header.write_bytes(b'unverified')
+            with self.assertRaisesRegex(ValueError, 'unrecognized'):
+                ccci_rpc.source(root)
+            original = header.rename(header.with_suffix('.original'))
+            header.symlink_to(original)
+            with self.assertRaisesRegex(ValueError, 'regular'):
+                ccci_rpc.source(root)
+
     def test_pins_checked_before_compiling(self):
         import ccci_replay as replay
 

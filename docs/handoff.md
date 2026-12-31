@@ -407,7 +407,12 @@ The [FS and RPC helpers](network.md#checking-the-helpers-before-modem-startup)
 answered synthetic requests on ARM64. Both remain offline. Recovery
 with a live peer and a retained storage hold is unresolved.
 
-Use the [installed reader](power.md#which-requests-count-at-suspend-entry)
-to check which entry requests the SPM honours before attempting another
-power transition. Keep the current passive probe, both recovery copies
-and the two-entry menu. No live handoff or radio operation is implied.
+The [installed measurement](power.md#passive-debian-entry-votes-on-the-handset)
+showed one 13.587 s MCUSYS interval, eight effective modem requests
+and other active clients at entry. Both off counters stayed at zero.
+The [calibration packet tests](network.md#calibration-packets-and-ambiguous-delivery)
+now exercise a dedicated owner and uncertain replies in a diskless
+kernel. The need for this calibration opcode on the handset is unknown.
+Next check transport admission through the entire handoff after provider
+errors. Keep the passive probe, both recovery copies and the two-entry
+menu. No live handoff or radio operation is implied.

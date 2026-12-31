@@ -65,6 +65,8 @@
 !/tests/modem_arm64.sh
 !/tests/ccci_ufs.sh
 !/tests/ccci_calibration.c
+!/tests/ccci_rpc.py
+!/tests/ccci_rpc.c
 !/tests/ccci_owner.h
 !/tests/ccci_workqueue.c
 !/tests/ccci_domain.c

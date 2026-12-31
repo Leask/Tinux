@@ -834,8 +834,8 @@ time for SMS and routine updates. Check GNOME lock-screen ringing, audio
 in both directions, message delivery, continued registration and return
 to sleep. This policy is a design target. On the restored phone the
 reader recognized the passive FSM and both initial LPM records at
-sequence zero. Paired intervals and READY behavior have only synthetic
-coverage. The reader does not enable telephony.
+sequence zero. A [paired passive interval](#passive-debian-entry-votes-on-the-handset)
+has since been recorded. READY remains synthetic. The reader does not enable telephony.
 
 ### Which requests count at suspend entry
 
@@ -864,3 +864,43 @@ A missing record, inconsistent MD decoding, a counter decrease or a
 second suspend invalidates the comparison. The earlier RAM results
 contain raw requests and off ticks only. Their mask state is unknown.
 Never change a mask to manufacture residency.
+
+### Passive Debian entry votes on the handset
+
+The first paired observation used the restored two-entry build on
+battery, the logged-in GNOME session, a 20-second RTC deadline and
+passive CCCI. The first cable check still saw external power and stopped
+before arming an alarm. The retry saw battery power and no USB role.
+The same boot resumed with the screen locked, the alarm empty, the
+system running and no kernel errors or Btrfs device errors reported.
+
+| Measurement | Result |
+| --- | --- |
+| BL31 path and wake source | `suspend`, `EINT_EVENT_B` |
+| Timer and firmware MCUSYS delta | 445,245 ticks, 13,587 ms, one entry |
+| 26 MHz and Vcore | Both had zero off ticks and no change in firmware counts or duration |
+| Deepest state | 0 |
+| Modem | LK-owned. Modem sleep time unavailable |
+| Entry software requests | None |
+| Entry MD requests honoured by SPM | APSRC, DDREN, EMI, INFRA, 26M, 26M1, VCORE and VRF18 |
+| Other honoured requesters at entry | `cg_check`, `mcupm`, `mcu`, `sspm` |
+| Masked at entry | `mcusys(apsrc,ddren,emi)` |
+
+The RTC interval includes preparing for sleep. This sample cannot
+attribute the difference between the deadline and MCUSYS time to any
+one service. The three constraints had `sw=1 fw=0 forced=0`. Check
+values in Vcore, bus26m and syspll order were 1, 1 and 0. All three
+block masks, entry counts and residency values were zero.
+The [Serlk suspend path](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2084-L2109)
+uses the SW bit to decide whether to enable each constraint.
+The [downstream MT6878 debug reader](https://github.com/NothingOSS/android_kernel_device_modules_6.1_nothing_mt6878/blob/29f8208febe62c2cab173a149fb1bb5cce16db19/drivers/misc/mediatek/lpm/modules/debug/v2/lpm_dbg_rc_fs.c#L251-L258)
+also uses that bit for its enable display. Other SoCs differ in
+[firmware readiness criteria](https://github.com/ARM-software/arm-trusted-firmware/blob/master/plat/mediatek/drivers/spm/mt8188/mt_spm_constraint.h#L28-L41).
+The exact MT6878 BL31 decision remains unknown.
+
+The power manager accepted all eight observed MD requests at entry.
+Other clients also requested resources, including 26 MHz and Vcore.
+[Serlk samples before the final CPU suspend markers](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2425-L2459).
+The sample cannot establish which requests persisted once all CPUs
+stopped. Compare the same fields after a verified READY handoff.
+Leave PLL abort checks and request masks intact.

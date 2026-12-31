@@ -740,6 +740,65 @@ no storage, no network and no initramfs. Pass
 Require all four KTAP successes, no skips or kernel warnings and a clean
 poweroff on each boot. Keep this kernel separate from all board builds.
 
+#### Calibration packets and ambiguous delivery
+
+The [diskless RPC generator](../tests/ccci_rpc.py) takes the CCCI
+header and channel definitions, argument walk, scalar reply helper and
+[sender](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_rpc.c#L558-L605)
+from the pinned Linux tree. The [KUnit peer](../tests/ccci_rpc.c)
+uses linear Linux socket buffers and intercepts transmission in RAM.
+No CCIF ring, cdev, UFS device or network adapter is attached.
+
+Only a 32-byte request on RPC RX carrying a single four-byte operation
+is admitted. The owner handles hold (1) or release (0). The reply
+retains the slot, sets the response bit pattern and contains two
+separate four-byte arguments, status and result, per
+[Serlk's Android handler](https://github.com/Serlk/titan2-android/blob/dcfc7cf0996b22ef96334eaa6108b2845ce704ae/modem/src/eccci/port/port_rpc.c#L1182-L1206).
+A success requires the storage operation to finish first. The fixture
+makes no wire compatibility claim for failure replies. It rejects bad
+framing, duplicate requests and stale boots without acknowledging them.
+The exercise covers the full length range from zero through 2,049,
+plus bad argument counts, sizes, channels, operations and slot range.
+
+All guarded provider cases now take the hold through this packet path.
+Four additional ones lose the reply after UFS has paused. Admission
+closes immediately. The single KUnit thread retains the hold through
+the simulated shutdown. With a fully verified shutdown it releases
+once. A missing EMI protection bit or modem clock gate leaves the owner
+uncertain and queues held until fixture destruction. A failing final
+storage PM put leaves the owner stuck after queue restart and prevents
+a second put. The peer never retries a power operation. An uncertain
+reply alone cannot authorize resumption of real storage.
+
+Two tests deliver independent socket buffers to a dedicated Linux
+kthread. The submitting task cannot release the pause. The holder
+keeps both UFS locks while sleeping between requests and rejects a
+stale release or duplicate hold. On a normal matching release the
+owner passes all four release checkpoints before sending its reply.
+After a lost hold reply it rejects even the current release and
+keeps both locks until the diskless fixture is destroyed. The caller
+joins the owner before freeing the mailbox. This tests a single
+outstanding request and a cooperative stop only.
+
+Build the [UFS fixture](#ufs-runtime-pm-and-cancellation) and the
+[checked provider](#checking-md-isolation-before-changing-power) together.
+Enable `CONFIG_NET=y` for socket buffers, without attaching any network.
+Before compilation add the following to the disposable source tree.
+
+```sh
+python3 -IB tests/ccci_rpc.py "$src" > "$src/lib/kunit/ccci_wire.c"
+echo 'obj-y += ccci_wire.o' >> "$src/lib/kunit/Makefile"
+```
+
+Run `tinux-ccci-rpc` and the other five suites separately. Each of one
+and four ARM64 virtual CPUs passed seven packet cases, 91 checked provider
+cases and the same 91 other cases. The fixture processes one transaction
+per owner at a time. Live transport, concurrent producers, forced
+cancellation, post-fault hardware recovery and the firmware's need for this
+opcode are unverified. Keep the installed driver passive.
+The two changed suites also passed three more runs per CPU count
+with lockdep and atomic sleep checks enabled.
+
 #### UFS runtime PM and cancellation
 
 The [diskless KUnit suite](../tests/ufs_workqueue.c) distinguishes two
@@ -1052,8 +1111,9 @@ clocks have been dropped. This code only runs in the diskless model.
 
 Use the same build as above. Generate a second translation unit with
 `python3 -IB tests/ccci_provider.py --checked-isolation src >src/lib/kunit/ccci_checked.c`.
-Include `ccci_checked.o`, `ccci_provider.o` and `ufs_workqueue.o` in the same
-built-in kernel. Copy `tests/ufs_join.h` into `src/lib/kunit/` and run the
+Include `ccci_checked.o`, `ccci_provider.o`, `ufs_workqueue.o` and
+[`ccci_wire.o`](#calibration-packets-and-ambiguous-delivery) in the same
+built-in kernel with `CONFIG_NET=y` and no network device. Copy `tests/ufs_join.h` into `src/lib/kunit/` and run the
 `tinux-md-checked` and `tinux-md-provider` suites separately.
 
 Each variant ran the 17 original cases, four extra verification
@@ -1245,7 +1305,7 @@ RAM kernels include none of the simulated shutdown paths.
 
 #### Joining modem shutdown to UFS release
 
-The [shared KUnit fixture](../tests/ufs_join.h) now connects 23 guarded
+The [shared KUnit fixture](../tests/ufs_join.h) initially connected 23 guarded
 shutdown cases to the pinned kernel's UFS command pause and resume
 helpers. The unguarded control remains separate. The
 [generator](../tests/ufs_kunit.py) inserts observation points in the

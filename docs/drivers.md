@@ -400,7 +400,9 @@ firmware, memory or interrupts. Keep all seven files off the handset.
   during a protected shutdown with synthetic devices and late failures.
 - [x] [Check FS and RPC readiness](network.md#checking-the-helpers-before-modem-startup)
   with synthetic ports and a calibration container on ARM64.
-- [ ] Measure [which requests count](power.md#which-requests-count-at-suspend-entry)
+- [x] Exercise [calibration packets](network.md#calibration-packets-and-ambiguous-delivery)
+  with one UFS owner across requests and a lost response in a diskless guest.
+- [x] Measure [which requests count](power.md#passive-debian-entry-votes-on-the-handset)
   and compare the three firmware constraints during an installed sleep.
 - [ ] Block further modem transport after an uncertain provider result across the full handoff.
 - [ ] Verify physical wake routing before relying on incoming calls.
