@@ -80,6 +80,7 @@ struct fixture {
     pid_t last_caller;
     unsigned int trace;
     u32 status[3];
+    bool change_queue;
     bool requested;
     bool ack;
     unsigned int iso_errors;
@@ -605,6 +606,7 @@ enum path_kind {
     TAIL_SCALE_GET, TAIL_QUEUES_GET, TAIL_SCAN_GET, TAIL_PM_GET,
     TAIL_SCALE_REF, TAIL_QUEUE_GATE, TAIL_PUT_ERROR,
     TAIL_LOST, TAIL_LOST_EMI, TAIL_LOST_GATE, TAIL_LOST_PUT,
+    START_BASE, START_LAST = START_BASE + 7,
 };
 
 /* An error on the first Linux get is distinct from a restart after OFF.
@@ -820,7 +822,9 @@ static void exercise(struct kunit *test, enum failure fault,
     if (!ret) {
         pm_runtime_enable(dev);
 #if CHECK_ISO
-        if (path >= TAIL_CONTROL)
+        if (path >= START_BASE)
+            first_start(test, f, dev, path - START_BASE);
+        else if (path >= TAIL_CONTROL)
             test_tail(test, f, dev, path);
         else if (path >= TRACK_OFF)
             observe_transition(test, f, dev, path);
@@ -940,6 +944,14 @@ PROVIDER_TEST(tail_lost, NO_FAULT, TAIL_LOST, VALID)
 PROVIDER_TEST(tail_lost_emi, NO_FAULT, TAIL_LOST_EMI, VALID)
 PROVIDER_TEST(tail_lost_gate, NO_FAULT, TAIL_LOST_GATE, VALID)
 PROVIDER_TEST(tail_lost_put, NO_FAULT, TAIL_LOST_PUT, VALID)
+PROVIDER_TEST(boot_emi, NO_FAULT, START_BASE + BOOT_EMI, VALID)
+PROVIDER_TEST(boot_iso, NO_FAULT, START_BASE + BOOT_ISO, VALID)
+PROVIDER_TEST(boot_read, NO_FAULT, START_BASE + BOOT_READ, VALID)
+PROVIDER_TEST(boot_restart, NO_FAULT, START_BASE + BOOT_RESTART, VALID)
+PROVIDER_TEST(boot_queue, NO_FAULT, START_BASE + BOOT_QUEUE, VALID)
+PROVIDER_TEST(boot_put, NO_FAULT, START_BASE + BOOT_PUT, VALID)
+PROVIDER_TEST(boot_clock_reply, NO_FAULT, START_BASE + BOOT_CLOCK_REPLY, VALID)
+PROVIDER_TEST(boot_normal, NO_FAULT, START_BASE + BOOT_NORMAL, VALID)
 PROVIDER_TEST(worker_join, NO_FAULT, JOIN_STOP, VALID)
 PROVIDER_TEST(worker_revoke, NO_FAULT, EARLY_STOP, VALID)
 PROVIDER_TEST(worker_committed, NO_FAULT, LATE_STOP, VALID)
@@ -1035,6 +1047,14 @@ static struct kunit_case cases[] = {
     KUNIT_CASE(tail_lost_emi),
     KUNIT_CASE(tail_lost_gate),
     KUNIT_CASE(tail_lost_put),
+    KUNIT_CASE(boot_emi),
+    KUNIT_CASE(boot_iso),
+    KUNIT_CASE(boot_read),
+    KUNIT_CASE(boot_restart),
+    KUNIT_CASE(boot_queue),
+    KUNIT_CASE(boot_put),
+    KUNIT_CASE(boot_clock_reply),
+    KUNIT_CASE(boot_normal),
     KUNIT_CASE(worker_join),
     KUNIT_CASE(worker_revoke),
     KUNIT_CASE(worker_committed),

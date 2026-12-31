@@ -439,3 +439,43 @@ static void test_tail(struct kunit *test, struct fixture *f,
         KUNIT_EXPECT_TRUE(test, confirmed(f, true));
     }
 }
+
+/* Only the checked translation unit exposes these synthetic callbacks. */
+int tinux_boot_ack(struct device *dev)
+{
+    struct fixture *f = dev_get_drvdata(dev);
+    struct mtk_ccci md = { .scpsys = f->spm.base };
+
+    return mtk_ccci_md_pwr_ack(&md);
+}
+
+bool tinux_boot_verified(struct device *dev, bool on, bool queue_step)
+{
+    struct fixture *f = dev_get_drvdata(dev);
+
+    if (queue_step && f->change_queue)
+        f->status[2] = f->pd.data->bp_cfg[2].bus_prot_sta_mask;
+    return f->off_calls == 1 && f->last_caller == task_pid_nr(current) &&
+           atomic_read(&dev->power.usage_count) == (int)on &&
+           confirmed(f, on);
+}
+
+static void first_start(struct kunit *test, struct fixture *f,
+                        struct device *dev, enum handoff_case mode)
+{
+    if (mode == BOOT_EMI)
+        f->during_stop = SET_EMI;
+    if (mode == BOOT_ISO)
+        f->during_stop = ISO_SET_LOST;
+    if (mode == BOOT_READ)
+        f->after_put = EMI_LATE_CHANGE;
+    if (mode == BOOT_RESTART)
+        f->during_stop = CLEAR_EMI;
+    if (mode == BOOT_QUEUE)
+        f->change_queue = true;
+    dev_set_drvdata(dev, f);
+    tinux_test_handoff(test, dev, mode);
+    dev_set_drvdata(dev, NULL);
+    KUNIT_EXPECT_EQ(test, f->off_calls, 1);
+    KUNIT_EXPECT_EQ(test, atomic_read(&dev->power.usage_count), 0);
+}

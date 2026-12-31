@@ -1111,8 +1111,9 @@ clocks have been dropped. This code only runs in the diskless model.
 
 Use the same build as above. Generate a second translation unit with
 `python3 -IB tests/ccci_provider.py --checked-isolation src >src/lib/kunit/ccci_checked.c`.
-Include `ccci_checked.o`, `ccci_provider.o`, `ufs_workqueue.o` and
-[`ccci_wire.o`](#calibration-packets-and-ambiguous-delivery) in the same
+Include `ccci_checked.o`, `ccci_provider.o`, `ufs_workqueue.o`,
+[`ccci_wire.o`](#calibration-packets-and-ambiguous-delivery) and
+[`ccci_start.o`](#first-start-under-one-ufs-owner) in the same
 built-in kernel with `CONFIG_NET=y` and no network device. Copy `tests/ufs_join.h` into `src/lib/kunit/` and run the
 `tinux-md-checked` and `tinux-md-provider` suites separately.
 
@@ -1487,12 +1488,56 @@ use `ccci_standby.provider(root)` and `ccci_standby.sources(root, True)`
 on pristine pinned inputs and write the results to a disposable build
 copy. Both objects must be built in. No handset image was made.
 
-These two tests still need joining under a single storage owner.
+The [joint fixture](#first-start-under-one-ufs-owner) below exercises the
+two paths together.
 Two matching snapshots cannot reserve the domain, exclude a late
 interrupt or drain a concurrent sender. The lab has no active DPMAIF,
 userspace clients or real firmware. Retaining locks after an uncertain
 result only contains the fault in the fixture. It is not a recovery
 strategy for a mounted root disk. Keep the board driver passive.
+
+#### First start under one UFS owner
+
+The [joint KUnit fixture](../tests/ccci_handoff.c) runs the guarded
+first-start FSM, the pinned domain callbacks, Linux runtime PM and two
+synthetic block queues in the same diskless kernel. Its hardware,
+firmware, interrupts, handshake packets and port registration are mocks.
+The FSM waits, PM reference changes, release of the UFS locks and queue
+restart execute on the initiating test task. No calibration packet is
+required to take the initial hold.
+
+In the checked provider build, add the following translation unit.
+Keep `ufs_join.h` and `ccci_wire.o` as above.
+
+```sh
+python3 -IB tests/ccci_standby.py --kunit "$src" > "$src/lib/kunit/ccci_start.c"
+echo 'obj-y += ccci_start.o' >> "$src/lib/kunit/Makefile"
+```
+
+This generator alone inserts the release hook between the boot-vector
+acknowledgement and enabling ring I/O. The same task holds storage
+through OFF, ON and the ROM checks. During release it rereads the
+provider after unlocking scaling, restarting queues, releasing the scan
+mutex and dropping the PM reference. The diagnostic checks count the OFF
+callback and verify its task as well as reading the simulated register
+bank. All eight paths reject another start in this trial.
+
+| Injected condition | Expected result |
+| --- | --- |
+| Partial EMI protection, lost isolation write, changing EMI read or failed EMI release at restart | No boot vector, queue restart or handshake. Only the diskless fixture can discard the hold |
+| EMI protection returns during queue release, or storage PM put fails | Queues already restarted. No handshake or READY |
+| Ambiguous CCIF release reply | Handshake completed once. No port registration or READY |
+| Normal path | One OFF callback, one HS1 exchange, one clock release, one request to register ports and READY with the domain reference held |
+
+Each of one and four virtual ARM64 CPUs passed 99 checked provider
+cases and 98 cases across the five companion suites. Three extra runs
+of the checked and RPC suites passed on each configuration, with lockdep
+and atomic sleep checks enabled. These runs did not measure power.
+
+A late detection cannot recall I/O already dispatched by a real disk.
+Before a hardware attempt, account for concurrent TX, IRQs and recovery
+after a partial transition. A held lock on a mounted root volume can
+stall recovery itself. Keep the live driver passive.
 
 #### Checking the helpers before modem startup
 

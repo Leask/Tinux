@@ -14,6 +14,18 @@ struct ufs_join {
     bool held, fail_put;
 };
 
+/* Cases from BOOT_QUEUE onwards reach storage release. */
+enum handoff_case {
+    BOOT_EMI, BOOT_ISO, BOOT_READ, BOOT_RESTART, BOOT_QUEUE,
+    BOOT_PUT, BOOT_CLOCK_REPLY, BOOT_NORMAL
+};
+
+struct device;
+int tinux_boot_ack(struct device *dev);
+bool tinux_boot_verified(struct device *dev, bool on, bool queue_step);
+void tinux_test_handoff(struct kunit *test, struct device *dev,
+                        enum handoff_case mode);
+
 struct owner;
 int tinux_test_rpc_hold(struct kunit *test, struct owner *owner,
                         struct ufs_join *join, bool lose_reply);

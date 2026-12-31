@@ -415,6 +415,7 @@ now exercise a dedicated owner and uncertain replies in a diskless
 kernel. The need for this calibration opcode on the handset is unknown.
 The [first-start replay](network.md#release-the-clock-before-publishing-ready)
 now delays transport and READY, handles failed power checks and refuses
-repeat commands. The provider and FSM still run in separate fixtures.
-Join them under one UFS owner before considering active hardware.
+repeat commands. The [joint run](network.md#first-start-under-one-ufs-owner) covers
+the provider and FSM under one UFS owner in a diskless kernel.
+Recovery with live I/O and late interrupts remains open.
 Keep the passive probe, both recovery copies and the two-entry menu. No live handoff or radio operation is implied.

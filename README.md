@@ -170,7 +170,8 @@ passed in isolated ARM64 guests. An [installed suspend](docs/power.md#passive-de
 lasted 13.587 s in MCUSYS with no 26 MHz or Vcore off time.
 The [offline handoff](docs/network.md#release-the-clock-before-publishing-ready)
 checks modem power and the CCIF clock reply before reporting READY.
-Cellular service remains untested.
+The [joint kernel test](docs/network.md#first-start-under-one-ufs-owner)
+uses synthetic storage and modem hardware. Cellular service remains untested.
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.

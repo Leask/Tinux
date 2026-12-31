@@ -241,7 +241,7 @@ def sources(root: Path, strict: bool) -> dict[str, str]:
     return files
 
 
-def source(root: Path, strict: bool) -> str:
+def source(root: Path, strict: bool, *, kunit: bool = False) -> str:
     files = sources(root, strict)
 
     def section(name: str, begin: str, end: str) -> str:
@@ -261,6 +261,21 @@ def source(root: Path, strict: bool) -> str:
                  if s.startswith('#define ' + token) and s.split()[1] == token]
         types.append(line)
     types.append(section('.h', 'enum mtk_ccci_channel {', '};') + '};')
+    if kunit:
+        if not strict:
+            raise ValueError('joint test requires the guarded FSM')
+        body = section('_fsm.c', 'static int mtk_ccci_wait_brom(',
+                       '/*\n * Is the modem asleep?')
+        body += section('_fsm.c', 'static int mtk_ccci_power_off(',
+                        'static int mtk_ccci_fsm_stop(')
+        # Only the diskless kernel wires in the actual UFS release.
+        enable = '\tWRITE_ONCE(ccci->hif_on, true);'
+        body = replace(body, enable, (
+            '\tret = finish_switch(ccci);\n'
+            '\tif (ret)\n\t\tgoto fail;\n' + enable))
+        harness = (HERE / 'ccci_handoff.c').read_text()
+        harness = replace(harness, '/* TINUX_TYPES */', '\n'.join(types))
+        return replace(harness, '/* TINUX_START */', body)
     pm_start = ('static bool tinux_sleep_allowed(' if strict
                 else 'static int mtk_ccci_prepare(')
     code = [
@@ -294,6 +309,10 @@ def run(root: Path, strict: bool) -> None:
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('kernel', type=Path)
+    cli.add_argument('--kunit', action='store_true')
     args = cli.parse_args()
+    if args.kunit:
+        sys.stdout.write(source(args.kernel, True, kunit=True))
+        sys.exit(0)
     for guarded in (False, True):
         run(args.kernel, guarded)

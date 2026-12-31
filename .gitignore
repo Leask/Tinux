@@ -72,6 +72,7 @@
 !/tests/ccci_domain.c
 !/tests/ccci_provider.c
 !/tests/ccci_fields.h
+!/tests/ccci_handoff.c
 !/tests/ccci_notify.h
 !/tests/ccci_provider.py
 !/tests/ufs_kunit.py
