@@ -263,10 +263,17 @@ automatic return on the original port and slot. At that checkpoint
 the temporary menu held only USB Rescue and RAM UFS handoff.
 The [Panthor comparison](power.md#panthor-and-ufs-on-the-handset)
 subsequently passed one 18.707 s system sleep with the modem left
-to LK. The last confirmed Fastboot return was automatic on the same
-device, port and A slot. The temporary menu contains USB Rescue and
-RAM UFS gpu. Preserve this sample as the passive reference. Do not
-reuse it for an active modem start. Both off-time counters were zero.
+to LK. That image returned automatically to Fastboot. Preserve this
+sample as the passive reference. Do not reuse it for an active modem
+start. Both off-time counters were zero.
+
+The [diskless READY run](network.md#ready-across-system-suspend)
+completed a BL31 suspend and returned with the modem ready. The host
+confirmed a manual Fastboot return on the same device, port and A slot.
+The temporary menu at that checkpoint was USB Rescue and RAM MD gpu.
+Both stable recovery copies were checked. A later
+[timing comparison](network.md#checking-modem-sleep-before-suspend)
+uses a separate token and exchange. Do not start it on the earlier image.
 Restoring the verified stable boot image is required to boot Debian.
 Preserve the shared parent, display
 and clock protections. Require a fresh nonce, matching

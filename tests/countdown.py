@@ -112,6 +112,10 @@ def replay(program: Path, native: bool) -> None:
         cases += [(0, 'none', md_gpu, 'WAIT'),
                   (0, 'confirm-twice', md_gpu, 'RUN USB Rescue 500000'),
                   (0, 'rescue', md_gpu, 'RUN RAM MD gpu 4100000')]
+        timing = md_config(normal, ready_gpu=True, timing=True)
+        cases += [(0, 'none', timing, 'WAIT'),
+                  (0, 'confirm-twice', timing, 'RUN USB Rescue 500000'),
+                  (0, 'rescue', timing, 'RUN RAM MD timing 4100000')]
         ready = md_config(normal)
         for mode in (0, 3, 2, 8, 9, 255, -1):
             cases.append((mode, 'none', ready, 'WAIT'))

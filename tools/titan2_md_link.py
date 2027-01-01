@@ -68,12 +68,13 @@ def back(fd):
     return False
 
 
-def device(fd, token, checks, report=None, *, ready_gpu=False):
+def device(fd, token, checks, report=None, *, ready_gpu=False, timing=False):
     """Only a complete successful pass can reach the shipment protocol."""
     require(tuple(checks) == STAGES)
     require(type(ready_gpu) is bool)
+    require(type(timing) is bool and (not timing or ready_gpu))
     if ready_gpu:
-        ready_gpu_device(fd, token)
+        ready_gpu_device(fd, token, timing=timing)
     expect(fd, b'MDCHK\n', 120)
     send(fd, hello(token))
     expect(fd, b'CHECK ' + token + b'\n')
@@ -221,15 +222,17 @@ def handoff_host(fd, token):
 GPU_IDLE = b'1111'
 
 
-def ready_gpu_device(fd, token):
+def ready_gpu_device(fd, token, *, timing=False):
     """Separate diskless READY from all passive GPU and legacy MD trials."""
-    expect(fd, b'MDGPU\n', 120)
-    send(fd, b'GPM1 ' + hello(token))
+    require(type(timing) is bool)
+    expect(fd, b'MDTIM\n' if timing else b'MDGPU\n', 120)
+    send(fd, (b'TIM1 ' if timing else b'GPM1 ') + hello(token))
 
 
-def ready_gpu_host(fd, token):
-    send(fd, b'MDGPU\n')
-    expect(fd, b'GPM1 ' + hello(token))
+def ready_gpu_host(fd, token, *, timing=False):
+    require(type(timing) is bool)
+    send(fd, b'MDTIM\n' if timing else b'MDGPU\n')
+    expect(fd, (b'TIM1 ' if timing else b'GPM1 ') + hello(token))
 
 
 def gpu_device(fd, token, checks, snapshot):

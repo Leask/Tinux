@@ -19,7 +19,8 @@ def assemble(runtime: bytes, bootstrap: bytes, reference: bytes,
              nonce: bytes, *, return_result: bool = False,
              probe_only: bool = False, platform_only: bool = False,
              passive_only: bool = False, idle_control: bool = False,
-             ready_idle: bool = False, ready_gpu: bool = False) -> bytes:
+             ready_idle: bool = False, ready_gpu: bool = False,
+             timing: bool = False) -> bytes:
     """Package a verified launcher. Include only the digest and token as pins."""
     if (sha256(bootstrap).hexdigest() != BOOTSTRAP or
             sha256(runtime).hexdigest() != RUNTIME or
@@ -36,7 +37,11 @@ def assemble(runtime: bytes, bootstrap: bytes, reference: bytes,
     if type(ready_gpu) is not bool or (ready_gpu and (
             ready_idle or not return_result)):
         raise ValueError('READY GPU requires an exclusive active result')
+    if type(timing) is not bool or (timing and not ready_gpu):
+        raise ValueError('timing requires the diskless GPU protocol')
     files = Archive()
+    if timing:
+        files.put('md-timing')
     if ready_gpu:
         files.put('ready-gpu')
     if ready_idle:

@@ -254,6 +254,10 @@ domain on without a driver and returned to Fastboot. The [Panthor comparison](do
 returned through BL31 system suspend in 18.707 s. All eight CPUs
 reported new state 5 entries and both GPT checks passed. The modem
 remained with the bootloader. The 26 MHz and Vcore off times were zero.
+A separate [diskless modem trial](docs/network.md#ready-across-system-suspend)
+returned through the same BL31 path after 18.817 s. The modem stayed
+READY across the interval. Its own sleep time was unavailable. Neither
+off-time counter advanced, and UFS still requested 26 MHz at both checks.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

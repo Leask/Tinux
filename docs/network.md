@@ -2847,3 +2847,62 @@ combining observations from different boots.
 
 Offline replay uses synthetic inputs. A physical transfer, modem
 start or radio activity requires a separate attended decision.
+
+##### READY across system suspend
+
+A separate RAM boot combined Panthor with the pinned diskless modem
+kernel. Only `boot_a` was written. An initial menu selection exposed
+a different USB interface. The host stopped before the handshake or
+shipment. After the correct selection on the same image, the host
+verified the original port, unique endpoint and image greeting, then
+completed two sets of checks and a single transfer to RAM.
+
+| Measurement | READY idle | READY with Panthor |
+| --- | --- | --- |
+| BL31 path | idle | suspend |
+| AP interval | 19,018 ms | 18,817 ms |
+| Modem on entry | awake | awake |
+| Modem sleep duration | unavailable | unavailable |
+| CCIF boot request / CCIF wakes | released / 0 | released / 0 |
+| UFS 26 MHz request | honoured at both snapshots | honoured at both snapshots |
+| 26 MHz off ticks / Vcore off ticks / deepest | 0 / 0 / 0 | 0 / 0 / 0 |
+
+For the suspend sample, the GPU checks passed before and after sleep.
+Eight CPUs reported new state 5 entries. BL31 reported CPU 7 last and
+state `0x80ff`. The modem was READY on both sides. The power manager
+honoured the same seven modem requests at entry and wake as in the
+[READY idle sample](#ready-across-cpu-idle-on-the-handset).
+No radio policy or registration command was sent. The driver did not
+establish a positive modem sleep interval. An entry sample alone
+cannot describe the entire interval.
+
+Neither diskless test loaded a Linux UFS driver or verified the GPT.
+The [passive UFS result](power.md#panthor-and-ufs-on-the-handset)
+came from a different boot. A combined storage and modem handoff
+remains unverified. The operator returned manually to Fastboot.
+The host confirmed the original handset, port and slot A and checked
+both stable images locally. There was no restoration or partition
+readback.
+
+##### Checking modem sleep before suspend
+
+The previous trial waited five seconds after READY. A separate
+`RAM MD timing` build samples TF-A at 5, 15 and 30 seconds, then
+uses the same single 20-second RTC alarm. Serlk's
+[CCCI sleep query](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L943-L955)
+asks for the [current state](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L354-L374).
+It does not ask the modem to power off. The optional
+[ModemManager experiment](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/t2-s2idle-test#L118-L120)
+changes radio policy and remains outside this trial.
+
+Keep `ready_gpu=True` and set `timing=True` in the builder, menu,
+host greeting and result collector. Require the matching command
+line, archive marker, `MDTIM` greeting, two complete checks and a
+fresh token. In RAM each sample checks READY, helper liveness, queues,
+battery and kernel health. A late sample, failed query or ambiguous
+reply ends the test before the alarm. Only three bits leave the phone
+for these queries. In `md_5_15_30`, 1 means asleep at that instant.
+The final marker is `TINUX_RAM_OK ready_timing`. Keep the suspend-time
+sample and the modem sleep duration separate from the three bits.
+Timing and the extra queries both differ from the five-second trial.
+The snapshots cannot measure continuous residency.

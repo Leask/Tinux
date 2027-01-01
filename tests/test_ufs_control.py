@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from boot_ram import newc  # noqa: E402
-from test_ready import ENTRY, FSM, WAKE  # noqa: E402
+from test_ready import ACTIVE, ENTRY, FSM, WAKE  # noqa: E402
 from test_ufs import fragments  # noqa: E402
 import test_md_sleep as fixtures  # noqa: E402
 import titan2_md_link as link  # noqa: E402
@@ -25,6 +25,9 @@ from titan2_ufs_initrd import profiles  # noqa: E402
 IDLE = WAKE.replace('bl31_path suspend', 'bl31_path idle')
 PASSIVE = FSM.replace('terminal on exception: yes', 'power off on exception: no')
 TOKEN = b'a' * 32
+ANSWER = 'md sleep: last answer 0x0 0x0 0x0 0x0, last stop waited 0 ms\n'
+SAMPLE = ACTIVE.replace('terminal on exception: yes',
+                        'power off on exception: no') + ANSWER
 
 
 class StorageTest(unittest.TestCase):
@@ -349,6 +352,144 @@ class StorageTest(unittest.TestCase):
                 self.assertEqual(trial.lab.gpu_status(), b'0000')
                 status.unlink()
                 self.assertEqual(trial.lab.gpu_status(), b'0???')
+
+    def test_timing_selection(self):
+        lab = trial.lab
+        with self.assertRaises(ValueError):
+            menu.config(installed_menu(), timing=True)
+        with self.assertRaises(ValueError):
+            menu.config(installed_menu(), ready_gpu=True, timing=True,
+                        ufs_gpu=True)
+        entry = menu.config(installed_menu(), ready_gpu=True, timing=True)
+        self.assertIn(b'RAM MD timing\n', entry)
+        self.assertIn(b'tinux.md_gpu=1 tinux.md_timing=1\n', entry)
+        with self.assertRaises(ValueError):
+            lab.Trial(timing=True)
+        with (patch.object(lab, 'read', return_value='tinux.md_timing=1') as cmd,
+              patch.object(lab, 'gpu_profile', return_value=True) as gpu,
+              patch.object(Path, 'is_file', return_value=True) as marker):
+            self.assertTrue(lab.timing_profile())
+            gpu.return_value = False
+            with self.assertRaises(ValueError):
+                lab.timing_profile()
+            gpu.return_value = True
+            marker.return_value = False
+            with self.assertRaises(ValueError):
+                lab.timing_profile()
+            cmd.return_value = ''
+            self.assertFalse(lab.timing_profile())
+            marker.return_value = True
+            with self.assertRaises(ValueError):
+                lab.timing_profile()
+
+    def test_tfa_answer(self):
+        parse = trial.lab.sleep_answer
+        self.assertEqual(parse(SAMPLE), '0')
+        self.assertEqual(parse(SAMPLE.replace('0x0 0x0', '0 0x1', 1)), '1')
+        for text in (ACTIVE, SAMPLE + ANSWER, 'busy: held\n' + SAMPLE,
+                     SAMPLE.replace('0x0 0x0', '0x1 0x1', 1),
+                     SAMPLE.replace('0x0 0x0', '0 0x2', 1),
+                     SAMPLE.replace('0 ms', '1 ms'),
+                     SAMPLE.replace('ready', 'stopped'),
+                     SAMPLE.replace('released', 'held'),
+                     SAMPLE.replace('0 suspends', '1 suspends')):
+            with self.assertRaises(ValueError):
+                parse(text)
+
+    def test_timing_schedule(self):
+        lab = trial.lab
+        t = lab.Trial(ready_gpu=True, timing=True)
+        t.attempted = True
+        now = [100.0]
+        observed = []
+
+        def write(path, value):
+            self.assertEqual((path, value), (lab.md.FSM, 'sleep'))
+            observed.append(now[0])
+
+        def advance(seconds):
+            now[0] += seconds
+
+        with (patch.object(lab.time, 'monotonic', side_effect=lambda: now[0]),
+              patch.object(lab.time, 'sleep', side_effect=advance),
+              patch.object(lab, 'write', side_effect=write),
+              patch.object(lab, 'timing_profile', return_value=True),
+              patch.object(lab, 'gpu_profile', return_value=True),
+              patch.object(lab, 'gpu_status', return_value=b'1111'),
+              patch.object(lab, 'kernel_health'),
+              patch.object(lab, 'step'),
+              patch.object(lab, 'ufs_clock', return_value='10'),
+              patch.object(lab, 'serial_suspend',
+                           return_value=(ENTRY, WAKE, 1, 7)) as freeze,
+              patch.object(t, 'check_ready') as check,
+              patch.object(t, 'fsm', side_effect=[
+                  SAMPLE, SAMPLE.replace('0x0 0x0', '0 0x1', 1), SAMPLE])):
+            self.assertEqual(t.suspend_once(), (ENTRY, WAKE, 1))
+            self.assertEqual(observed, [105, 115, 130])
+            self.assertEqual(check.call_count, 4)
+            self.assertTrue(t.detail.endswith('md_5_15_30 010'))
+            with self.assertRaises(ValueError):
+                t.suspend_once()
+            freeze.assert_called_once_with()
+
+    def test_timing_refusals(self):
+        lab = trial.lab
+        for late in (False, True):
+            t = lab.Trial(ready_gpu=True, timing=True)
+            t.attempted = True
+            with (patch.object(lab.time, 'sleep'),
+                  patch.object(lab.time, 'monotonic',
+                               side_effect=[100, 100, 107 if late else 105]),
+                  patch.object(lab, 'timing_profile', return_value=True),
+                  patch.object(lab, 'kernel_health'),
+                  patch.object(lab, 'write', side_effect=OSError()) as write,
+                  patch.object(lab, 'serial_suspend') as suspend,
+                  patch.object(t, 'check_ready')):
+                with self.assertRaises(ValueError if late else OSError):
+                    t.sample_sleep()
+                self.assertEqual(write.call_count, int(not late))
+                with self.assertRaises(ValueError):
+                    t.sample_sleep()
+                with self.assertRaises(ValueError):
+                    t.suspend_gpu()
+                suspend.assert_not_called()
+
+    def test_timing_result(self):
+        lab = trial.lab
+        sample = lab.ready.Result(
+            'md_state ready ccif_request released ccif_wakes 0\n'
+            'md_entry awake md_sleep_ms unavailable', 19000, 0, 0, False,
+            lab.md.MD_LINES, lab.md.MD_LINES)
+        header = 'gpu_pm 1111 s5 ff cpu 6 state 80ff ufs_26m 10 10'
+        text = lab.summary(sample, ready_gpu=True, timing=True,
+                           detail=header + '\nmd_5_15_30 001')
+        output.validate_ready_gpu(text, timing=True)
+        for other in (lab.summary(sample, ready_gpu=True, detail=header),
+                      text.replace('001', '10'), text.replace('001', '11?'),
+                      text.replace('ready_timing', 'ready_gpu')):
+            with self.assertRaises(ValueError):
+                output.validate_ready_gpu(other, timing=True)
+        with self.assertRaises(ValueError):
+            output.validate_ready_gpu(text)
+        with self.assertRaises(ValueError):
+            output.collect(-1, TOKEN, timing=True)
+
+    def test_timing_exchange(self):
+        a, b = socket.socketpair()
+        tasks = dict.fromkeys(link.STAGES, lambda: None)
+        with a, b, ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(link.device, a.fileno(), TOKEN, tasks,
+                                 ready_gpu=True, timing=True)
+            link.ready_gpu_host(b.fileno(), TOKEN, timing=True)
+            seen = []
+            link.host(b.fileno(), TOKEN, seen.append, rounds=2, shipment=True)
+            self.assertTrue(future.result())
+            self.assertEqual(len(seen), 2 * len(link.STAGES))
+        for marker, timing in ((b'MDTIM\n', False), (b'MDGPU\n', True)):
+            a, b = socket.socketpair()
+            with a, b, self.assertRaises(ValueError):
+                b.sendall(marker)
+                link.ready_gpu_device(a.fileno(), TOKEN, timing=timing)
 
     def test_ready_gpu_isolation(self):
         for opt in ('ufs_serial', 'ufs_gpu', 'ufs_idle', 'ufs_handoff',

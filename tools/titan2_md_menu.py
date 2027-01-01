@@ -25,7 +25,7 @@ mtk_ccci.power_ctrl=1 mtk_ccci.runtime_data=1 mtk_ccci.exception_off=0
 
 def config(installed: bytes, *, ufs_idle=False, ufs_suspend=False,
            ufs_platform=False, ufs_serial=False, ufs_handoff=False,
-           ufs_gpu=False, ready_gpu=False) -> bytes:
+           ufs_gpu=False, ready_gpu=False, timing=False) -> bytes:
     """Keep Rescue exactly as supplied by the verified installed builder."""
     from titan2_gpu import installed_menu
     if installed != installed_menu():
@@ -36,10 +36,16 @@ def config(installed: bytes, *, ufs_idle=False, ufs_suspend=False,
         raise ValueError('explicit profile required')
     if type(ready_gpu) is not bool or (ready_gpu and any(flags)):
         raise ValueError('diskless GPU comparison cannot use UFS')
+    if type(timing) is not bool or (timing and not ready_gpu):
+        raise ValueError('timing requires the diskless GPU profile')
     entry = LAB
     if ready_gpu:
         entry = LAB.replace(b'RAM MD ready', b'RAM MD gpu').rstrip()
-        entry += b' tinux.md_gpu=1\n'
+        entry += b' tinux.md_gpu=1'
+        if timing:
+            entry = entry.replace(b'RAM MD gpu', b'RAM MD timing')
+            entry += b' tinux.md_timing=1'
+        entry += b'\n'
     if any(flags):
         modes = (b'idle', b'suspend', b'platform', b'serial', b'handoff', b'gpu')
         mode = modes[flags.index(True)]
@@ -60,11 +66,12 @@ def pack(output: Path, loader: Path, packer: Path, stock: Path,
          ram: bytes, *, ufs_idle=False,
          ufs_suspend=False, ufs_platform=False,
          ufs_serial=False, ufs_handoff=False, ufs_gpu=False,
-         ready_gpu=False) -> dict[str, bytes]:
+         ready_gpu=False, timing=False) -> dict[str, bytes]:
     conf = config(original['extlinux.conf'], ufs_idle=ufs_idle,
                   ufs_suspend=ufs_suspend, ufs_platform=ufs_platform,
                   ufs_serial=ufs_serial, ufs_handoff=ufs_handoff,
-                  ufs_gpu=ufs_gpu, ready_gpu=ready_gpu)
+                  ufs_gpu=ufs_gpu, ready_gpu=ready_gpu,
+                  timing=timing)
     pins = (READY_GPU_KERNEL if ready_gpu else KERNEL), TREE
     if ufs_gpu:
         pins = GPU_KERNEL, UFS_TREE

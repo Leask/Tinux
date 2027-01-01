@@ -87,6 +87,8 @@ sh tools/check.sh
 [平台檢查](docs/power.md#ufs-platform-check-on-the-handset)已通過，入口取樣的八個電源域均已關閉，前後兩次 GPT 比對相符。這次在 CPU 入睡前返回，深睡仍待驗證。
 [循序執行裝置回呼的對照版](docs/power.md#serial-device-callbacks-and-the-cpu-handoff)也在拔線後重啟，未取得 CPU 計數或韌體路徑。[接線診斷](docs/power.md#wired-cpu-handoff-probe)發現 GPU 未綁定驅動，電源域仍然開啟。手機已自動返回 Fastboot。[Panthor 對照版](docs/power.md#panthor-and-ufs-on-the-handset)已在實機完成一次 18.707 秒的系統休眠並喚醒。八顆 CPU 都有新的第 5 級紀錄，BL31 確認走系統休眠路徑，前後兩次 GPT 比對相符。數據機仍由原廠開機程式管理，26 MHz 和 Vcore 關閉時間均為零。
 
+[接管數據機的獨立試驗](docs/network.md#ready-across-system-suspend)使用沒有 UFS 主機驅動的 RAM 核心。手機完成 18.817 秒系統休眠，數據機前後都處於 READY。數據機本身的休眠時間未知，兩次取樣都有 UFS 的 26 MHz 請求，兩項關閉計數仍為零。
+
 [CCB 配置](docs/network.md#preparing-ccb-control-headers-before-handoff)已在實機核對，標頭寫入只在虛擬機驗證。[同次開機的時鐘紀錄](docs/power.md#clock-and-power-evidence-from-the-passive-handset)顯示入睡時計入十個已命名的時鐘，仍需確認對深睡的影響。[離線交接測試](docs/network.md#release-the-clock-before-publishing-ready)已在公布 READY 前檢查供電與 CCIF 時鐘回覆。[核心整合測試](docs/network.md#first-start-under-one-ufs-owner)使用模擬儲存與數據機硬體。[共享佇列測試](docs/network.md#delaying-shared-queue-writes)會等模擬的數據機停止存取，才初始化佇列。[傳輸測試](docs/network.md#draining-ccci-after-a-fault)已重現關閉後仍送出封包的情況，離線候選版能擋下該封包。蜂窩網路尚未測試。[感測器實驗版](docs/drivers.md#sensor-preflight)會導致實機反覆重啟，請勿刷入。
 
 [側鍵滑鼠模式](docs/graphics.md#physical-pointer-buttons)已在實機確認左鍵、按住拖曳、右鍵與短按電源鍵。鍵盤觸控板[停用點按](configs/20-pointer)後仍能移動和捲動。移除 20 ms 輪詢後，實機已確認上方側鍵和電源鍵透過 [MT6363 原生中斷](docs/graphics.md#mt6363-key-interrupts)運作。下方側鍵沿用 GPIO。[兩次拔線短暫休眠](docs/power.md#battery-suspend-and-wake)分別由 RTC 鬧鐘和電源鍵喚醒。均未進入最低功耗狀態。測試機登入 GNOME 後可[短按電源鍵休眠](docs/graphics.md#idle-and-lock-defaults)，仍關閉自動休眠。[SSPM、MCUPM](docs/power.md#mcupm-time-base) 和 [UFS 保留狀態版](docs/power.md#ufs-retention-trial)均能定時喚醒。UFS 已通過解鎖前讀回檢查，入睡時也不再阻擋時鐘關閉。最低功耗狀態的累積時間仍為零，待機耗電待測。

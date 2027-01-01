@@ -126,11 +126,21 @@ def gpu_profile():
     return selected
 
 
+def timing_profile():
+    selected = Path('/md-timing').is_file()
+    options = [opt for opt in read(Path('/proc/cmdline')).split()
+               if opt.startswith('tinux.md_timing')]
+    require(options == (['tinux.md_timing=1'] if selected else []))
+    require(not selected or gpu_profile())
+    return selected
+
+
 def diskless():
     selected = Path('/ready-gpu').is_file()
     config = READY_GPU_CONFIG if selected else CONFIG
     check_isolation(check_platform(config))
     require(gpu_profile() == selected)
+    timing_profile()
     require(not list(SYS.glob('module/ufs*')))
     require(all(p.name.startswith(('loop', 'ram', 'zram'))
                 for p in (SYS / 'block').iterdir()))
@@ -425,7 +435,7 @@ def usb():
             require(result is None)
             return 'passive'
         shipment = link.device(fd, token, checks, step,
-                               ready_gpu=gpu_profile())
+                               ready_gpu=gpu_profile(), timing=timing_profile())
         if shipment:
             receive(fd, token, digest)
     return shipment
@@ -476,10 +486,25 @@ def unused():
         require(md.field((md.LPM / name).read_text(), 'seq') == '0')
 
 
+def sleep_answer(text):
+    """Accept only the pinned TF-A success ABI and a complete READY read."""
+    state = ready.state(text, 'ready', checked=False)
+    require(not state.suspends and not state.wakes)
+    word = r'(?:0|0x[0-9a-f]{1,16})'
+    answer, = md.one(
+        rf'^md sleep: last answer (?:0|0x0) (0|0x0|0x1) {word} {word}, '
+        r'last stop waited 0 ms$', text)
+    return '1' if answer == '0x1' else '0'
+
+
 class Trial:
     checked = False
 
-    def __init__(self, *, ready_idle=False, ready_gpu=False):
+    def __init__(self, *, ready_idle=False, ready_gpu=False, timing=False):
+        require(type(timing) is bool and (not timing or ready_gpu))
+        self.timing = timing
+        self.samples = ''
+        self.timing_started = False
         require(not (ready_idle and ready_gpu))
         self.ready_gpu = ready_gpu
         self.ready_idle = ready_idle
@@ -506,15 +531,39 @@ class Trial:
         write(md.FSM, 'start')
         step('handshake')
 
-    def suspend_once(self):
-        require(self.attempted and not self.returned)
-        step('READY')
-        time.sleep(5)
+    def check_ready(self):
         battery()
         unused()
         ready.state(self.fsm(), 'ready', checked=False)
         ready.ports(self.queues(), fresh=False, checked=False)
         self.pair.check()
+
+    def sample_sleep(self):
+        """Three status queries. No radio commands or power transitions."""
+        require(self.timing and self.attempted and not self.returned)
+        require(not self.timing_started and timing_profile())
+        self.timing_started = True
+        print('TINUX_MD checking modem sleep for 30s', flush=True)
+        start = time.monotonic()
+        for offset in (5, 15, 30):
+            target = start + offset
+            time.sleep(max(0, target - time.monotonic()))
+            self.check_ready()
+            kernel_health()
+            require(target <= time.monotonic() < target + 1)
+            # Serlk's FSM 'sleep' only issues GET_SLEEP_MODE to TF-A.
+            write(md.FSM, 'sleep')
+            self.samples += sleep_answer(self.fsm())
+            require(time.monotonic() < target + 1)
+
+    def suspend_once(self):
+        require(self.attempted and not self.returned)
+        step('READY')
+        if self.timing:
+            self.sample_sleep()
+        else:
+            time.sleep(5)
+        self.check_ready()
         if self.ready_gpu:
             return self.suspend_gpu()
         if self.ready_idle:
@@ -527,12 +576,16 @@ class Trial:
 
     def suspend_gpu(self):
         require(self.ready_gpu and self.attempted and not self.returned)
+        if self.timing:
+            require(timing_profile() and re.fullmatch('[01]{3}', self.samples))
         require(gpu_profile() and gpu_status() == link.GPU_IDLE)
         self.returned = True
         entry, wake, seq, cpu = serial_suspend()
         require(gpu_status() == link.GPU_IDLE)
         self.detail = (f'gpu_pm 1111 s5 ff cpu {cpu} state 80ff '
                        f'ufs_26m {ufs_clock(entry)} {ufs_clock(wake)}')
+        if self.timing:
+            self.detail += f'\nmd_5_15_30 {self.samples}'
         return entry, wake, seq
 
 
@@ -571,11 +624,12 @@ def timed_freeze(*, serial=False):
 
 
 def summary(result, *, passive=False, detail='', ufs_path=None,
-            ready_gpu=False):
+            ready_gpu=False, timing=False):
+    require(type(timing) is bool and (not timing or ready_gpu))
     label = 'passive' if passive else 'ready'
     if ready_gpu:
         require(not passive and detail and ufs_path is None)
-        label = 'ready_gpu'
+        label = 'ready_timing' if timing else 'ready_gpu'
     elif ufs_path is not None:
         require(passive and detail and ufs_path in (
             'idle', 'suspend', 'serial', 'gpu'))
@@ -813,13 +867,13 @@ def gpu_status():
 def active_trial():
     step('services')
     trial = Trial(ready_idle=Path('/ready-idle').is_file(),
-                  ready_gpu=gpu_profile())
+                  ready_gpu=gpu_profile(), timing=timing_profile())
     with helpers() as pair:
         trial.pair = pair
         result = ready.trial(trial, pair, ready_idle=trial.ready_idle)
         # Let both servers continue servicing requests until system shutdown.
-        finish(summary(result, detail=trial.detail, ready_gpu=trial.ready_gpu),
-               detached=True)
+        finish(summary(result, detail=trial.detail, ready_gpu=trial.ready_gpu,
+                       timing=trial.timing), detached=True)
 
 
 def return_result(text, deadline):
