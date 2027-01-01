@@ -107,6 +107,7 @@
 !/tests/test_ready.py
 !/tests/test_md_ram.py
 !/tests/test_md_clock.py
+!/tests/test_md_ven0.py
 !/tests/test_md_result.py
 !/tests/sensor_modules.py
 !/tests/sensor_init.py
@@ -184,6 +185,7 @@
 !/tools/titan2_md_link.py
 !/tools/titan2_md_pid1.py
 !/tools/titan2_md_clock.py
+!/tools/titan2_md_ven0.py
 !/tools/titan2_md_names.py
 !/tools/titan2_md_result.py
 !/tools/titan2_md_menu.py

@@ -109,7 +109,23 @@ def diskless():
     require(read(Path('/proc/sys/kernel/modules_disabled')) == '1')
 
 
+VEN_CLIENTS = ('clock-controller@17000000', 'smi@17010000',
+               'jpeg-encoder@17030000')
+
+
+def ven_idle(dt):
+    """Require an unused encoder domain before shipment and MD start."""
+    for node in VEN_CLIENTS:
+        status = dt / 'soc@0' / node / 'status'
+        require(status.read_bytes() == b'disabled\0')
+    domain = SYS / 'kernel/debug/pm_genpd/ven0'
+    require(read(domain / 'current_state') == 'off-0')
+    require(not read(domain / 'devices'))
+    require(not read(domain / 'sub_domains'))
+
+
 def parameters():
+    ven_idle(Path('/proc/device-tree'))
     for key in ('power_ctrl', 'runtime_data'):
         require(read(PARAMS / key) == 'Y')
     for key in ('data', 'exception_off', 'wwan_ports', 'ccif_clk_hold',

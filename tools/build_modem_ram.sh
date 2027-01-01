@@ -24,9 +24,9 @@ printf '%s  %s\n' "$pin" "$source_tar" "$base" "$config" | sha256sum -c -
 mkdir src build
 tar xf "$source_tar" -C src
 # Reuse the board fixes for USB, optional probes and the MCUPM mailbox.
-# Observe a busy clock subtree without changing the PLL refusal policy.
+# Observe busy clocks and leave a cold VEN0 off. Keep the PLL refusal.
 for fix in titan2_tphy titan2_boot_probes titan2_otg titan2_mbox \
-           titan2_md_clock; do
+           titan2_md_clock titan2_md_ven0; do
     python3 -IB "$tools/$fix.py" "$out/src"
 done
 cp "$config" build/.config

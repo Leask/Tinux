@@ -202,13 +202,13 @@ The PLL guard rejected suspend with EBUSY. The operator returned to
 Fastboot and the stable partition matched on full readback. Close this
 batch. Keep its calibration transfer and start approvals single-use.
 
-The [optional result reader](network.md#reading-a-refused-suspend)
-has only been tested offline. Require a fresh nonce, matching runtime,
-two verified recovery copies and a new operator decision for a new lab.
-The [diskless clock observer](network.md#tracing-an-enabled-divider)
-tracks enabled branches if the suspected divider blocks entry again.
-Collect the filtered result on the original cable when prompted.
-Keep the clock and radio policies unchanged until a cause is confirmed.
+The [first cable result](network.md#first-result-on-the-original-cable)
+confirmed an enabled `venc_sel` below `univpll_d5`. The stable image
+matched on two full reads after restoration. This trial is closed.
+The [cold VEN0 candidate](network.md#preserving-a-cold-ven0) applies
+only to the diskless lab. Require a fresh nonce, matching runtime, two
+verified recovery copies and a new operator decision before testing.
+Use the original cable when prompted. Keep the PLL abort guard enabled.
 Keep the stable baseline fixed across the batch and verify the actual
 Fastboot return before any new write.
 
