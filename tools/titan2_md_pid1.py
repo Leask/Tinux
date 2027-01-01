@@ -292,6 +292,48 @@ def acm_port(product):
         path.rmdir()
 
 
+LATCH = (b'1c001000.syscon:low-power-manager: '
+         b'SPM latch left from the previous boot: ')
+LATCH_FIELDS = re.compile(
+    rb'step (0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2}) '
+    rb'\(0x([0-9a-f]{8})\), footprint 0x[0-9a-f]{8}, '
+    rb'event 0x[0-9a-f]{8}, EMI_SLB_CON 0x[0-9a-f]{8}')
+
+
+def probe_step(records):
+    """Keep only the validated two step bytes from one kernel probe."""
+    found = None
+    for record in records:
+        # /dev/kmsg may append a device dictionary on subsequent lines.
+        header, sep, message = record.partition(b'\n')[0].partition(b';')
+        if not sep or not re.fullmatch(rb'6,[0-9]+,[0-9]+,-(?:,.*)?', header):
+            continue
+        message = message.removeprefix(b'mtk-lpm ')
+        if not message.startswith(LATCH):
+            continue
+        match = LATCH_FIELDS.fullmatch(message[len(LATCH):])
+        if not match or found is not None:
+            return b'????'
+        word = int(match[3], 16) & 0xffff
+        if divmod(word, 256) != (int(match[1]), int(match[2])):
+            return b'????'
+        found = f'{word:04x}'.encode('ascii')
+    return found or b'????'
+
+
+def previous_step():
+    """Open a private read cursor. No console clear or register access."""
+    import titan2_md_result as output
+    try:
+        fd = os.open('/dev/kmsg', os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            return probe_step(output.read_new(fd, limit=4096))
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        return b'????'
+
+
 def previous_console():
     """Read one retained console in RAM. No raw text or identifiers."""
     unknown = b'?' * 11
@@ -344,8 +386,11 @@ def usb():
             return 'platform'
         if Path('/passive-only').is_file():
             step('LK_CHECK')
-            link.platform_device(fd, token, checks, previous_console,
-                                 passive=True)
+            result = link.platform_device(fd, token, checks, previous_console,
+                                          passive=True, latch=previous_step)
+            if result is False:
+                return False
+            require(result is None)
             return 'passive'
         shipment = link.device(fd, token, checks, step)
         if shipment:

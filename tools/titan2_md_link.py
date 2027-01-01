@@ -144,10 +144,42 @@ def host(fd, token, report, *, rounds=1, shipment=False):
 HISTORY = re.compile(rb'[01?]{11}')
 
 
-def platform_device(fd, token, checks, history, *, passive=False):
+STEP = re.compile(rb'(?:[0-9a-f]{4}|\?{4})')
+
+
+def latch_host(fd, token):
+    """Ask an existing passive lab for the probe step, then only BACK."""
+    greeting = hello(token)
+    send(fd, b'LATCH\n')
+    expect(fd, b'SPM1 ' + greeting)
+    send(fd, b'PROBE ' + token + b'\n')
+    expect(fd, b'APU\n')
+    expect(fd, b'STEP ', 130)
+    code = bytes(io(fd, 4, 5))
+    require(STEP.fullmatch(code))
+    expect(fd, b'\n')
+    request_back(fd)
+    if code == b'????':
+        return None
+    return divmod(int(code, 16), 256)
+
+
+def platform_device(fd, token, checks, history, *, passive=False, latch=None):
     require(tuple(checks) == STAGES)
     require(type(passive) is bool)
-    expect(fd, b'LKRTC\n' if passive else b'PMCHK\n', 120)
+    command = io(fd, 6, 120)
+    if passive and latch is not None and command == b'LATCH\n':
+        send(fd, b'SPM1 ' + hello(token))
+        expect(fd, b'PROBE ' + token + b'\n')
+        send(fd, b'APU\n')
+        code = latch()
+        require(type(code) is bytes and STEP.fullmatch(code))
+        checks[b'APU']()
+        checks[b'HEALTH']()
+        send(fd, b'STEP ' + code + b'\n')
+        expect(fd, b'BACK!\n', 15)
+        return back(fd)
+    require(command == (b'LKRTC\n' if passive else b'PMCHK\n'))
     send(fd, b'PM1 ' + hello(token))
     mode = b'LK-OWNED ' if passive else b'PLATFORM '
     expect(fd, mode + token + b'\n')

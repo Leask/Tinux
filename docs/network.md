@@ -2720,3 +2720,54 @@ unchanged modem sleep record still gives `md_sleep_ms unavailable`.
 A normal READY result or an LK result cannot certify this comparison.
 The active mode retains the timed shutdown and manual return to
 Fastboot. Do not infer deep sleep or cellular service from a pass.
+
+##### READY across CPU idle on the handset
+
+The same worldwide TEE V01.00.14 phone completed both wired checks
+and one transfer to RAM. The kernel and device tree matched the LK
+idle control byte for byte. The operator disconnected USB, waited
+for the result prompt and reconnected. The host accepted
+`TINUX_RAM_OK ready_idle`. The modem was READY both before and after
+the interval. The CCIF boot clock request was released and the driver
+counted no CCIF wake. The operator returned to stock Fastboot. The
+host independently verified the original device, port, A slot and
+recovery copies. The lab boot image remains in place at this checkpoint.
+
+| Observation | LK idle control | Linux READY idle |
+| --- | --- | --- |
+| BL31 path | idle | idle |
+| AP interval | 19,026 ms | 19,018 ms |
+| UFS 26 MHz at entry and wake | honoured | honoured |
+| MD DDR enable at entry and wake | honoured | absent from honoured set |
+| Other honoured MD requests at both samples | apsrc, emi, infra, 26m, 26m1, vcore, vrf18 | Same |
+| 26 MHz off ticks, Vcore off ticks, deepest | 0, 0, 0 | 0, 0, 0 |
+
+The READY sample said the modem was awake on entry. Its
+[sleep record](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wwan/mtk_ccci/mtk_ccci_fsm.c#L808-L815)
+did not establish a positive duration. The AP interval cannot be
+used as the modem duration. The test issued no network registration
+or radio policy command. In particular it did not exercise the
+[optional ModemManager low-power request](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/t2-s2idle-test#L115-L120).
+The comparison covers one sample of each profile.
+
+##### Reading the SPM probe after a restart
+
+New passive-only builds can answer `latch_host(fd, token)` over an
+independently verified USB connection. The host must select this
+instead of launching another RTC test. Keep the cable connected.
+The [reader](../tools/titan2_md_pid1.py) uses a nonblocking read-only
+kernel log cursor and scans up to 4096 records in RAM. It looks for
+one [driver probe message](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2865-L2869)
+and cross-checks the two decimal steps against the low 16 bits of
+the [step word](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L452-L460).
+Only the step and substep go to the host. Missing, ambiguous or
+inconsistent evidence yields `????` on the wire and `None` on the
+host. Zero is a separate valid reading. No raw logs or register
+words are returned. An SPM reset can preserve the latch. Intervening
+boots and a missing trial identifier limit attribution.
+
+After APU idle and a health check, the only accepted response is a
+request to return to Fastboot. No payload, modem start, unplug prompt
+or freeze follows. Independently verify the return. Host tests and
+single- and four-CPU diskless ARM64 guests exercised synthetic frames
+and the unavailable case. The handset has not run this reader.

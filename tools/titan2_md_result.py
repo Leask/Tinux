@@ -237,8 +237,8 @@ def pll_line(records):
     return result
 
 
-def read_new(fd):
-    for _ in range(512):
+def read_new(fd, *, limit=512):
+    for _ in range(limit):
         try:
             record = os.read(fd, 8192)
         except BlockingIOError:

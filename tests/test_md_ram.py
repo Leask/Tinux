@@ -503,6 +503,89 @@ class PlatformTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     builder.assemble(*args, **mode)
 
+    def test_latch_keeps_only_one_consistent_probe_step(self):
+        sample = (b'6,151,672341,-;mtk-lpm ' + pid.LATCH
+                  + b'step 12.255 (0x12340cff), footprint 0xeeee1234, '
+                    b'event 0x01234567, EMI_SLB_CON 0x42574257\n'
+                    b' DEVICE=private\n')
+        self.assertEqual(pid.probe_step([sample]), b'0cff')
+        plain = sample.replace(b'mtk-lpm ', b'')
+        self.assertEqual(pid.probe_step([plain]), b'0cff')
+        zero = sample.replace(b'12.255', b'0.0').replace(b'0cff', b'0000')
+        self.assertEqual(pid.probe_step([zero]), b'0000')
+        for records in ([], [sample, sample], [sample[1:]],
+                        [sample.replace(b'6,151', b'14,151')],
+                        [sample.replace(b'6,151', b'6,x')],
+                        [sample.replace(b',-;', b',c;')],
+                        [sample.replace(b'12.255', b'12.254')],
+                        [sample.replace(b'0cff', b'0ef0')],
+                        [sample.replace(b'42574257', b'private')],
+                        [sample.replace(pid.LATCH, b'suspend wake up')]):
+            self.assertEqual(pid.probe_step(records), b'????')
+
+    def test_latch_lost_record_and_open_failure(self):
+        with (patch.object(pid.os, 'open', return_value=7) as op,
+              patch.object(pid.os, 'close') as close,
+              patch.object(pid.os, 'read', side_effect=BrokenPipeError)):
+            self.assertEqual(pid.previous_step(), b'????')
+            close.assert_called_once_with(7)
+            self.assertEqual(op.call_args.args[1] & os.O_ACCMODE, os.O_RDONLY)
+            op.side_effect = PermissionError
+            self.assertEqual(pid.previous_step(), b'????')
+
+    def test_probe_exchange_never_arms_sleep(self):
+        from concurrent.futures import ThreadPoolExecutor
+        for step, result in ((b'0cff', (12, 255)), (b'????', None)):
+            a, b = socket.socketpair()
+            with a, b, ThreadPoolExecutor(1) as pool:
+                calls = []
+                checks = {s: lambda key=s: calls.append(key)
+                          for s in link.STAGES}
+                future = pool.submit(link.platform_device, a.fileno(),
+                                     self.token, checks, self.fail,
+                                     passive=True, latch=lambda: step)
+                self.assertEqual(link.latch_host(b.fileno(), self.token),
+                                 result)
+                self.assertIs(future.result(timeout=2), False)
+                self.assertEqual(calls, [b'APU', b'HEALTH'])
+
+    def test_latch_exit_cannot_fall_through_to_rtc(self):
+        from contextlib import nullcontext
+        with (patch.object(pid, 'wait_usb'), patch.object(pid, 'step'),
+              patch.object(pid, 'acm_port', return_value=nullcontext(5)),
+              patch.object(Path, 'read_bytes', return_value=self.token),
+              patch.object(Path, 'read_text', return_value='a' * 64),
+              patch.object(Path, 'is_file', lambda p: p.name == 'passive-only'),
+              patch.object(link, 'platform_device', return_value=False) as call,
+              patch.object(pid, 'diskless'), patch.object(pid, 'kernel_health'),
+              patch.object(pid, 'bootloader') as boot,
+              patch.object(pid, 'battery') as unplug,
+              patch.object(pid, 'active_trial') as active):
+            pid.run()
+            self.assertIs(call.call_args.kwargs['latch'], pid.previous_step)
+            boot.assert_called_once_with()
+            unplug.assert_not_called()
+            active.assert_not_called()
+
+    def test_latch_is_bounded_and_passive_only(self):
+        for passive, step, action in ((True, b'private', b'BACK!\n'),
+                                      (True, b'0000', b'RTC20\n'),
+                                      (True, b'0000', b'START\n'),
+                                      (False, b'0000', b'BACK!\n')):
+            a, b = socket.socketpair()
+            with a, b:
+                b.sendall(b'LATCH\nPROBE ' + self.token + b'\n' + action)
+                b.shutdown(socket.SHUT_WR)
+                with self.assertRaises(ValueError):
+                    link.platform_device(
+                        a.fileno(), self.token, dict.fromkeys(link.STAGES,
+                                                             lambda: None),
+                        self.fail, passive=passive, latch=lambda: step)
+                a.shutdown(socket.SHUT_WR)
+                reply = b.recv(1024)
+                self.assertNotIn(b'private', reply)
+                self.assertNotIn(b'UNPLUG', reply)
+
     def test_history_is_only_bits(self):
         sample = (b'TINUX_MD USB_WAIT\nTINUX_MD SLEEP_20s\n'
                   b'PM: suspend entry (s2idle)\nprivate text here')

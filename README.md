@@ -234,7 +234,9 @@ A [separate control](docs/network.md#restart-after-unplugging-without-modem-star
 also restarted after unplugging with no modem start or transfer.
 The [CPU idle comparison](docs/network.md#cpu-idle-on-the-handset)
 returned after 19.026 s with both off-time counters at zero.
-Deep sleep and cellular service remain unverified.
+The [active comparison](docs/network.md#ready-across-cpu-idle-on-the-handset)
+kept the modem READY across 19.018 s of CPU idle. The modem sleep
+duration was unavailable. Deep sleep and cellular service remain unverified.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
