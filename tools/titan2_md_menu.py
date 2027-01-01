@@ -21,21 +21,22 @@ mtk_ccci.power_ctrl=1 mtk_ccci.runtime_data=1 mtk_ccci.exception_off=0
 """
 
 
-def config(installed: bytes, *, ufs_idle=False, ufs_suspend=False) -> bytes:
+def config(installed: bytes, *, ufs_idle=False, ufs_suspend=False,
+           ufs_platform=False) -> bytes:
     """Keep Rescue exactly as supplied by the verified installed builder."""
     from titan2_gpu import installed_menu
     if installed != installed_menu():
         raise ValueError('unexpected baseline')
-    if (type(ufs_idle) is not bool or type(ufs_suspend) is not bool
-            or (ufs_idle and ufs_suspend)):
+    flags = (ufs_idle, ufs_suspend, ufs_platform)
+    if any(type(flag) is not bool for flag in flags) or sum(flags) > 1:
         raise ValueError('explicit profile required')
     entry = LAB
-    if ufs_idle or ufs_suspend:
-        label = b'RAM UFS suspend' if ufs_suspend else b'RAM UFS idle'
-        entry = LAB.replace(b'RAM MD ready', label).rstrip()
+    if any(flags):
+        mode = (b'idle', b'suspend', b'platform')[flags.index(True)]
+        entry = LAB.replace(b'RAM MD ready', b'RAM UFS ' + mode).rstrip()
         entry += b' tinux.ufs=board'
-        if ufs_suspend:
-            entry += b' tinux.ufs_suspend=1'
+        if mode != b'idle':
+            entry += b' tinux.ufs_' + mode + b'=1'
         entry += b'\n'
     _, label, rescue = installed.partition(b'LABEL rescue\n')
     if not label or b'tinux.rescue=1' not in rescue:
@@ -47,10 +48,11 @@ def config(installed: bytes, *, ufs_idle=False, ufs_suspend=False) -> bytes:
 def pack(output: Path, loader: Path, packer: Path, stock: Path,
          original: dict[str, bytes], kernel: bytes, tree: bytes,
          ram: bytes, *, ufs_idle=False,
-         ufs_suspend=False) -> dict[str, bytes]:
+         ufs_suspend=False, ufs_platform=False) -> dict[str, bytes]:
     conf = config(original['extlinux.conf'], ufs_idle=ufs_idle,
-                  ufs_suspend=ufs_suspend)
-    pins = (UFS_KERNEL, UFS_TREE) if ufs_idle or ufs_suspend else (KERNEL, TREE)
+                  ufs_suspend=ufs_suspend, ufs_platform=ufs_platform)
+    ufs = ufs_idle or ufs_suspend or ufs_platform
+    pins = (UFS_KERNEL, UFS_TREE) if ufs else (KERNEL, TREE)
     if (sha256(kernel).hexdigest() != pins[0]
             or sha256(tree).hexdigest() != pins[1]
             or sha256(packer.read_bytes()).hexdigest() != PACKER):

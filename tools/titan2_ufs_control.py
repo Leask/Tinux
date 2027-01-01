@@ -12,6 +12,7 @@ import time
 sys.path.insert(0, '/libexec')
 import titan2_md_pid1 as lab  # noqa: E402
 import titan2_md_result as output  # noqa: E402
+import titan2_md_sleep as md  # noqa: E402
 from titan2_md_pid1 import read, require, step  # noqa: E402
 
 CONFIG = '101b4a508ef08be8e7217166c8c431d64f4e3621e1710c5cfa6d7c58bdc6fbb6'
@@ -119,17 +120,109 @@ def readback(disk, rows, log):
 
 
 def profile(mode, cmdline):
-    # The menu and the signed RAM archive must independently agree.
-    require(mode in (b'idle', b'suspend'))
-    suspend = mode == b'suspend'
-    args = [word for word in cmdline.split()
-            if word.startswith('tinux.ufs_suspend')]
-    require(args == (['tinux.ufs_suspend=1'] if suspend else []))
-    return suspend
+    """The menu and signed archive must select the same single operation."""
+    require(mode in (b'idle', b'suspend', b'platform'))
+    args = [arg for arg in cmdline.split() if arg.startswith('tinux.ufs_')]
+    expected = [] if mode == b'idle' else [f'tinux.ufs_{mode.decode()}=1']
+    require(args == expected)
+    return mode
 
 
-def trial(disk, rows, log, *, suspend=False):
-    require(type(suspend) is bool)
+# The source message is emitted before the firmware handoff. It indicates
+# driver intent only. Never treat it as an observed BL31 path.
+SOURCE = 'entry: suspend source '
+ENTRY_KEYS = ('entry' + md.REQUESTS, 'entry' + md.OSCILLATOR,
+              'entry' + md.CLOCKS, 'entry' + md.DOMAINS, md.BLOCKERS,
+              'entry' + md.PLL, SOURCE, 'entry' + md.HANDSHAKE)
+DOMAIN_BITS = (4, 5, 6, 14, 16, 28, 30, 31)
+
+
+def entry_rows(records):
+    """Accept one ordered set from a fresh, bounded /dev/kmsg cursor."""
+    rows = {}
+    last = None
+    prefix = md.DEVICE.encode('ascii')
+    for record in records:
+        header, sep, body = record.partition(b';')
+        fields = header.split(b',')
+        require(sep and len(fields) >= 4 and fields[1].isdigit())
+        seq = int(fields[1])
+        require(last is None or seq == last + 1)
+        last = seq
+        line = body.partition(b'\n')[0].removeprefix(b'mtk-lpm ')
+        if not line.startswith(prefix):
+            continue
+        line = line[len(prefix):].decode('ascii')
+        if not line.startswith(ENTRY_KEYS):
+            continue
+        # The APU handshake can be KERN_WARNING. Only kernel messages
+        # qualify, never a userspace string written to /dev/kmsg.
+        require(re.fullmatch(rb'[46],[0-9]+,[0-9]+,-(?:,.*)?', header))
+        require(len(rows) < len(ENTRY_KEYS))
+        key = ENTRY_KEYS[len(rows)]
+        require(line.startswith(key))
+        rows[key] = line[len(key):]
+    require(len(rows) == len(ENTRY_KEYS))
+    return rows
+
+
+def platform_report(entry, records):
+    """Cross-check the noirq snapshot. No wake counters are valid here."""
+    require(md.field(entry, 'seq') == '1')
+    rows = entry_rows(records)
+    require(rows[SOURCE] == 'for all CPUs (system-suspend program)')
+    honours = md.field(entry, 'spm_honours')
+    require(rows['entry' + md.REQUESTS] ==
+            honours + '; masked: ' + md.field(entry, 'spm_masked'))
+    ufs = lab.ufs_clock(entry)
+    groups = md.vote_groups(honours)
+    modem = groups.get('md', [])
+    cg = groups.get('cg_check', [])
+    sspm = groups.get('sspm', [])
+    gates = rows['entry' + md.CLOCKS]
+    md.gate_names(gates, 'entry')
+    md.firmware_report(rows[md.BLOCKERS])
+    md.oscillator_report(rows['entry' + md.OSCILLATOR], 'entry')
+    primary, other, _, ack = md.domain_state(rows['entry' + md.DOMAINS], gates)
+    enable, _, con = md.pll_state(rows['entry' + md.PLL])
+    values = md.handshake_values(rows['entry' + md.HANDSHAKE], 'entry')
+    hand = ''.join(map(str, values))
+
+    def bits(word):
+        return ''.join(str((word >> bit) & 1) for bit in DOMAIN_BITS)
+
+    return (f'ufs_ro 80 gpt 5/5 md_state lk-owned\n'
+            f'entry_source all ufs_26m {ufs} md_26m {int("26m" in modem)} '
+            f'md_vcore {int("vcore" in modem)}\n'
+            f'entry_cg 26m {int("26m" in cg)} vcore {int("vcore" in cg)} '
+            f'sspm_26m {int("26m" in sspm)}\n'
+            f'entry_domains primary {bits(primary)} secondary {bits(other)} '
+            f'ack_diff {bits(ack)}\n'
+            f'entry_pll sleep_pattern {int(enable == 0x3c0)} '
+            f'con0_clear {int(not con)} mdsrc {hand[:3]} apu {hand[3:]}\n'
+            'TINUX_UFS_PLATFORM_OK no_cpu_sleep')
+
+
+def platform_probe():
+    """Only device callbacks. No RTC, CPU idle loop or modem commands."""
+    step('PM_TEST')
+    require(read(lab.APU) == lab.IDLE)
+    require(not md.differences())
+    require(md.field(read(md.LPM / 'last_entry'), 'seq') == '0')
+    fd = os.open('/dev/kmsg', os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        os.lseek(fd, 0, os.SEEK_END)
+        lab.platform_freeze()
+        require(not md.differences())
+        return platform_report(read(md.LPM / 'last_entry'),
+                               output.read_new(fd, limit=4096))
+    finally:
+        os.close(fd)
+
+
+def trial(disk, rows, log, *, suspend=False, platform=False):
+    require(type(suspend) is bool and type(platform) is bool)
+    require(not (suspend and platform))
     path = 'suspend' if suspend else 'idle'
     step('UFS_BEFORE')
     readback(disk, rows, log)
@@ -145,7 +238,10 @@ def trial(disk, rows, log, *, suspend=False):
     if suspend:
         require(read(lab.md.PARAMS / 'suspend_src_all') == 'Y')
     try:
-        entry, wake, seq = lab.measured_freeze(not suspend)
+        if platform:
+            report = platform_probe()
+        else:
+            entry, wake, seq = lab.measured_freeze(not suspend)
     finally:
         # Even an entry refusal needs a new storage check. Keep its original
         # rejection stage only when the post-check itself passed.
@@ -155,6 +251,11 @@ def trial(disk, rows, log, *, suspend=False):
         lab.STAGE = prior
     step('UFS_PM')
     after = lab.ready.state(lab.Trial().fsm(), 'lk-owned', checked=False)
+    if platform:
+        health()
+        require(output.UFS_PLATFORM.fullmatch(report))
+        output.validate(report)
+        return report
     require(lab.md.field(wake, 'bl31_path') == path)
     result = lab.ready.interval(before, after, entry, wake, seq, path=path)
     detail = 'ufs_ro 80 gpt 5/5 '
@@ -188,8 +289,10 @@ def run():
     health()
     require(read(Path('/tinux-layout')).startswith('board '))
     require(Path('/passive-only').is_file() and Path('/return-result').is_file())
-    suspend = profile(Path('/ufs-profile').read_bytes(),
-                      read(Path('/proc/cmdline')))
+    mode = profile(Path('/ufs-profile').read_bytes(),
+                   read(Path('/proc/cmdline')))
+    suspend = mode == b'suspend'
+    platform = mode == b'platform'
     token = Path('/nonce').read_bytes()
     require(re.fullmatch(b'[0-9a-f]{32}', token))
     log = os.open('/dev/kmsg', os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
@@ -197,13 +300,13 @@ def run():
         check_log(log)
         lab.wait_usb()
         with lab.acm_port('Tinux MD RAM') as fd:
-            step('UFS_SUSPEND_CHECK' if suspend else 'UFS_IDLE_CHECK')
+            step('UFS_' + mode.decode().upper() + '_CHECK')
             checks = {b'APU': lab.wait_apu, b'POLICY': lab.parameters,
                       b'RTC': lab.unused, b'MODEM': lab.check_owner,
                       b'HEALTH': health}
             action = lab.link.ufs_device(
                 fd, token, checks, lab.previous_console, suspend=suspend,
-                latch=lab.previous_step if suspend else None)
+                platform=platform, latch=lab.previous_step if suspend else None)
         if action is False:
             lab.bootloader()
             return
@@ -216,7 +319,8 @@ def run():
         time.sleep(4)
         lab.battery()
         try:
-            text = trial(disk, rows, log, suspend=suspend)
+            text = trial(disk, rows, log, suspend=suspend,
+                         platform=platform)
         except Exception as exc:
             text = lab.rejection(exc)
     finally:

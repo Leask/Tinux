@@ -1,4 +1,4 @@
-"""Regression checks for the read-only UFS idle comparison."""
+"""Regression checks for the read-only UFS comparisons."""
 
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from boot_ram import newc  # noqa: E402
 from test_ready import ENTRY, FSM, WAKE  # noqa: E402
 from test_ufs import fragments  # noqa: E402
+import test_md_sleep as fixtures  # noqa: E402
 import titan2_md_link as link  # noqa: E402
 import titan2_md_menu as menu  # noqa: E402
 import titan2_md_result as output  # noqa: E402
@@ -163,8 +164,9 @@ class StorageTest(unittest.TestCase):
 
     def test_only_matching_profile_can_request_suspend(self):
         arg = 'tinux.ufs_suspend=1'
-        self.assertTrue(trial.profile(b'suspend', 'noresume ' + arg))
-        self.assertFalse(trial.profile(b'idle', 'noresume'))
+        self.assertEqual(trial.profile(b'suspend', 'noresume ' + arg),
+                         b'suspend')
+        self.assertEqual(trial.profile(b'idle', 'noresume'), b'idle')
         for mode, cmd in ((b'idle', arg), (b'', ''), (b'other', arg),
                           (b'suspend', ''), (b'suspend', arg + ' ' + arg),
                           (b'suspend', 'tinux.ufs_suspend=0')):
@@ -252,6 +254,152 @@ class StorageTest(unittest.TestCase):
                                   suspend=True)
                     self.assertIsNone(future.result(timeout=3))
                     self.assertEqual(calls, list(link.STAGES))
+
+    def test_platform_selection(self):
+        args = 'tinux.ufs_platform=1'
+        menu_data = menu.config(installed_menu(), ufs_platform=True)
+        self.assertIn(b'RAM UFS platform\n', menu_data)
+        self.assertEqual(trial.profile(b'platform', menu_data.decode()),
+                         b'platform')
+        for mode, cmd in ((b'idle', args), (b'platform', ''),
+                          (b'platform', args + ' tinux.ufs_suspend=1'),
+                          (b'platform', args + ' ' + args),
+                          (b'suspend', args)):
+            with self.assertRaises(ValueError):
+                trial.profile(mode, cmd)
+        with self.assertRaises(ValueError):
+            menu.config(installed_menu(), ufs_platform=True, ufs_suspend=True)
+        with self.assertRaises(ValueError):
+            trial.trial(None, {}, 0, platform=True, suspend=True)
+        with self.assertRaises(ValueError):
+            link.ufs_greeting(True, True)
+
+    def test_platform_usb_excludes_rtc_and_probe(self):
+        tasks = dict.fromkeys(link.STAGES, lambda: None)
+        for action in (b'UFSID\n', b'UFSSP\n', b'UFSPL\nLKRTC\n',
+                       b'UFSPL\nLATCH\n'):
+            a, b = socket.socketpair()
+            with a, b, self.assertRaises(ValueError):
+                b.sendall(action)
+                link.ufs_device(a.fileno(), TOKEN, tasks, self.fail,
+                                platform=True)
+        flags = []
+        a, b = socket.socketpair()
+        with ThreadPoolExecutor(1) as worker, a, b:
+            future = worker.submit(link.ufs_device, a.fileno(), TOKEN, tasks,
+                                   lambda: b'0' * 11, platform=True)
+            link.ufs_host(b.fileno(), TOKEN, flags.append, platform=True)
+            self.assertIsNone(future.result(timeout=2))
+        self.assertEqual(flags, [b'0' * 11])
+
+    def entry(self):
+        history = fixtures.LastPlatformTest().handoff_history()
+        lines = list(reversed(history[7:14]))
+        lines.insert(-1, trial.md.DEVICE + trial.SOURCE
+                     + 'for all CPUs (system-suspend program)')
+        messages = [f'6,{n},99,-;{line}\n'.encode()
+                    for n, line in enumerate(lines)]
+        return fixtures.ENTRY.replace('seq 3', 'seq 1'), messages
+
+    def test_noirq_entry_is_not_a_sleep_report(self):
+        entry, messages = self.entry()
+        report = trial.platform_report(entry, messages)
+        self.assertIn('ufs_26m 00 md_26m 0 md_vcore 1', report)
+        self.assertIn('primary 10000000 secondary 10000000 ack_diff 00000000',
+                      report)
+        self.assertIn('mdsrc 110 apu 00011', report)
+        self.assertTrue(output.UFS_PLATFORM.fullmatch(report))
+        output.validate(report)
+        for field in ('timer', 'deepest', 'bl31', 'slept_ms', '0x', 'mtk-lpm'):
+            self.assertNotIn(field, report)
+        for old, new in (('mdsrc 110', 'mdsrc 1111'),
+                         ('ufs_26m 00', 'ufs_26m 11'),
+                         ('5/5', '0/5'), ('no_cpu_sleep', 'suspend')):
+            with self.assertRaises(ValueError):
+                output.validate(report.replace(old, new))
+        messages[3] = messages[3].replace(
+            b'2nd 0000020200000015', b'2nd 0000020200000005')
+        messages[3] = messages[3].rstrip() + b'; PWR_ACK differs for: ufs0\n'
+        self.assertIn('secondary 00000000 ack_diff 10000000',
+                      trial.platform_report(entry, messages))
+
+    def test_reject_ambiguous_entry(self):
+        entry, lines = self.entry()
+        for old, new in [('seq 1', 'seq 2'), ('vcore,vrf18', 'vcore')]:
+            with self.assertRaises(ValueError):
+                trial.platform_report(entry.replace(old, new), lines)
+        for index, old, new in ((0, b'6,0,', b'14,0,'), (1, b',1,', b',7,'),
+                                (2, b'counted 00000002', b'counted 00000000'),
+                                (3, b'on: md1', b'on: md2'),
+                                (5, b'voter:', b'invalid:'),
+                                (6, b'for all CPUs', b'from the cpuidle hook'),
+                                (7, b'ack 1', b'ack 0')):
+            bad = lines.copy()
+            bad[index] = lines[index].replace(old, new)
+            self.assertNotEqual(bad, lines)
+            with self.assertRaises(ValueError):
+                trial.platform_report(entry, bad)
+        for bad in (lines[:-1], lines[1:], [*lines, lines[-1].replace(
+                b',7,', b',8,')], [lines[1], lines[0], *lines[2:]]):
+            with self.assertRaises(ValueError):
+                trial.platform_report(entry, bad)
+
+    def test_fresh_platform_capture(self):
+        lab = trial.lab
+        entry, messages = self.entry()
+        with (patch.object(trial, 'step'),
+              patch.object(trial, 'read') as read,
+              patch.object(trial.md, 'differences', return_value=[]),
+              patch.object(trial.os, 'open', return_value=77),
+              patch.object(trial.os, 'lseek') as seek,
+              patch.object(trial.os, 'close') as close,
+              patch.object(lab, 'platform_freeze') as platform,
+              patch.object(output, 'read_new', return_value=messages)):
+            read.side_effect = [lab.IDLE, entry]
+            with self.assertRaises(ValueError):
+                trial.platform_probe()
+            platform.assert_not_called()
+            read.side_effect = [lab.IDLE, 'seq 0', entry]
+            text = trial.platform_probe()
+            self.assertIn('entry_cg 26m 0 vcore 0 sspm_26m 0', text)
+            seek.assert_called_once_with(77, 0, os.SEEK_END)
+            platform.assert_called_once()
+            close.assert_called_once_with(77)
+            read.side_effect = [lab.IDLE, 'seq 0', 'seq 0']
+            with self.assertRaises(ValueError):
+                trial.platform_probe()
+            self.assertEqual(close.call_count, 2)
+
+    def test_warn_on_entry_apu_ack(self):
+        entry, lines = self.entry()
+        lines[-1] = (lines[-1].rstrip().replace(b'6,7,', b'4,7,')
+                     .replace(b'0x00000003', b'0x00000103')
+                     .replace(b'ARE_ACK 0', b'ARE_ACK 1')
+                     + trial.md.APU_WARNING.encode() + b'\n')
+        self.assertIn('apu 01011', trial.platform_report(entry, lines))
+
+    def test_platform_post_read_on_failure(self):
+        lab = trial.lab
+        with (patch.object(trial, 'step'), patch.object(trial, 'check_log'),
+              patch.object(trial, 'read', return_value='suspended'),
+              patch.object(trial, 'suspended'), patch.object(lab, 'battery'),
+              patch.object(lab, 'parameters'), patch.object(lab, 'unused'),
+              patch.object(lab.Trial, 'fsm', return_value=PASSIVE),
+              patch.object(lab, 'measured_freeze') as timed,
+              patch.object(trial, 'health') as health,
+              patch.object(trial, 'readback') as proof,
+              patch.object(trial, 'platform_probe') as probe):
+            probe.side_effect = OSError(16, 'busy')
+            with self.assertRaises(OSError):
+                trial.trial(None, {}, 0, platform=True)
+            self.assertEqual(proof.call_count, 2)
+            probe.side_effect = None
+            probe.return_value = trial.platform_report(*self.entry())
+            text = trial.trial(None, {}, 0, platform=True)
+            self.assertTrue(output.UFS_PLATFORM.fullmatch(text))
+            self.assertEqual(proof.call_count, 4)
+            health.assert_called_once()
+            timed.assert_not_called()
 
     def test_explicit_menu(self):
         base = installed_menu()

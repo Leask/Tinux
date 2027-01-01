@@ -666,7 +666,6 @@ def passive_trial(*, idle=False):
 
 def platform_trial():
     """Exercise device noirq callbacks, never the CPU sleep loop or MD start."""
-    import titan2_md_result as output
     step('PM_TEST')
     diskless()
     parameters()
@@ -674,6 +673,13 @@ def platform_trial():
     battery()
     check_owner()
     require(read(APU) == IDLE)
+    platform_freeze()
+    return 'TINUX_PLATFORM_OK no_cpu_sleep'
+
+
+def platform_freeze():
+    """Only after the caller's diskless or read-only UFS preflight."""
+    import titan2_md_result as output
     test = PM / 'pm_test'
     require('[none]' in read(test).split())
     before = md.cpu_sample()
@@ -683,6 +689,7 @@ def platform_trial():
         count = read(PM / 'wakeup_count')
         write(PM / 'wakeup_count', count)
         with output.watch_pll():
+            require('[platform]' in read(test).split())
             write(PM / 'state', 'freeze')
     finally:
         write(test, 'none')
@@ -693,7 +700,6 @@ def platform_trial():
     require(read(md.STATS / 'fail') == '0')
     require(not read(RTC / 'wakealarm'))
     battery()
-    return 'TINUX_PLATFORM_OK no_cpu_sleep'
 
 
 def active_trial():

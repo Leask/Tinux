@@ -234,15 +234,21 @@ The host confirmed Fastboot again. The [READY comparison](network.md#ready-acros
 returned on the idle path after 19.018 s. The modem was awake on entry
 and still READY after resume. No modem duration was available. The
 operator returned to stock Fastboot. The host verified device, port
-and slot A. The temporary menu still has only Rescue and RAM MD ready.
-The [SPM step reader](network.md#reading-the-spm-probe-after-a-restart)
-is an offline-tested addition for future passive builds.
+and slot A. At that point the menu offered Rescue and RAM MD ready.
 The [UFS idle control](power.md#passive-ufs-idle-control) then
 returned after 19.249 s with both GPT readbacks verified, no UFS
 26 MHz request at either sample and unchanged LK modem requests.
 The host confirmed automatic return to Fastboot. At that checkpoint
-the temporary menu contained Rescue and RAM UFS idle. The separate
-system-suspend profile has only been tested offline.
+the temporary menu contained Rescue and RAM UFS idle.
+
+The [system suspend comparison](power.md#ufs-system-suspend-comparison)
+restarted after unplugging. Do not repeat it. A single separately
+approved tethered boot read [SPM step 0.1](network.md#reading-the-spm-probe-after-a-restart)
+and returned automatically to the same Fastboot device and port on A.
+The step does not identify the reset. The last verified menu still
+contains only USB Rescue and RAM UFS suspend. Booting Debian requires
+restoring the verified stable boot image. The [UFS platform check](power.md#ufs-platform-check)
+is an offline candidate. It has no RTC test.
 Preserve the shared parent, display
 and clock protections. Require a fresh nonce, matching
 runtime, two verified recovery copies and a new operator decision

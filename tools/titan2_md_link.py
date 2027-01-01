@@ -164,23 +164,26 @@ def latch_host(fd, token):
     return divmod(int(code, 16), 256)
 
 
-def ufs_greeting(suspend):
-    require(type(suspend) is bool)
+def ufs_greeting(suspend, platform=False):
+    require(type(suspend) is bool and type(platform) is bool)
+    require(not (suspend and platform))
+    if platform:
+        return b'UFSPL\n', b'UFS3 '
     if suspend:
         return b'UFSSP\n', b'UFS2 '
     return b'UFSID\n', b'UFS1 '
 
 
-def ufs_connect(fd, token, suspend):
-    command, reply = ufs_greeting(suspend)
+def ufs_connect(fd, token, suspend, platform=False):
+    command, reply = ufs_greeting(suspend, platform)
     send(fd, command)
     expect(fd, reply + hello(token))
 
 
-def ufs_host(fd, token, report, *, suspend=False):
-    # Never let a diskless LKRTC sender arm the storage comparison.
-    ufs_connect(fd, token, suspend)
-    return platform_host(fd, token, report, passive=True)
+def ufs_host(fd, token, report, *, suspend=False, platform=False):
+    # Platform uses PMCHK / TEST. The two timed profiles use LKRTC / RTC20.
+    ufs_connect(fd, token, suspend, platform)
+    return platform_host(fd, token, report, passive=not platform)
 
 
 def ufs_latch_host(fd, token):
@@ -189,12 +192,14 @@ def ufs_latch_host(fd, token):
     return latch_host(fd, token)
 
 
-def ufs_device(fd, token, checks, history, *, suspend=False, latch=None):
-    command, reply = ufs_greeting(suspend)
+def ufs_device(fd, token, checks, history, *, suspend=False, latch=None,
+               platform=False):
+    command, reply = ufs_greeting(suspend, platform)
     require(latch is None or suspend)
     expect(fd, command, 120)
     send(fd, reply + hello(token))
-    return platform_device(fd, token, checks, history, passive=True, latch=latch)
+    return platform_device(fd, token, checks, history, passive=not platform,
+                           latch=latch)
 
 
 def platform_device(fd, token, checks, history, *, passive=False, latch=None):

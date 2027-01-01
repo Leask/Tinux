@@ -2770,7 +2770,16 @@ After APU idle and a health check, the only accepted response is a
 request to return to Fastboot. No payload, modem start, unplug prompt
 or freeze follows. Independently verify the return. Host tests and
 single- and four-CPU diskless ARM64 guests exercised synthetic frames
-and the unavailable case. The handset has not run this reader.
+and the unavailable case.
+
+Following a [UFS suspend restart](power.md#ufs-system-suspend-comparison),
+a separate tethered diagnostic boot of the same image ran the UFS
+variant (`ufs_latch_host`). It returned a valid step 0, substep 1.
+The phone automatically returned to the verified Fastboot device and
+port on slot A. This boot did not arm an alarm, transfer modem data or
+attempt sleep. The same value appeared at probe on all [35 retained
+Debian boots](ram-window.md#checking-for-a-reset-after-recovery).
+The value cannot locate the reset or prove that TF-A entered suspend.
 
 ##### Separate passive UFS comparison
 

@@ -241,6 +241,9 @@ The [UFS idle control](docs/power.md#passive-ufs-idle-control)
 passed on the phone in 19.249 s. The five GPT checks matched before
 and after. Neither boundary showed a UFS 26 MHz request. The MD
 request remained and both off-time counters stayed at zero.
+The [matched system suspend](docs/power.md#ufs-system-suspend-comparison)
+restarted after unplugging. No timed result was recovered. The
+subsequent tethered SPM probe returned the usual boot value `0.1`.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

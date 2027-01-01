@@ -28,6 +28,13 @@ CONTROL = re.compile(
 RETENTION = re.compile(
     'ufs_ro 80 gpt 5/5 hook_only bl31_path idle' + UFS
     + PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK ufs_idle')
+UFS_PLATFORM = re.compile(
+    r'ufs_ro 80 gpt 5/5 md_state lk-owned\n'
+    r'entry_source all ufs_26m (?:00|01|10) md_26m [01] md_vcore [01]\n'
+    r'entry_cg 26m [01] vcore [01] sspm_26m [01]\n'
+    r'entry_domains primary [01]{8} secondary [01]{8} ack_diff [01]{8}\n'
+    r'entry_pll sleep_pattern [01] con0_clear [01] mdsrc [01]{3} apu [01]{5}\n'
+    r'TINUX_UFS_PLATFORM_OK no_cpu_sleep')
 UFS_SUSPEND = re.compile(
     'ufs_ro 80 gpt 5/5 bl31_path suspend' + UFS
     + PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK ufs_suspend')
@@ -105,7 +112,7 @@ def check_snapshot(child, row):
 def validate(text):
     """Accept only the exact console summary, never logs or tracebacks."""
     link.require(0 < len(text) <= MAX_SIZE)
-    if text == 'TINUX_PLATFORM_OK no_cpu_sleep':
+    if text == 'TINUX_PLATFORM_OK no_cpu_sleep' or UFS_PLATFORM.fullmatch(text):
         return
     first, _, extra = text.partition('\n')
     if REJECT.fullmatch(first):

@@ -1246,11 +1246,61 @@ suspend` in the actual wake record. A return on the idle path is a
 rejection. Even a matched suspend record needs separate residency
 evidence from the two firmware off counters and `deepest`.
 
-The earlier diskless passive attempt restarted after unplugging.
-There was no paired wake record proving where it stopped. If another
-attempt restarts, stop the test. With separate operator agreement, the
-same image supports a diagnostic boot using `ufs_latch_host`. It can
-only read the [SPM step](network.md#reading-the-spm-probe-after-a-restart)
-and request Fastboot. The measurement may be missing or stale. Do not
-re-arm the alarm or infer causality from a step alone. Single- and
-four-CPU synthetic guests tested both USB paths and the storage reader.
+On the handset the host verified the same kernel and DT as the
+successful UFS idle trial. The passive USB exchange reached the
+unplug prompt. The operator then saw a restart. No result came back.
+This leaves the direct GPT reads, CPU entry, firmware path and
+off-time counters **unknown**. The earlier diskless passive trial
+also restarted. The symptom can occur with either UFS configuration
+and without modem takeover. A common cause is unproven.
+
+One subsequent tethered boot reused the same image to read the
+[SPM step](network.md#reading-the-spm-probe-after-a-restart). It
+reported `0.1` and returned to Fastboot. The value matches the
+historical boot baseline. Do not retry the failed profile.
+
+The [Debian control](#paired-cpu-and-firmware-sleep-on-the-passive-handset)
+did return via the suspend program after 17,878 ms. The audited board
+trees for that build and the RAM trial agree on the UFS node. They
+differ in radio and audio availability and modem power-domain wiring.
+The kernels and running services also differ. These comparisons do
+not isolate a single driver.
+
+#### UFS platform check
+
+The offline `RAM UFS platform` profile isolates device suspension,
+late clock and power preparation and device recovery on the same
+UFS kernel and board tree. It preserves the storage guards and
+LK modem ownership. The archived profile and `tinux.ufs_platform=1`
+must agree. The separate `UFSPL` greeting leads only to `PMCHK`
+and `TEST`. There is no modem payload, alarm or CPU sleep trial.
+
+The [Serlk kernel](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/kernel/power/suspend.c#L398-L423)
+checks the platform test after device noirq and platform preparation,
+before the CPU sleep loop. The [LPM driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2271-L2302)
+takes its entry snapshot after the PLL checks and before applying
+the per-CPU source selection. The all-CPU log describes intent.
+Firmware wake data from this test cannot measure sleep.
+
+The [reader](../tools/titan2_ufs_control.py) uses a private kernel
+log cursor, checks message sequence continuity and matches eight
+ordered driver lines against a fresh `last_entry` sequence of one.
+It checks the selector immediately before freeze, restores it in a
+cleanup block and requires unchanged s2idle counters on all CPUs.
+A failed attempt still has to pass a second direct GPT comparison
+before it can return the original rejection.
+
+- The UFS pair shows honoured and masked 26 MHz requests. The other
+  requester fields show honoured lines only.
+- The primary, secondary and ACK disagreement vectors each list
+  UFS0, UFS0 PHY, audio, VDE0, VEN0, DISP, MM_INFRA and MM_PROC
+  from left to right. An ACK difference leaves that domain uncertain.
+- The PLL flags test the enable pattern and the four sampled CON0 bits.
+  The MD source vector gives request, acknowledgement and wait. The
+  APU vector gives ARE request, ARE acknowledgement, active state,
+  Vcore isolation and SRAM mux. An entry ACK alone cannot prove a stall.
+
+A successful result ends in `TINUX_UFS_PLATFORM_OK no_cpu_sleep`.
+It cannot prove which transition caused the previous restart. One-
+and four-vCPU guests tested the selector round trip, USB protocol and
+synthetic UFS readbacks. The handset has not run this profile.

@@ -428,7 +428,7 @@ APU_WARNING = ('; APU_ARE_ACK is set: the SPM will wait for the APU, '
                'which has not reached its deep idle')
 
 
-def handshake_report(line: str, phase: str) -> str:
+def handshake_values(line: str, phase: str) -> list[int]:
     """Cross-check the decoded values against the two sampled words."""
     fields = re.fullmatch(
         r'AP_MDSRC_REQ 0x([0-9a-f]{8}) \(req ([01]) ack ([01]) wait ([01])\), '
@@ -444,6 +444,11 @@ def handshake_report(line: str, phase: str) -> str:
     shown = [int(fields[i]) for i in (2, 3, 4, 6, 7, 8, 9, 10)]
     if values != shown or fields[11] != warning:
         raise ValueError('inconsistent MD or APU handshake')
+    return values
+
+
+def handshake_report(line: str, phase: str) -> str:
+    values = handshake_values(line, phase)
     return (f'{phase}_mdsrc req {values[0]} ack {values[1]} wait {values[2]} '
             f'apu_req {values[3]} apu_ack {values[4]} active {values[5]} '
             f'vcore_iso {values[6]} sram_mux {values[7]}')
@@ -469,7 +474,7 @@ def oscillator_report(line: str, phase: str) -> str:
     return ' '.join(result)
 
 
-def pll_report(line: str, phase: str) -> str:
+def pll_state(line: str) -> tuple[int, list[str], list[str]]:
     fields = re.fullmatch(
         r'PLL_EN 0x([0-9a-f]{3,8}) RSTB 0x[0-9a-f]{1,8}, CON0 bit 0: '
         r'univpll ([01]) mmpll ([01]) msdcpll ([01]) ufspll ([01])'
@@ -485,6 +490,11 @@ def pll_report(line: str, phase: str) -> str:
     con = [name for i, name in enumerate(names, 2) if fields[i] == '1']
     if bool(con) != bool(fields[6]):
         raise ValueError('inconsistent PLL report')
+    return enable, clocked, con
+
+
+def pll_report(line: str, phase: str) -> str:
+    enable, clocked, con = pll_state(line)
     return (f'{phase}_pll enabled ' + (','.join(clocked) or 'none')
             + ' con0 ' + (','.join(con) or 'none')
             + f' sleep_pattern {int(enable == 0x3c0)}')
@@ -508,7 +518,7 @@ def gate_footer(line: str) -> tuple[str, int]:
     return banks, int(fields[1], 16) | (int(fields[2], 16) << 32)
 
 
-def domain_report(line: str, gates: str, phase: str) -> list[str]:
+def domain_state(line: str, gates: str) -> tuple[int, int, int, int]:
     """Match both power words, ACK evidence and the preceding gate masks."""
     # A full Serlk buffer could have lost the optional ACK warning.
     if len(line) >= 639:
@@ -526,6 +536,7 @@ def domain_report(line: str, gates: str, phase: str) -> list[str]:
                    + domain_names(on & mask)
                    + '; on, counted for 26M (26m-mask 0): ' + counted):
         raise ValueError('inconsistent power mask or domain name')
+    ack = 0
     mismatched = diff.split(',') if sep else []
     if sep:
         # Only named domains have an independent ACK check.
@@ -533,16 +544,22 @@ def domain_report(line: str, gates: str, phase: str) -> list[str]:
                   if name in mismatched)
         if not ack or domain_names(ack) != diff:
             raise ValueError('invalid domain acknowledgement')
+    return on, secondary, mask, ack
+
+
+def domain_report(line: str, gates: str, phase: str) -> list[str]:
+    on, secondary, mask, ack = domain_state(line, gates)
+    counted = domain_names(on & ~mask)
     # A difference may involve a domain outside the 26 MHz mask.
     # Keep it visible without treating either view as authoritative.
-    if on != secondary or sep:
+    if on != secondary or ack:
         counted = 'unconfirmed'
     return [f'{phase}_domains_26m {counted}',
             f'{phase}_domain_mismatch status2 {(on ^ secondary).bit_count()} '
-            f'ack {len(mismatched)}',
+            f'ack {ack.bit_count()}',
             f'{phase}_domain_detail primary_only {domain_names(on & ~secondary)} '
             f'secondary_only {domain_names(secondary & ~on)} '
-            f'ack_diff {diff if sep else "none"} '
+            f'ack_diff {domain_names(ack)} '
             f'primary_26m {domain_names(on & ~mask)}']
 
 
