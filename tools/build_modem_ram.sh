@@ -24,8 +24,9 @@ printf '%s  %s\n' "$pin" "$source_tar" "$base" "$config" | sha256sum -c -
 mkdir src build
 tar xf "$source_tar" -C src
 # Reuse the board fixes for USB, optional probes and the MCUPM mailbox.
-# Leave the Serlk modem, power, storage and suspend paths untouched.
-for fix in titan2_tphy titan2_boot_probes titan2_otg titan2_mbox; do
+# Observe a busy clock subtree without changing the PLL refusal policy.
+for fix in titan2_tphy titan2_boot_probes titan2_otg titan2_mbox \
+           titan2_md_clock; do
     python3 -IB "$tools/$fix.py" "$out/src"
 done
 cp "$config" build/.config
@@ -55,6 +56,7 @@ if grep -Eq "^CONFIG_($omit)=[ym]$" build/.config; then
 fi
 echo TINUX_DISKLESS_CONFIG_OK
 build_kernel Image.gz
+grep -aFq TINUX_D5_V1 build/drivers/clk/clk.o
 gzip -t build/arch/arm64/boot/Image.gz
 llvm-nm-21 build/vmlinux.unstripped > symbols
 grep -F 'wwan/mtk_ccci/mtk_ccci.ko' build/modules.builtin

@@ -28,6 +28,7 @@ def assemble(runtime: bytes, bootstrap: bytes, reference: bytes,
     files = Archive()
     if return_result:
         files.put('return-result')
+        files.file('libexec/titan2_md_names.py', HERE / 'titan2_md_names.py')
         files.file('libexec/titan2_md_result.py', HERE / 'titan2_md_result.py')
     for module in ('titan2_md_bundle.py', 'titan2_ready.py',
                    'titan2_md_sleep.py', 'titan2_md_link.py'):

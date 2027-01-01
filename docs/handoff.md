@@ -205,7 +205,10 @@ batch. Keep its calibration transfer and start approvals single-use.
 The [optional result reader](network.md#reading-a-refused-suspend)
 has only been tested offline. Require a fresh nonce, matching runtime,
 two verified recovery copies and a new operator decision for a new lab.
-Capture the PLL cause before changing a clock or radio policy.
+The [diskless clock observer](network.md#tracing-an-enabled-divider)
+tracks enabled branches if the suspected divider blocks entry again.
+Collect the filtered result on the original cable when prompted.
+Keep the clock and radio policies unchanged until a cause is confirmed.
 Keep the stable baseline fixed across the batch and verify the actual
 Fastboot return before any new write.
 

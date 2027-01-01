@@ -29,13 +29,55 @@ class ResultTest(unittest.TestCase):
         missing = good.replace('18200', 'unavailable')
         refusal = ('TINUX_REJECT SLEEP_20s line 69 errno 16\n'
                    'TINUX_PLL univpll=vote_remains mmpll=off')
-        for text in (good, missing, FAILURE, refusal):
+        snapshot = (refusal.replace('vote_remains', 'univpll_d5')
+                    + '\nTINUX_D5_V1 3 2 0')
+        for text in (good, missing, FAILURE, refusal, snapshot):
             a, b = socket.socketpair()
             with a, b, ThreadPoolExecutor(1) as pool:
                 peer = pool.submit(output.publish, a.fileno(), TOKEN,
                                    text, time.monotonic() + 2)
                 self.assertEqual(output.collect(b.fileno(), TOKEN), text)
                 peer.result(3)
+
+    def test_snapshot_binding(self):
+        prefix = 'TINUX_REJECT SLEEP_20s line 69 errno 16\n'
+        pair = 'TINUX_PLL univpll=univpll_d5 mmpll=off'
+        sample = 'TINUX_D5_V1 3803 2802 0'
+        frame = prefix + pair + '\n' + sample
+        output.validate(frame)
+        self.assertEqual(output.d5_names(sample), (
+            ('univpll_d5', 'top_mminfra_sel', 'venc_sel', 'venc_ck',
+             'ven1_larb'), ('top_mminfra_sel', 'venc_sel', 'ven1_larb'),
+            False))
+        self.assertEqual(output.d5_names('TINUX_D5_V1 1 0 1'),
+                         (('univpll_d5',), (), True))
+        for bad in ('3803 2802 0\n', '0 0 0', '1 0 0', '2 2 0', '1 3 0',
+                    '01 1 0', '1 1 2', '1 1 1 private', '8000000001 1 0',
+                    '3803 2802 0\n' + sample, '1 a 0', '1 1 0\x00'):
+            with self.assertRaises(ValueError):
+                output.validate(frame.replace('3803 2802 0', bad))
+        for bad in (frame.replace('d5', 'd6'), frame.replace('16', '5'),
+                    frame.replace('SLEEP_20s', 'start'), frame + '\nmore',
+                    frame.replace('D5_V1', 'D5_V2'), frame.replace(sample, '')):
+            with self.assertRaises(ValueError):
+                output.validate(bad)
+
+    def test_snapshot_order(self):
+        detail = (output.DETAIL + 'mmpll; PLL_EN 0x3e8 -> 0x3e0, '
+                  'RSTB 0x7 -> 0x7; kept on: univpll (univpll_d5 enabled)')
+        rows = [('6,1,2,-;mtk-lpm ' + output.DEVICE + row).encode()
+                for row in (detail, output.REFUSAL, output.ABORTED)]
+        pair = 'TINUX_PLL univpll=univpll_d5 mmpll=off'
+        marker = b'6,0,1,-;TINUX_D5_V1 3 2 0'
+        self.assertEqual(output.pll_line([marker, *rows]),
+                         pair + '\nTINUX_D5_V1 3 2 0')
+        for records in (rows, [marker, marker, *rows], [*rows, marker],
+                        [rows[0], marker, *rows[1:]], [marker + b'\xff', *rows],
+                        [b'1' + marker, *rows], [marker + b' leaked', *rows]):
+            self.assertEqual(output.pll_line(records), pair)
+        other = [row.replace(b'd5', b'd6') for row in rows]
+        self.assertEqual(output.pll_line([marker, *other]),
+                         pair.replace('d5', 'd6'))
 
     def test_no_log_fields(self):
         good = pid.summary(RESULT)

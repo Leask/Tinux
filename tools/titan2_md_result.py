@@ -7,6 +7,7 @@ import re
 import time
 
 import titan2_md_link as link
+from titan2_md_names import CLOCKS
 from titan2_md_sleep import DEVICE, MD_LINES
 
 MAX_SIZE = 384
@@ -23,6 +24,28 @@ SUCCESS = re.compile(
     r'vcore_off_ticks ([0-9]{1,10})\ndeepest [01]\nTINUX_RAM_OK ready')
 
 
+def d5_masks(line):
+    """Decode only the two bounded bitsets and the incomplete-walk bit."""
+    match = re.fullmatch(
+        r'TINUX_D5_V1 ([1-9a-f][0-9a-f]{0,15}) '
+        r'(0|[1-9a-f][0-9a-f]{0,15}) ([01])', line)
+    link.require(match is not None)
+    active, direct, cut = (int(value, 16) for value in match.groups())
+    link.require(active & 1 and active < (1 << len(CLOCKS)))
+    link.require(not (direct & ~active) and (direct or cut))
+    return active, direct, bool(cut)
+
+
+def d5_names(line):
+    """Expand validated masks locally. They identify clocks, not owners."""
+    active, direct, cut = d5_masks(line)
+
+    def labels(mask):
+        return tuple(name for i, name in enumerate(CLOCKS) if mask & (1 << i))
+
+    return labels(active), labels(direct), cut
+
+
 def validate(text):
     """Accept only the exact console summary, never logs or tracebacks."""
     link.require(0 < len(text) <= MAX_SIZE)
@@ -32,8 +55,12 @@ def validate(text):
             return
         link.require(first.startswith('TINUX_REJECT SLEEP_20s ')
                      and first.endswith(' errno 16'))
-        pair = re.fullmatch(r'TINUX_PLL univpll=(\w+) mmpll=(\w+)', extra)
+        pll, sep, snapshot = extra.partition('\n')
+        pair = re.fullmatch(r'TINUX_PLL univpll=(\w+) mmpll=(\w+)', pll)
         link.require(pair is not None and pair.groups() != ('off', 'off'))
+        if sep:
+            link.require(pair[1] == 'univpll_d5')
+            d5_masks(snapshot)
         labels = {'off', 'driver_error', 'other_child', *OTHER.values()}
         for name, value in zip(CHILDREN, pair.groups(), strict=True):
             link.require(value in labels or value in CHILDREN[name])
@@ -124,6 +151,7 @@ def reason(pll, value):
 def pll_line(records):
     """Process a single complete Serlk refusal, never forward free text."""
     rows = []
+    snapshots = []
     start = DEVICE.encode('ascii')
     for record in records:
         header, _, body = record.partition(b';')
@@ -132,6 +160,8 @@ def pll_line(records):
         if priority not in (b'4', b'6'):
             continue
         line = body.split(b'\n', 1)[0].removeprefix(b'mtk-lpm ')
+        if line.startswith(b'TINUX_D5_'):
+            snapshots.append((len(rows), line))
         if line.startswith(start):
             payload = line[len(start):].decode('ascii')
             if payload.startswith((DETAIL, REFUSAL, ABORTED)):
@@ -149,7 +179,17 @@ def pll_line(records):
         link.require(info.endswith(')'))
         status[name] = reason(name, info[:-1])
     link.require(status.keys() == CHILDREN.keys())
-    return f'TINUX_PLL univpll={status["univpll"]} mmpll={status["mmpll"]}'
+    result = f'TINUX_PLL univpll={status["univpll"]} mmpll={status["mmpll"]}'
+    # Never lose the original refusal to a missing or damaged optional row.
+    if (status['univpll'] == 'univpll_d5' and len(snapshots) == 1
+            and snapshots[0][0] == 0):
+        try:
+            row = snapshots[0][1].decode('ascii')
+            d5_masks(row)
+            return result + '\n' + row
+        except ValueError:
+            pass
+    return result
 
 
 def read_new(fd):

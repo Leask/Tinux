@@ -214,7 +214,9 @@ The [two-pass check](docs/network.md#first-two-pass-return-on-the-handset)
 returned the handset to Fastboot automatically. A reboot of that same
 lab reached [modem READY](docs/network.md#first-ready-on-the-handset).
 A PLL guard refused suspend. The stable boot partition was restored
-and read back. Deep sleep and cellular service remain unverified.
+and read back. A [lab clock observer](docs/network.md#tracing-an-enabled-divider)
+can trace the suspected divider at the point of refusal. Deep sleep
+and cellular service remain unverified.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
