@@ -237,6 +237,8 @@ returned after 19.026 s with both off-time counters at zero.
 The [active comparison](docs/network.md#ready-across-cpu-idle-on-the-handset)
 kept the modem READY across 19.018 s of CPU idle. The modem sleep
 duration was unavailable. Deep sleep and cellular service remain unverified.
+The [UFS idle control](docs/power.md#passive-ufs-idle-control)
+passed synthetic storage checks. Handset validation is pending.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

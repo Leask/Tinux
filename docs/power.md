@@ -1165,3 +1165,53 @@ A separate host test ran the pinned kernel log formatters over
 16,384 synthetic combinations. The reader rejected all 1,575
 oscillator lines at the length limit. The remaining records decoded
 successfully. No device registers were accessed in that test.
+
+### Passive UFS idle control
+
+The [two diskless idle samples](network.md#ready-across-cpu-idle-on-the-handset)
+both had an honoured UFS 26 MHz request at entry and wake. Compare
+the LK-owned sample first. Keep its display, multimedia, CPU hook
+and PLL refusal settings. Only the UFS node changes from disabled
+to okay in the device tree. Keep the
+[Serlk controller retention and single queue settings](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-all.dts#L113-L122)
+and use the pinned
+[MediaTek host PM callbacks](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/ufs/host/ufs-mediatek.c#L2310-L2396).
+No regulator, request mask or force-off override is added.
+
+The optional fourth argument `--ufs-control` to
+[the lab build](../tools/build_modem_ram.sh) enables the MTK and PCI
+hosts. The default lab still excludes UFS. The dedicated
+[archive](../tools/titan2_ufs_initrd.py) takes just the expected
+geometry and GPT digests from the audited private installed initrd.
+It excludes both MD service binaries, credentials, payloads and
+unlock tools. The guard is built with `TINUX_PREFLIGHT` and has
+no writable transition. The loader still has `UFS off` and reads
+its pack only. The selected Linux kernel handles the controller.
+
+[PID 1](../tools/titan2_ufs_control.py) requires a single matching
+controller, all 80 block nodes read-only, no swap, the idle multimedia
+leaves and an LK-owned modem. Probing starts before userspace can
+lock the nodes. A read-only policy cannot guarantee media safety.
+Use a separate attended decision for any handset run.
+
+1. Wait for runtime suspend. Check the first direct read wakes the
+   host and all five GPT regions match. Wait for runtime suspend again.
+2. Use one RTC alarm and one hook-only freeze on battery. Keep the
+   modem with LK. Recheck the lock and repeat the direct reads on
+   return, even after a freeze refusal. Reject a missing reference
+   clock acknowledgement, a bad digest or an unexpected firmware path.
+3. Accept only the paired `idle` records. Compare request word 12 bit 0
+   and its mask with the decoded UFS labels. Each `ufs_26m` pair is
+   honoured then masked. `10` means honoured, `01` masked and `00`
+   absent. The first pair is entry, the second wake. These are boundary
+   observations. Neither a zero request nor a passing readback proves
+   deep residency. Check both off counters and `deepest` independently.
+
+[The synthetic test](../tests/ufs_control_qemu.py) takes a pinned
+kernel, runtime, bootstrap, preflight guard and a new private output
+directory. One and four ARM64 vCPUs each passed the passive USB
+exchange on a PTY, selector restoration, five lock checks and two
+sets of direct reads. A mismatched digest was rejected. Host traces
+and disk hashes showed no media writes. The actual lab archive also
+rejected both non-board guests. These guests cannot validate the
+handset's power transitions or wake behaviour.

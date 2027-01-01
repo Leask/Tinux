@@ -4,7 +4,12 @@ set -eu
 umask 077
 export LC_ALL=C KBUILD_BUILD_USER=tinux KBUILD_BUILD_HOST=builder
 export KBUILD_BUILD_TIMESTAMP='1970-01-01 00:00:00 UTC' KBUILD_BUILD_VERSION=1
-test "$#" = 3
+profile=diskless
+if test "$#" = 4 && test "$4" = --ufs-control; then
+    profile=ufs
+else
+    test "$#" = 3
+fi
 JOBS=${JOBS:-4}
 test "$(id -u)" != 0
 test "$(uname -m)" = aarch64
@@ -32,10 +37,24 @@ done
 cp "$config" build/.config
 # Neither the GPU microcode nor speaker model belongs in this RAM image.
 # Keep the display controller, console, sensors and USB transport built in.
-src/scripts/config --file build/.config --disable SCSI_UFSHCD \
+if test "$profile" = ufs; then
+    # Use the original MT6878 host and the synthetic PCI test host.
+    src/scripts/config --file build/.config \
+        --enable SCSI_UFSHCD --enable SCSI_UFSHCD_PLATFORM \
+        --enable SCSI_UFS_MEDIATEK --enable SCSI_UFSHCD_PCI \
+        --disable SCSI_UFS_HISI --disable SCSI_UFS_EXYNOS \
+        --disable SCSI_UFS_QCOM --disable SCSI_UFS_RENESAS \
+        --disable SCSI_UFS_ROCKCHIP --disable SCSI_UFS_CDNS_PLATFORM \
+        --disable SCSI_UFS_TI_J721E
+    suffix=-tin-ram-ufs
+else
+    src/scripts/config --file build/.config --disable SCSI_UFSHCD
+    suffix=-tin-ram-md
+fi
+src/scripts/config --file build/.config \
     --disable DRM_PANTHOR --disable SND \
     --disable VIRTIO_BLK --disable VIRTIO_NET --disable LOCALVERSION_AUTO \
-    --set-str EXTRA_FIRMWARE '' --set-str LOCALVERSION '-tin-ram-md'
+    --set-str EXTRA_FIRMWARE '' --set-str LOCALVERSION "$suffix"
 build_kernel() {
     make -C src ARCH=arm64 LLVM=-21 O="$out/build" -j"$JOBS" "$@"
 }
@@ -50,11 +69,23 @@ for item in MTK_CCCI MTK_LPM BLK_DEV_INITRD RD_GZIP IKCONFIG_PROC \
 done
 grep -Fxq 'CONFIG_EXTRA_FIRMWARE=""' build/.config
 grep -Fxq 'CONFIG_INITRAMFS_SOURCE=""' build/.config
-omit='SCSI_UFS[^=]*|VIRTIO_BLK|VIRTIO_NET|DRM_PANTHOR|SND|SND_SOC[^=]*'
+omit='VIRTIO_BLK|VIRTIO_NET|DRM_PANTHOR|SND|SND_SOC[^=]*'
+if test "$profile" = ufs; then
+    for item in SCSI_UFSHCD SCSI_UFSHCD_PCI SCSI_UFSHCD_PLATFORM \
+                SCSI_UFS_MEDIATEK PHY_MTK_UFS BLK_DEV_SD EFI_PARTITION; do
+        grep -Fxq "CONFIG_$item=y" build/.config
+    done
+else
+    omit="SCSI_UFS[^=]*|$omit"
+fi
 if grep -Eq "^CONFIG_($omit)=[ym]$" build/.config; then
     exit 1
 fi
-echo TINUX_DISKLESS_CONFIG_OK
+if test "$profile" = ufs; then
+    echo TINUX_UFS_CONTROL_CONFIG_OK
+else
+    echo TINUX_DISKLESS_CONFIG_OK
+fi
 build_kernel Image.gz
 grep -aFq TINUX_UNIV_V1 build/drivers/clk/clk.o
 grep -aFq tinux_mm_probe build/drivers/pmdomain/mediatek/mtk-pm-domains.o
@@ -62,11 +93,22 @@ gzip -t build/arch/arm64/boot/Image.gz
 llvm-nm-21 build/vmlinux.unstripped > symbols
 grep -F 'wwan/mtk_ccci/mtk_ccci.ko' build/modules.builtin
 grep -E ' [tT] mtk_ccci_probe([.]|$)' symbols
-if grep -E '^kernel/(drivers/ufs/|drivers/gpu/drm/panthor/|sound/soc/)' \
+if grep -E '^kernel/(drivers/gpu/drm/panthor/|sound/soc/)' \
         build/modules.builtin; then
     exit 1
 fi
-if grep -E ' [tT] (ufshcd_init|ufs_mtk_probe|panthor_fw_init|fs199x_probe)([.]|$)' symbols; then
+if grep -E ' [tT] (panthor_fw_init|fs199x_probe)([.]|$)' symbols; then
     exit 1
 fi
-echo TINUX_DISKLESS_KERNEL_OK
+if test "$profile" = ufs; then
+    grep -F 'drivers/ufs/host/ufs-mediatek.ko' build/modules.builtin
+    grep -E ' [tT] ufshcd_init([.]|$)' symbols
+    grep -E ' [tT] ufs_mtk_probe([.]|$)' symbols
+    echo TINUX_UFS_CONTROL_KERNEL_OK
+else
+    if grep -q '^kernel/drivers/ufs/' build/modules.builtin ||
+        grep -Eq ' [tT] (ufshcd_init|ufs_mtk_probe)([.]|$)' symbols; then
+        exit 1
+    fi
+    echo TINUX_DISKLESS_KERNEL_OK
+fi

@@ -14,7 +14,7 @@ MAX_SIZE = 384
 REQUEST = b'MDRESULT\n'
 REJECT = re.compile(
     r'TINUX_REJECT (services|start|handshake|READY|alarm|SLEEP_20s|'
-    r'RESUMED|PM_TEST|LK_CONTROL)'
+    r'RESUMED|PM_TEST|LK_CONTROL|UFS_BEFORE|UFS_AFTER|UFS_PM)'
     r' line [1-9][0-9]{0,3} errno (?:0|[1-9][0-9]{0,3})')
 PASSIVE = 'md_state lk-owned md_sleep_ms unavailable'
 COUNTERS = (
@@ -25,6 +25,9 @@ UFS = r' ufs_26m (?:00|01|10) (?:00|01|10)\n'
 CONTROL = re.compile(
     r'(?:hook_only bl31_path (?:suspend|idle)' + UFS + ')?'
     + PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK passive')
+RETENTION = re.compile(
+    'ufs_ro 80 gpt 5/5 hook_only bl31_path idle' + UFS
+    + PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK ufs_idle')
 READY = (
     r'md_state ready ccif_request released ccif_wakes [01]\n'
     r'md_entry (?:asleep|awake|unknown) md_sleep_ms '
@@ -118,7 +121,7 @@ def validate(text):
             link.require(value in labels or value in CHILDREN[name])
         return
     match = (SUCCESS.fullmatch(text) or CONTROL.fullmatch(text)
-             or READY_IDLE.fullmatch(text))
+             or READY_IDLE.fullmatch(text) or RETENTION.fullmatch(text))
     link.require(match is not None)
     for line in match.group(1, 2):
         labels = [] if line == 'none' else line.split(',')

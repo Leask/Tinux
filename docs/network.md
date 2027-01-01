@@ -2771,3 +2771,11 @@ request to return to Fastboot. No payload, modem start, unplug prompt
 or freeze follows. Independently verify the return. Host tests and
 single- and four-CPU diskless ARM64 guests exercised synthetic frames
 and the unavailable case. The handset has not run this reader.
+
+##### Separate passive UFS comparison
+
+The [storage profile](power.md#passive-ufs-idle-control) keeps the modem
+with LK throughout. Its USB entry requires a separate `UFSID` exchange
+before the existing passive checks. It has no calibration transfer or
+modem start command. The default diskless lab still rejects an enabled
+UFS controller. Keep READY testing separate from this comparison.

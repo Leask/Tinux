@@ -164,6 +164,19 @@ def latch_host(fd, token):
     return divmod(int(code, 16), 256)
 
 
+def ufs_host(fd, token, report):
+    # Never let a diskless LKRTC sender arm the storage comparison.
+    send(fd, b'UFSID\n')
+    expect(fd, b'UFS1 ' + hello(token))
+    return platform_host(fd, token, report, passive=True)
+
+
+def ufs_device(fd, token, checks, history):
+    expect(fd, b'UFSID\n', 120)
+    send(fd, b'UFS1 ' + hello(token))
+    platform_device(fd, token, checks, history, passive=True)
+
+
 def platform_device(fd, token, checks, history, *, passive=False, latch=None):
     require(tuple(checks) == STAGES)
     require(type(passive) is bool)

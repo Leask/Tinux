@@ -85,8 +85,14 @@ def kernel_health():
 
 
 def check_isolation(dt):
+    require((dt / 'soc@0/ufshci@112b0000/status').read_bytes()
+            == b'disabled\0')
+    check_radios_audio(dt)
+
+
+def check_radios_audio(dt):
     # Verify the live tree after bootloader fixups, before USB or CCCI.
-    for node in ('soc@0/ufshci@112b0000', 'wifi@18400000', 'bt@18800000',
+    for node in ('wifi@18400000', 'bt@18800000',
                  'soc@0/consys@18000000', 'soc@0/audio-controller@11050000',
                  'sound'):
         require((dt / node / 'status').read_bytes() == b'disabled\0')
@@ -94,14 +100,18 @@ def check_isolation(dt):
         require(not any(SYS.glob('class/' + kind + '/*')))
 
 
-def diskless():
+def check_platform(config):
     kernel_health()
     with gzip.open('/proc/config.gz') as stream:
-        require(sha256(stream.read()).hexdigest() == CONFIG)
+        require(sha256(stream.read()).hexdigest() == config)
     dt = Path('/proc/device-tree')
     hardware = (dt / 'compatible').read_bytes().split(b'\0')
     require(b'unihertz,titan2' in hardware and b'mediatek,mt6878' in hardware)
-    check_isolation(dt)
+    return dt
+
+
+def diskless():
+    check_isolation(check_platform(CONFIG))
     require(not list(SYS.glob('module/ufs*')))
     require(all(p.name.startswith(('loop', 'ram', 'zram'))
                 for p in (SYS / 'block').iterdir()))
@@ -519,9 +529,12 @@ def timed_freeze():
             (md.LPM / 'last_wake').read_text(), 1)
 
 
-def summary(result, *, passive=False, detail=''):
+def summary(result, *, passive=False, detail='', ufs_idle=False):
     label = 'passive' if passive else 'ready'
-    if detail and not passive:
+    if ufs_idle:
+        require(passive and detail)
+        label = 'ufs_idle'
+    elif detail and not passive:
         label = 'ready_idle'
     prefix = detail + '\n' if detail else ''
     entry = ','.join(result.entry_votes) or 'none'
@@ -731,7 +744,7 @@ def finish(text, *, detached=False, auto_back=False):
         time.sleep(1)
 
 
-def main():
+def main(program=run):
     if os.getpid() != 1 or os.geteuid() != 0:
         raise SystemExit('requires RAM PID 1')
     os.umask(0o077)
@@ -745,7 +758,7 @@ def main():
         mount('/sys/kernel/debug', b'debugfs')
         mount('/sys/kernel/config', b'configfs')
         write(Path('/proc/sys/kernel/modules_disabled'), 1)
-        run()
+        program()
     except Exception as exc:
         finish(rejection(exc))
 
@@ -755,7 +768,8 @@ def rejection(exc):
     tb = exc.__traceback__
     line = 0
     while tb:
-        if tb.tb_frame.f_globals.get('__name__') == __name__:
+        if tb.tb_frame.f_globals.get('__name__') in (__name__, '__main__',
+                                                     'titan2_ufs_control'):
             if tb.tb_frame.f_code.co_name != 'require':
                 line = tb.tb_lineno
         tb = tb.tb_next

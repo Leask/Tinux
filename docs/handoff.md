@@ -237,6 +237,10 @@ operator returned to stock Fastboot. The host verified device, port
 and slot A. The temporary menu still has only Rescue and RAM MD ready.
 The [SPM step reader](network.md#reading-the-spm-probe-after-a-restart)
 is an offline-tested addition for future passive builds.
+The separate [UFS idle control](power.md#passive-ufs-idle-control)
+passed synthetic 3-LUN reads and non-board rejection on one and four
+virtual CPUs. It keeps LK ownership. The last hardware checkpoint
+above still belongs to the diskless image.
 Preserve the shared parent, display
 and clock protections. Require a fresh nonce, matching
 runtime, two verified recovery copies and a new operator decision

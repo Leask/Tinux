@@ -370,7 +370,7 @@ class InitTest(unittest.TestCase):
 
     def test_no_early_seed_or_hidden_platform_failure(self):
         from ready_boot import verify_lab
-        text, start = inspect.getsourcelines(pid.diskless)
+        text, start = inspect.getsourcelines(pid.check_platform)
         at, = (n for n, s in enumerate(text, start) if 'unihertz,titan2' in s)
         lines = ['TINUX_MD RANDOM_WAIT', '[    3.2] random: crng init done',
                  'TINUX_MD RANDOM_READY', 'TINUX_MD pid1',

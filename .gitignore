@@ -279,3 +279,7 @@
 !/tools/userdata.sh
 !/tools/verify_backup.py
 !/tools/vt_proof.sh
+!/tools/titan2_ufs_control.py
+!/tools/titan2_ufs_initrd.py
+!/tests/test_ufs_control.py
+!/tests/ufs_control_qemu.py

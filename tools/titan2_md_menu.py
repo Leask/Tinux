@@ -9,6 +9,8 @@ from menu_lab import MD_NAMES, PACKER, PAGE, PARTITION, audit, v4
 
 KERNEL = '586b9bc6f892ce8f077872ab15ead76e21f14de637ba1d3411f78869327c1615'
 TREE = '04891b47b18a6ebb250a738bef3e3043e7407f3c96e7c9105de446beed7b6134'
+UFS_KERNEL = '648c011e7e11ee2659870544f530b668bc895326d9ba364ed7f6d0f336b5e4d7'
+UFS_TREE = 'c337b197cbf21269ef0b6dcf15abfb551dd378b47104ff1a6ade582d3766fc3e'
 LAB = b"""LABEL md
   MENU LABEL RAM MD ready
   LINUX /modem/Image.gz
@@ -19,27 +21,34 @@ mtk_ccci.power_ctrl=1 mtk_ccci.runtime_data=1 mtk_ccci.exception_off=0
 """
 
 
-def config(installed: bytes) -> bytes:
+def config(installed: bytes, *, ufs_idle=False) -> bytes:
     """Keep Rescue exactly as supplied by the verified installed builder."""
     from titan2_gpu import installed_menu
     if installed != installed_menu():
         raise ValueError('unexpected baseline')
+    if type(ufs_idle) is not bool:
+        raise ValueError('explicit profile required')
+    entry = LAB
+    if ufs_idle:
+        entry = (LAB.replace(b'RAM MD ready', b'RAM UFS idle').rstrip()
+                 + b' tinux.ufs=board\n')
     _, label, rescue = installed.partition(b'LABEL rescue\n')
     if not label or b'tinux.rescue=1' not in rescue:
         raise ValueError('missing rescue')
     return (b'MENU TITLE Tinux RAM\nUFS off\nTIMEOUT 0\nDEFAULT rescue\n'
-            + label + rescue + LAB)
+            + label + rescue + entry)
 
 
 def pack(output: Path, loader: Path, packer: Path, stock: Path,
          original: dict[str, bytes], kernel: bytes, tree: bytes,
-         ram: bytes) -> dict[str, bytes]:
-    if (sha256(kernel).hexdigest() != KERNEL
-            or sha256(tree).hexdigest() != TREE
+         ram: bytes, *, ufs_idle=False) -> dict[str, bytes]:
+    pins = (UFS_KERNEL, UFS_TREE) if ufs_idle else (KERNEL, TREE)
+    if (sha256(kernel).hexdigest() != pins[0]
+            or sha256(tree).hexdigest() != pins[1]
             or sha256(packer.read_bytes()).hexdigest() != PACKER):
         raise ValueError('unexpected lab component')
     files = {
-        'extlinux.conf': config(original['extlinux.conf']),
+        'extlinux.conf': config(original['extlinux.conf'], ufs_idle=ufs_idle),
         'modem/Image.gz': kernel,
         'rescue/Image.gz': original['rescue/Image.gz'],
         'linux/board.dtb': original['linux/board.dtb'],

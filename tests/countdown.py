@@ -84,6 +84,10 @@ def replay(program: Path, native: bool) -> None:
             cases.append((0, 'none', changed, 'WAIT'))
 
     if not native:
+        ufs = md_config(normal, ufs_idle=True)
+        cases += [(0, 'none', ufs, 'WAIT'),
+                  (0, 'confirm-twice', ufs, 'RUN USB Rescue 500000'),
+                  (0, 'rescue', ufs, 'RUN RAM UFS idle 4100000')]
         ready = md_config(normal)
         for mode in (0, 3, 2, 8, 9, 255, -1):
             cases.append((mode, 'none', ready, 'WAIT'))
