@@ -144,7 +144,7 @@ class VenTest(unittest.TestCase):
                         self.assertEqual(path.read_text(), FIXTURE)
 
     def test_only_unused_multimedia_leaves(self):
-        self.assertEqual(pid.IDLE_LEAVES, ('ven0', 'vde0', 'mm-proc-dormant'))
+        self.assertEqual(pid.link.LEAVES, ('ven0', 'vde0', 'mm-proc-dormant'))
         self.assertCountEqual(pid.IDLE_CLIENTS, (
             'clock-controller@17000000', 'smi@17010000',
             'jpeg-encoder@17030000', 'smi@1602e000',
@@ -159,25 +159,35 @@ class VenTest(unittest.TestCase):
                 path.parent.mkdir(parents=True)
                 path.write_bytes(b'disabled\0')
             domains = [root / 'kernel/debug/pm_genpd' / name
-                       for name in pid.IDLE_LEAVES]
+                       for name in pid.link.LEAVES]
             files = {'current_state': b'off-0\n', 'devices': b'',
                      'sub_domains': b''}
             for domain in domains:
                 domain.mkdir(parents=True)
                 for key, value in files.items():
                     (domain / key).write_bytes(value)
-            with patch.object(pid, 'SYS', root):
+            with patch.object(pid, 'SYS', root), patch.object(pid, 'step'):
                 pid.multimedia_idle(dt)
-                for domain in domains:
-                    for key, value in files.items():
+                for i, domain in enumerate(domains):
+                    for key, flag in zip(files, '148', strict=True):
                         path = domain / key
                         path.write_bytes(b'on\n')
-                        with self.assertRaises(ValueError):
-                            pid.multimedia_idle(dt)
-                        path.unlink()
-                        with self.assertRaises(FileNotFoundError):
-                            pid.multimedia_idle(dt)
-                        path.write_bytes(value)
+                        for expected in (flag, '3'):
+                            with self.assertRaises(pid.link.LeafRefusal) as ctx:
+                                pid.multimedia_idle(dt)
+                            code = ['0'] * 3
+                            code[i] = expected
+                            self.assertEqual(ctx.exception.flags,
+                                             ''.join(code).encode())
+                            path.unlink(missing_ok=True)
+                        path.write_bytes(files[key])
+                for d, state in zip(domains, (b'on', b'off-1', b'\xff'),
+                                    strict=True):
+                    (d / 'current_state').write_bytes(state)
+                with self.assertRaisesRegex(pid.link.LeafRefusal, '123'):
+                    pid.multimedia_idle(dt)
+                for d in domains:
+                    (d / 'current_state').write_bytes(files['current_state'])
                 for node in pid.IDLE_CLIENTS:
                     path = dt / 'soc@0' / node / 'status'
                     path.unlink()

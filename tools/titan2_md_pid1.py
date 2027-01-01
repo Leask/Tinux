@@ -114,7 +114,20 @@ def diskless():
 IDLE_CLIENTS = ('clock-controller@17000000', 'smi@17010000',
                 'jpeg-encoder@17030000', 'smi@1602e000',
                 'clock-controller@1602f000')
-IDLE_LEAVES = ('ven0', 'vde0', 'mm-proc-dormant')
+
+
+def leaf_flags(domain):
+    """Low bits encode state, high bits describe registered consumers."""
+    try:
+        state = read(domain / 'current_state')
+        flags = {'off-0': 0, 'on': 1}.get(state, 2)
+        if read(domain / 'devices'):
+            flags |= 4
+        if read(domain / 'sub_domains'):
+            flags |= 8
+        return flags
+    except (OSError, UnicodeError):
+        return 3
 
 
 def multimedia_idle(dt):
@@ -122,11 +135,11 @@ def multimedia_idle(dt):
     for node in IDLE_CLIENTS:
         status = dt / 'soc@0' / node / 'status'
         require(status.read_bytes() == b'disabled\0')
-    for name in IDLE_LEAVES:
-        domain = SYS / 'kernel/debug/pm_genpd' / name
-        require(read(domain / 'current_state') == 'off-0')
-        require(not read(domain / 'devices'))
-        require(not read(domain / 'sub_domains'))
+    root = SYS / 'kernel/debug/pm_genpd'
+    flags = ''.join(f'{leaf_flags(root / name):x}' for name in link.LEAVES)
+    if flags != '000':
+        step('LEAVES ' + flags)
+        raise link.LeafRefusal(flags.encode('ascii'))
 
 
 def parameters():

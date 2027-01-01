@@ -155,6 +155,63 @@ class LinkTest(unittest.TestCase):
                     self.assertEqual(called, list(link.STAGES) * rounds)
                 self.assertEqual(observed, [s.decode() for s in called])
 
+    def test_leaf_failure_stops_or_returns_without_start(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        def fail():
+            raise link.LeafRefusal(b'010')
+
+        checks = dict.fromkeys(link.STAGES, self.fail)
+        checks[b'APU'] = lambda: None
+        checks[b'POLICY'] = fail
+        for shipment in (True, False):
+            left, right = socket.socketpair()
+            seen = []
+            with ThreadPoolExecutor(1) as workers, left, right:
+                peer = workers.submit(link.device, left.fileno(),
+                                      self.token, checks)
+                with self.assertRaises(link.LeafRefusal) as ctx:
+                    link.host(right.fileno(), self.token, seen.append,
+                              rounds=2, shipment=shipment)
+                self.assertEqual(ctx.exception.flags, b'010')
+                self.assertEqual(seen, ['APU', 'POLICY'])
+                if shipment:
+                    with self.assertRaises(link.LeafRefusal):
+                        peer.result(1)
+                else:
+                    self.assertIs(peer.result(1), False)
+
+    def test_rejected_leaf_never_takes_an_action_except_back(self):
+        def fail():
+            raise link.LeafRefusal(b'001')
+
+        checks = dict.fromkeys(link.STAGES, self.fail)
+        checks[b'APU'] = lambda: None
+        checks[b'POLICY'] = fail
+        for action in (b'START\n', b'AGAIN\n', b'OTHER\n'):
+            left, right = socket.socketpair()
+            with left, right:
+                right.sendall(b'MDCHK\nCHECK ' + self.token + b'\n' + action)
+                with self.assertRaises(link.LeafRefusal):
+                    link.device(left.fileno(), self.token, checks)
+                left.shutdown(socket.SHUT_WR)
+                self.assertEqual(right.recv(512), link.hello(self.token) +
+                                 b'APU\nOK\nPOLICY\nPD\n001\n')
+
+    def test_leaf_frame_is_bounded_and_negative_only(self):
+        for bad in (b'000', b'01F', b'01e0', b'0\n2', b'007', b'01b',
+                    b'001 private', b'0\x000', b'01', b'\xff\xff\xff'):
+            left, right = socket.socketpair()
+            with left, right:
+                right.sendall(link.hello(self.token) +
+                              b'APU\nOK\nPOLICY\nPD\n' + bad + b'\n')
+                right.shutdown(socket.SHUT_WR)
+                with self.assertRaises(ValueError):
+                    link.host(left.fileno(), self.token, lambda name: None)
+                left.shutdown(socket.SHUT_WR)
+                self.assertEqual(right.recv(512),
+                                 b'MDCHK\nCHECK ' + self.token + b'\n')
+
     def test_recheck_and_return(self):
         self.exchange(link.ROUNDS, False)
 

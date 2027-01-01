@@ -211,10 +211,13 @@ The stable partition matched twice on readback. Close this trial too.
 The [wider observer](network.md#following-sibling-dividers) returned
 a complete D4 to `top_mminfra_sel` path. D5 was inactive at this check.
 The stable image matched on both full reads after restoration. Close
-that trial. The [next diskless candidate](network.md#the-multimedia-infrastructure-clock)
-requires VEN0, VDE0 and MM_PROC_DORMANT to be off and unused before
-any transfer. Keep the shared parent and display under normal domain
-management. Require a fresh nonce, matching runtime, two
+that trial. The [three-domain check](network.md#reporting-a-blocked-domain)
+rejected a power state on the first pass before shipment. The previous
+protocol cannot identify the leaf. Both stable readbacks passed.
+Use the fixed three-digit refusal in a check-only session with the
+same kernel before considering another shipment. Keep the shared
+parent and display under normal domain management. Require a fresh
+nonce, matching runtime, two
 verified recovery copies and a new operator decision before testing.
 Use the original cable when prompted. Keep the PLL abort guard enabled.
 Keep the stable baseline fixed across the batch and verify the actual

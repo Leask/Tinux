@@ -220,8 +220,10 @@ returned the blocking clock over USB. The video encoder selector
 the encoder domain stayed off through preflight. The guard reported
 `univpll_d4` and refused suspend again. A [follow-up trace](docs/network.md#the-multimedia-infrastructure-clock)
 located an extra reference at `top_mminfra_sel` and found D5 inactive.
-Both restores matched the stable partition on two full reads each.
-Deep sleep and cellular service remain unverified.
+The [three-domain check](docs/network.md#reporting-a-blocked-domain)
+then stopped before transfer. All three restores matched the stable
+partition on two full reads each. Deep sleep and cellular service
+remain unverified.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

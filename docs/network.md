@@ -2468,7 +2468,7 @@ before suspending the parent. In the diskless tree its enabled children
 are DISP, VEN0, VDE0 and MM_PROC_DORMANT. The last two normally power
 up at probe even with no devices. Either could keep the parent active.
 
-The next lab kernel applies the same cold-start test to VDE0 and
+The three-domain lab kernel applies the same cold-start test to VDE0 and
 MM_PROC_DORMANT as to VEN0. It leaves DISP, MM_INFRA, the IOMMU and
 SMI on the original Serlk paths. No clocks are forcibly disabled.
 Both cable passes and the pre-start check require all five encoder
@@ -2477,4 +2477,29 @@ domains must report `off-0`, no devices and no subdomains. The pinned
 tree has no MM_PROC_DORMANT client. A live or ambiguous leaf stops the
 trial. Allowing the parent to suspend may expose display faults on
 resume. Check the screen and keep the original recovery pair available.
-This candidate has no physical result yet.
+
+##### Reporting a blocked domain
+
+The attended three-domain kernel passed APU startup and stopped in the
+first POLICY check. The operator's screen showed line 127 of PID 1 in
+`38f4419` with errno zero. All five client status checks had passed.
+One of three `current_state` comparisons failed. The old reply gave
+no domain name. No calibration transfer, ARM command, active modem
+handoff or suspend followed. Only `boot_a` changed. After a manual
+Fastboot return the stable image matched twice in full. GNOME, SSH,
+passive modem detection and storage checks passed.
+
+The [USB check](../tools/titan2_md_link.py) now distinguishes these
+failures with a fixed `PD` line and three lowercase hex digits, one
+each for VEN0, VDE0 and MM_PROC_DORMANT, in that order. For each digit
+the low bits mean 0 for `off-0`, 1 for `on` or 2 for another state.
+Add 4 for any device and 8 for any subdomain. A read failure returns
+3 alone. No names or raw values cross the link. All-zero is invalid
+as a refusal and the successful protocol remains unchanged.
+
+The handset prints the same three digits. In check-only mode the Mac
+acknowledges a valid refusal with the existing return handshake. It
+still reports a failed check. In shipment mode it requests a stop.
+No retry or transfer is accepted after rejection. A broken exchange
+does not establish a Fastboot return. Verify the actual endpoint and
+the recovery images before restoring.
