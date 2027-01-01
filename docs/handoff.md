@@ -192,6 +192,10 @@ partition matched. The third image restarted twice before the host
 received a USB handshake. The operator returned to Fastboot manually.
 Retire all three failed images. The [isolated tree](network.md#isolating-the-combo-chip)
 changes three radio statuses without changing the lab kernel.
+This fourth build identified a [Python startup panic](network.md#starting-pid-1-before-the-kernel-rng-is-ready).
+Retire it too. Require the pinned static launcher and a no-seed QEMU
+test of the actual lab archive. On the phone look for RANDOM_WAIT,
+RANDOM_READY and pid1 before the USB handshake.
 Keep the stable baseline fixed across the batch and
 verify the actual Fastboot return before any new write.
 Require a fresh nonce, matching runtime, two verified recovery copies

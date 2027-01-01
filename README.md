@@ -207,8 +207,10 @@ matched its backup. A second trial also stopped before transfer.
 The [USB checks](docs/network.md#reusing-the-usb-lab) repeated in the
 virtual harness. The third build restarted on the phone before a USB
 handshake. The [isolated lab tree](docs/network.md#isolating-the-combo-chip)
-keeps Wi-Fi and Bluetooth out of the experiment. Active modem sleep
-remains unverified.
+keeps Wi-Fi and Bluetooth out of the experiment. That boot exposed
+a Python startup panic. A [static launcher](docs/network.md#starting-pid-1-before-the-kernel-rng-is-ready)
+waits for the kernel RNG and passed the delayed-start test in QEMU.
+Active modem sleep remains unverified.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

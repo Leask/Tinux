@@ -13,7 +13,7 @@ for file in tools/*.sh tests/*.sh; do
 done
 if [ "$(uname -s)" = Linux ]; then
     cc -std=c11 -Wall -Wextra -Werror -fsyntax-only tools/tty_setup.c \
-        tools/ufs_guard.c
+        tools/ufs_guard.c tools/titan2_md_init.c
     cc -std=c11 -Wall -Wextra -Werror -DTINUX_UFS_LAB -fsyntax-only \
         tools/ufs_guard.c
     cc -std=c11 -Wall -Wextra -Werror -DTINUX_PREFLIGHT -fsyntax-only \

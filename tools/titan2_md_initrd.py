@@ -11,12 +11,15 @@ sys.path.insert(0, str(HERE.parent / 'tests'))
 from ready_ram import Archive  # noqa: E402
 
 # Private builder inputs are never included in this common runtime.
+BOOTSTRAP = '93371e448b11f6c6f07a7feb8a559c949213f80deb63116a9deb3728ae8ec1f5'
 RUNTIME = '6b13933afad170f6d0f2e6359ea08ea02be751893d89eb1f8ee32bf9656f226e'
 
 
-def assemble(runtime: bytes, reference: bytes, nonce: bytes) -> bytes:
-    """Only a digest and a fresh USB correlation token enter the second cpio."""
-    if (sha256(runtime).hexdigest() != RUNTIME or
+def assemble(runtime: bytes, bootstrap: bytes, reference: bytes,
+             nonce: bytes) -> bytes:
+    """Package a verified launcher. Include only the digest and token as pins."""
+    if (sha256(bootstrap).hexdigest() != BOOTSTRAP or
+            sha256(runtime).hexdigest() != RUNTIME or
             not re.fullmatch(b'[0-9a-f]{64}', reference) or
             not re.fullmatch(b'[0-9a-f]{32}', nonce)):
         raise ValueError('unexpected runtime or pins')
@@ -24,7 +27,8 @@ def assemble(runtime: bytes, reference: bytes, nonce: bytes) -> bytes:
     for module in ('titan2_md_bundle.py', 'titan2_ready.py',
                    'titan2_md_sleep.py', 'titan2_md_link.py'):
         files.file('libexec/' + module, HERE / module)
-    files.file('init', HERE / 'titan2_md_pid1.py', executable=True)
+    files.put('init', bootstrap, 0o100555)
+    files.file('libexec/tinux-md.py', HERE / 'titan2_md_pid1.py')
     files.put('nonce', nonce)
     files.put('reference', reference)
     with tempfile.TemporaryDirectory() as folder:

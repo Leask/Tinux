@@ -3,6 +3,8 @@
 from contextlib import redirect_stdout
 from hashlib import sha256
 from io import StringIO
+import gzip
+import inspect
 import os
 from pathlib import Path
 import socket
@@ -268,6 +270,45 @@ class KernelHealthTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pid.Trial().start_guarded()
             send.assert_not_called()
+
+
+class InitTest(unittest.TestCase):
+    def test_bootstrap_and_script_locations(self):
+        import titan2_md_initrd as builder
+        runtime = b'base'
+        stub = b'fake executable'
+        args = b'1' * 64, b'2' * 32
+        with (patch.object(builder, 'RUNTIME', sha256(runtime).hexdigest()),
+              patch.object(builder, 'BOOTSTRAP', sha256(stub).hexdigest())):
+            for base, first in ((b'', stub), (runtime, b'')):
+                with self.assertRaises(ValueError):
+                    builder.assemble(base, first, *args)
+            output = builder.assemble(runtime, stub, *args)
+            self.assertTrue(output.startswith(runtime))
+            archive = gzip.decompress(output[len(runtime):])
+            self.assertIn(b'init\0', archive)
+            self.assertEqual(archive.count(stub), 1)
+            self.assertIn(b'libexec/tinux-md.py\0', archive)
+            self.assertEqual(archive.count(Path(pid.__file__).read_bytes()), 1)
+
+    def test_no_early_seed_or_hidden_platform_failure(self):
+        from ready_boot import verify_lab
+        text, start = inspect.getsourcelines(pid.diskless)
+        at, = (n for n, s in enumerate(text, start) if 'unihertz,titan2' in s)
+        lines = ['TINUX_MD RANDOM_WAIT', '[    3.2] random: crng init done',
+                 'TINUX_MD RANDOM_READY', 'TINUX_MD pid1',
+                 'TINUX_MD platform', '[    3.4] TINUX_MD platform',
+                 f'TINUX_REJECT platform line {at} errno 0',
+                 'POWER OFF IN 60s']
+        log = '\n'.join(lines)
+        verify_lab(log)
+        early = lines[1::-1] + lines[2:]
+        for bad in ('\n'.join(early), log.replace('RANDOM_READY', 'FAIL'),
+                    log.replace('errno 0', 'errno 2'),
+                    log + '\nTINUX_MD gadget', log + '\nKernel panic',
+                    log + '\nFatal Python error: _Py_HashRandomization_Init'):
+            with self.assertRaises(RuntimeError):
+                verify_lab(bad)
 
 
 class IsolationTest(unittest.TestCase):

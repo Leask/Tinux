@@ -2065,9 +2065,9 @@ The [temporary menu](../tools/titan2_md_menu.py) fits the 64 MiB partition by re
 
 The [standalone PID 1](../tools/titan2_md_pid1.py) is separate from the synthetic replay. It runs a separate build of the pinned Serlk tree with the board fixes above and no UFS host driver. Its DT also disables the UFS controller. This removes Linux root I/O from the experiment. It cannot establish that LK, the modem or another processor has stopped accessing shared hardware. In particular, this upstream kernel lacks Tinux's peer exclusion test and the factory UFS calibration guard. There is no lab GPT readback. A successful restore of the boot image cannot repair a damaged data partition.
 
-The [offline builder](../tools/titan2_md_initrd.py) takes the two service executables with the readiness changes, their shared libraries, Debian arm64 Python 3.13, its imported standard modules and the four sibling Python modules used by PID 1. Put the interpreter at its Debian path, the two service executables at `/bin/fsd` and `/bin/rpcd`, modules under `/libexec` and the independent executable PID 1 at `/init`. Use newc archives. Exclude the PTY shim, test window, mock services, calibration contents, firmware and signing keys from the boot image.
+The [offline builder](../tools/titan2_md_initrd.py) takes the two service executables with the readiness changes, their shared libraries, Debian arm64 Python 3.13, its imported standard modules and the four sibling Python modules used by PID 1. Put the interpreter at its Debian path, the two service executables at `/bin/fsd` and `/bin/rpcd`, modules under `/libexec` and the Python entry at `/libexec/tinux-md.py`. Put the static [entropy launcher](../tools/titan2_md_init.c) at `/init`. Use newc archives. Exclude the PTY shim, test window, mock services, calibration contents, firmware and signing keys from the boot image.
 
-In a clean offline ARM64 Debian guest, compile the helpers from the verified tools archive using the generated readiness changes and the system libsystemd. Invoke `runtime` under an ordinary account from the unpacked tools root in tmpfs, with Python's isolated, no-bytecode and no-site flags. It checks the complete runtime digest. Invoke `assemble` separately with this runtime, the lowercase hexadecimal ASCII reference digest and a fresh private 16-byte nonce encoded as 32 hexadecimal characters. The result contains the two concatenated compressed newc members. A second isolated build reproduced the runtime and the assembled lab initramfs matched the locally signed candidate. A normal virtual boot of the board initramfs rejected the virtual machine at the platform check. The synthetic one- and four-CPU harness used a separate init, pseudo terminals and a simulated RPC map. The production RPC helper rejected a pseudo terminal lacking a shared region. Those results establish no physical power transition.
+In a clean offline ARM64 Debian guest, compile the helpers from the verified tools archive using the generated readiness changes and the system libsystemd. Invoke `runtime` under an ordinary account from the unpacked tools root in tmpfs, with Python's isolated, no-bytecode and no-site flags. It checks the complete runtime digest. Invoke `assemble` separately with this runtime, the launcher bytes, the lowercase hexadecimal ASCII reference digest and a fresh private 16-byte nonce encoded as 32 hexadecimal characters. The result contains the two concatenated compressed newc members. A second isolated build reproduced the runtime and the assembled lab initramfs matched the locally signed candidate. A normal virtual boot of the board initramfs rejected the virtual machine at the platform check. The synthetic one- and four-CPU harness used a separate init, pseudo terminals and a simulated RPC map. The production RPC helper rejected a pseudo terminal lacking a shared region. Those results establish no physical power transition.
 
 The [transfer format](../tools/titan2_md_bundle.py) carries just the matching firmware container and the original phone's two modem trees. Reconstruct the trees from a read-only, hash-checked backup in a disconnected VM with swap off. Keep the working copy, service journal and modified overlay in memory. The per-image nonce and reference digest stay local. They allow a directly attached Mac to match the new port to the selected image and the receiver to reject mismatched inputs. The USB transfer is plaintext and requires a trusted physical connection. The host must independently check device identity in Fastboot, physical port ownership and the fresh nonce before sending anything private. Host authorizations never belong in the public tree.
 
@@ -2204,3 +2204,40 @@ In an offline ARM64 boot, the exact lab initramfs reached PID 1 and
 refused the virtual platform before USB. The separate synthetic harness
 passed two USB rounds, both exit branches and the service checks with
 one and four virtual CPUs. These guests cannot exercise phone hardware.
+
+##### Starting PID 1 before the kernel RNG is ready
+
+The isolated build reached the kernel's init launch message at 2.38 s
+on the handset. CPython failed in `_Py_HashRandomization_Init`. PID 1
+exited with status 1 and Linux panicked. The host never received the
+USB handshake. No modem payload was sent. The same handset was verified
+in Fastboot after the restart. This identifies the failure on this
+build. It cannot identify the earlier kernel worker fault.
+
+CPython's [early startup](https://peps.python.org/pep-0524/) can fall
+back to a device node when the kernel RNG is still starting. This
+initramfs has a console but no urandom node before Python mounts
+devtmpfs. The static launcher requests one byte with blocking
+[getrandom](https://man7.org/linux/man-pages/man2/getrandom.2.html)
+and discards it. It uses a 60 s alarm. On success it replaces itself
+with the isolated interpreter as PID 1. Failure stops before USB, with
+a short error label and a power-off delay. No seed is supplied to
+Python. The kernel, DTB and rescue entry are unchanged.
+
+Build twice in the offline Debian 13 ARM64 guest with GCC 14.2.0-19
+and compare the stripped binaries. The assembler checks the result
+against a pinned digest. With the new lab initramfs use the separate
+cold-start test on the Apple Silicon host.
+
+```sh
+gcc -std=c11 -Os -Wall -Wextra -Werror -static -s -Wl,--build-id=none \
+    -o init tools/titan2_md_init.c
+python3 -IB tests/ready_boot.py --lab-init "$image_gz" "$lab_initrd" "$work/cold"
+```
+
+The original QEMU run showed RNG initialization at time zero. With
+`dtb-randomness=off` and the old initramfs, the same ARM64 kernel
+reproduced the fatal Python message and exit code 0x00000100. With the
+launcher, one and four virtual CPUs reached RANDOM_WAIT, kernel RNG
+initialization, RANDOM_READY, Python and the expected non-phone rejection
+in order. A guest with an early seed does not qualify for this check.

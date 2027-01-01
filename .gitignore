@@ -182,6 +182,7 @@
 !/tools/titan2_md_link.py
 !/tools/titan2_md_pid1.py
 !/tools/titan2_md_menu.py
+!/tools/titan2_md_init.c
 !/tools/titan2_md_initrd.py
 !/tools/titan2_md_lab.py
 !/tools/ram_window.py
