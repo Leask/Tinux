@@ -23,9 +23,9 @@ base=d4f8c8137783a361ae451dd6f830edef66ecf44c875b49acb9446f6ae963c799
 printf '%s  %s\n' "$pin" "$source_tar" "$base" "$config" | sha256sum -c -
 mkdir src build
 tar xf "$source_tar" -C src
-# Reuse the board fixes for the shared USB port and optional probes.
+# Reuse the board fixes for USB, optional probes and the MCUPM mailbox.
 # Leave the Serlk modem, power, storage and suspend paths untouched.
-for fix in titan2_tphy titan2_boot_probes titan2_otg; do
+for fix in titan2_tphy titan2_boot_probes titan2_otg titan2_mbox; do
     python3 -IB "$tools/$fix.py" "$out/src"
 done
 cp "$config" build/.config
@@ -42,6 +42,7 @@ build_kernel olddefconfig
 for item in MTK_CCCI MTK_LPM BLK_DEV_INITRD RD_GZIP IKCONFIG_PROC \
             DRM_MEDIATEK DRM_PANEL_UNIHERTZ_TITAN2_MAIN DRM_FBDEV_EMULATION \
             FRAMEBUFFER_CONSOLE VT_CONSOLE THERMAL MTK_APU_PWR RTC_DRV_MT6685 \
+            MTK_MBOX RPMSG_MTK_MBOX MTK_TINYSYS_IPI MTK_MCUPM SYSCON_REBOOT_MODE \
             USB_MTU3_DUAL_ROLE USB_CONFIGFS_ACM SUSPEND KALLSYMS PSTORE_RAM \
             SERIAL_AMBA_PL011_CONSOLE UNIX98_PTYS DEVTMPFS TMPFS; do
     grep -Fxq "CONFIG_$item=y" build/.config

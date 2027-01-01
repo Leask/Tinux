@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import titan2_md_bundle as bundle  # noqa: E402
+import titan2_md_link as link  # noqa: E402
 import titan2_md_menu as menu  # noqa: E402
 import titan2_md_pid1 as pid  # noqa: E402
 from titan2_gpu import installed_menu  # noqa: E402
@@ -119,6 +120,128 @@ class BundleTest(unittest.TestCase):
                 send.assert_not_called()
 
 
+class LinkTest(unittest.TestCase):
+    token = b'd' * 32
+
+    def exchange(self, rounds, shipment, failure=None):
+        from concurrent.futures import ThreadPoolExecutor
+
+        called = []
+        observed = []
+
+        def check(stage):
+            called.append(stage)
+            if failure == stage:
+                raise ValueError('must stay on the phone')
+
+        checks = {s: lambda s=s: check(s) for s in link.STAGES}
+        with ThreadPoolExecutor(1) as workers:
+            left, right = socket.socketpair()
+            with left, right:
+                result = workers.submit(link.device, left.fileno(),
+                                        self.token, checks)
+                args = right.fileno(), self.token, observed.append
+                if failure:
+                    with self.assertRaises(ValueError):
+                        link.host(*args, rounds=rounds, shipment=shipment)
+                    with self.assertRaises(ValueError):
+                        result.result(1)
+                    self.assertEqual(called[-1], failure)
+                else:
+                    link.host(*args, rounds=rounds, shipment=shipment)
+                    self.assertIs(result.result(1), shipment)
+                    self.assertEqual(called, list(link.STAGES) * rounds)
+                self.assertEqual(observed, [s.decode() for s in called])
+
+    def test_recheck_and_return(self):
+        self.exchange(link.ROUNDS, False)
+
+    def test_shipment_requires_a_complete_check(self):
+        self.exchange(1, True)
+        for stage in link.STAGES:
+            with self.subTest(stage=stage):
+                self.exchange(1, True, stage)
+
+    def test_no_legacy_or_mismatched_client(self):
+        for frame in (b'MDRAM\n', b'MDCHK\nCHECK ' + b'a' * 32 + b'\n'):
+            left, right = socket.socketpair()
+            with left, right:
+                right.sendall(frame)
+                right.shutdown(socket.SHUT_WR)
+                checks = dict.fromkeys(link.STAGES, self.fail)
+                with self.assertRaises(ValueError):
+                    link.device(left.fileno(), self.token, checks)
+
+    def test_limit_and_unknown_action(self):
+        for action in (b'AGAIN\n' * link.ROUNDS,
+                       b'WRITE\n', b'BACK!\n', b'STAR'):
+            left, right = socket.socketpair()
+            with left, right:
+                right.sendall(b'MDCHK\nCHECK ' + self.token + b'\n' + action)
+                right.shutdown(socket.SHUT_WR)
+                checks = dict.fromkeys(link.STAGES, lambda: None)
+                with self.assertRaises(ValueError):
+                    link.device(left.fileno(), self.token, checks)
+        for count in (0, True, link.ROUNDS + 1):
+            with self.assertRaises(ValueError):
+                link.host(-1, self.token, self.fail, rounds=count)
+
+    def test_probe_never_runs_helpers(self):
+        with (patch.object(pid, 'step'), patch.object(pid, 'diskless'),
+              patch.object(pid, 'kernel_health'),
+              patch.object(pid, 'usb', return_value=False),
+              patch.object(pid, 'bootloader') as restart,
+              patch.object(pid, 'helpers') as helpers,
+              patch.object(pid, 'write') as write):
+            pid.run()
+            restart.assert_called_once_with()
+            helpers.assert_not_called()
+            write.assert_not_called()
+
+    def test_usb_role_settles_before_bind(self):
+        with (patch.object(pid, 'SYS') as sysfs, patch.object(pid, 'step'),
+              patch.object(pid.time, 'sleep') as sleep,
+              patch.object(pid, 'read', side_effect=['none', 'device'])):
+            sysfs.glob.side_effect = [[], ['role'], ['role'], ['udc']]
+            pid.wait_usb()
+            self.assertEqual(sleep.call_count, 2)
+            sysfs.glob.side_effect = [['first', 'second']]
+            with self.assertRaises(ValueError):
+                pid.wait_usb()
+            sysfs.glob.side_effect = [[]] * 100
+            with self.assertRaises(ValueError):
+                pid.wait_usb()
+
+    def test_reboot_targets_only_the_bootloader(self):
+        with (patch.object(pid.os, 'getpid', return_value=1),
+              patch.object(pid.os, 'uname') as uname,
+              patch.object(pid, 'only') as modes,
+              patch.object(pid, 'step'),
+              patch.object(pid, 'kernel_health') as health,
+              patch.object(pid, 'LIB') as libc):
+            uname.return_value.machine = 'aarch64'
+            modes.return_value = 'normal recovery'
+            with self.assertRaises(ValueError):
+                pid.bootloader()
+            libc.syscall.assert_not_called()
+            modes.return_value = 'normal bootloader recovery'
+            with self.assertRaises(OSError):
+                pid.bootloader()
+            health.assert_called_once_with()
+            libc.syscall.assert_called_once()
+            command, magic, second, mode, arg = libc.syscall.call_args.args
+            self.assertEqual((command, magic.value, second, mode.value, arg),
+                             (142, 0xfee1dead, 672274793, 0xa1b2c3d4,
+                              b'bootloader'))
+
+    def test_reboot_needs_pid1(self):
+        with (patch.object(pid.os, 'getpid', return_value=10),
+              patch.object(pid, 'LIB') as libc):
+            with self.assertRaises(ValueError):
+                pid.bootloader()
+            libc.syscall.assert_not_called()
+
+
 class KernelHealthTest(unittest.TestCase):
     def test_oops_policy(self):
         with patch.object(pid, 'read', side_effect=['1', '0', '0']):
@@ -132,13 +255,8 @@ class KernelHealthTest(unittest.TestCase):
 
     def test_refuse_usb_after_oops(self):
         with (patch.object(pid, 'step'), patch.object(pid, 'diskless'),
-              patch.object(pid, 'APU') as apu,
-              patch.object(pid, 'read', return_value=pid.IDLE),
-              patch.object(pid, 'parameters'), patch.object(pid, 'unused'),
-              patch.object(pid, 'Trial'), patch.object(pid.ready, 'state'),
               patch.object(pid, 'kernel_health', side_effect=ValueError) as gate,
               patch.object(pid, 'usb') as usb):
-            apu.exists.return_value = True
             with self.assertRaises(ValueError):
                 pid.run()
             gate.assert_called_once_with()

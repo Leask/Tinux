@@ -203,7 +203,9 @@ A separate [attended modem trial](docs/network.md#attended-diskless-modem-handof
 keeps USB Rescue available while the normal Debian entry is temporarily absent.
 The [first attempt](docs/network.md#first-attended-boot-and-recovery)
 stopped on a kernel fault before USB transfer. The restored boot partition
-matched its backup. Active modem sleep remains unverified.
+matched its backup. A second trial also stopped before transfer.
+The new [USB checks](docs/network.md#reusing-the-usb-lab) can repeat
+without reflashing. Active modem sleep remains unverified.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

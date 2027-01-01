@@ -179,6 +179,7 @@
 !/tools/titan2_modem_tree.py
 !/tools/titan2_ready.py
 !/tools/titan2_md_bundle.py
+!/tools/titan2_md_link.py
 !/tools/titan2_md_pid1.py
 !/tools/titan2_md_menu.py
 !/tools/titan2_md_initrd.py

@@ -9,12 +9,13 @@ import os
 from pathlib import Path
 import re
 import resource
-import select
 import sys
 import time
 import tty
 
 sys.path.insert(0, '/libexec')
+import titan2_md_link as link  # noqa: E402
+from titan2_md_link import io  # noqa: E402
 import titan2_md_bundle as bundle  # noqa: E402
 import titan2_md_sleep as md  # noqa: E402
 import titan2_ready as ready  # noqa: E402
@@ -41,6 +42,17 @@ def step(label):
     global STAGE
     STAGE = label
     print('TINUX_MD', label, flush=True)
+    # Mirror fixed stage names only. Recovery may not retain ramoops.
+    if os.getpid() != 1:
+        return
+    try:
+        fd = os.open('/dev/kmsg', os.O_WRONLY | os.O_NOFOLLOW)
+        try:
+            os.write(fd, b'<6>TINUX_MD ' + label.encode('ascii') + b'\n')
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
 
 
 def mount(path, kind, opts=None, flags=0):
@@ -112,27 +124,6 @@ def battery():
     require(read(APU) == IDLE)
 
 
-def io(fd, size, timeout, output=None):
-    end = time.monotonic() + timeout
-    received = bytearray()
-    while size:
-        left = end - time.monotonic()
-        require(left > 0)
-        if output is None:
-            require(select.select([fd], [], [], left)[0])
-            chunk = os.read(fd, min(size, 65536))
-            require(chunk)
-            received.extend(chunk)
-            size -= len(chunk)
-        else:
-            require(select.select([], [fd], [], left)[1])
-            sent = os.write(fd, output)
-            require(sent)
-            output = output[sent:]
-            size -= sent
-    return received
-
-
 def receive(fd, token, digest):
     """Only expose the nonce after the host has opened the raw ACM port."""
     require(io(fd, 6, 120) == b'MDRAM\n')
@@ -149,12 +140,24 @@ def receive(fd, token, digest):
     require(io(fd, 4, 15) == b'ARM\n')
 
 
+def wait_usb():
+    # The port may still be switching roles when PID 1 starts.
+    step('USB_ROLE')
+    for _ in range(100):
+        roles = list(SYS.glob('class/usb_role/*/role'))
+        require(len(roles) <= 1)
+        if roles and read(roles[0]) == 'device' and list(SYS.glob('class/udc/*')):
+            return
+        time.sleep(0.1)
+    raise ValueError('device role timeout')
+
+
 def usb():
     token = Path('/nonce').read_bytes()
     digest = Path('/reference').read_text('ascii')
     require(re.fullmatch(b'[0-9a-f]{32}', token))
     require(re.fullmatch('[0-9a-f]{64}', digest))
-    require(only('class/usb_role/*/role') == 'device')
+    wait_usb()
     udc, = (SYS / 'class/udc').iterdir()
     require(udc.name == '11201000.usb0')
     gadget = SYS / 'kernel/config/usb_gadget/md'
@@ -178,13 +181,23 @@ def usb():
         write(gadget / 'UDC', udc.name)
         try:
             step('USB_WAIT')
-            receive(fd, token, digest)
+            checks = {
+                b'APU': wait_apu,
+                b'POLICY': parameters,
+                b'RTC': unused,
+                b'MODEM': check_owner,
+                b'HEALTH': diskless,
+            }
+            shipment = link.device(fd, token, checks, step)
+            if shipment:
+                receive(fd, token, digest)
         finally:
             write(gadget / 'UDC', '')
     require(not read(gadget / 'UDC'))
     (config / 'acm.md').unlink()
     for path in (acm, config, strings, gadget):
         path.rmdir()
+    return shipment
 
 
 def drop(uid):
@@ -302,23 +315,39 @@ def report(result):
     print('TINUX_RAM_OK ready', flush=True)
 
 
-def run():
-    step('platform')
-    diskless()
-    step('APU_WAIT')
+def wait_apu():
     for _ in range(120):
         if APU.exists() and read(APU) == IDLE:
             break
         time.sleep(1)
     require(read(APU) == IDLE)
-    step('prerequisites')
-    parameters()
-    unused()
-    trial = Trial()
-    ready.state(trial.fsm(), 'lk-owned', checked=False)
+
+
+def check_owner():
+    ready.state(Trial().fsm(), 'lk-owned', checked=False)
+
+
+def bootloader():
+    """Only ARM64 RAM PID 1 may request the stock reboot mode."""
+    require(os.getpid() == 1 and os.uname().machine == 'aarch64')
+    modes = only('class/reboot-mode/*/reboot_modes')
+    require(re.search(r'\bbootloader\b', modes))
+    kernel_health()
+    step('FASTBOOT')
+    # Linux arm64 __NR_reboot and LINUX_REBOOT_CMD_RESTART2.
+    LIB.syscall(142, ctypes.c_uint(0xfee1dead), 672274793,
+                ctypes.c_uint(0xa1b2c3d4), b'bootloader')
+    raise OSError(ctypes.get_errno(), 'bootloader restart returned')
+
+
+def run():
+    step('platform')
+    diskless()
     step('gadget')
     kernel_health()
-    usb()
+    if not usb():
+        bootloader()
+        return
     step('unplug USB now')
     for _ in range(90):
         if only('class/usb_role/*/role') == 'none':
@@ -327,6 +356,7 @@ def run():
     time.sleep(4)
     battery()
     step('services')
+    trial = Trial()
     with helpers() as pair:
         trial.pair = pair
         result = ready.trial(trial, pair)
@@ -349,6 +379,7 @@ def main():
     os.umask(0o077)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     try:
+        step('pid1')
         mount('/proc', b'proc')
         mount('/sys', b'sysfs')
         mount('/dev', b'devtmpfs')

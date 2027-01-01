@@ -22,7 +22,7 @@ def assemble(runtime: bytes, reference: bytes, nonce: bytes) -> bytes:
         raise ValueError('unexpected runtime or pins')
     files = Archive()
     for module in ('titan2_md_bundle.py', 'titan2_ready.py',
-                   'titan2_md_sleep.py'):
+                   'titan2_md_sleep.py', 'titan2_md_link.py'):
         files.file('libexec/' + module, HERE / module)
     files.file('init', HERE / 'titan2_md_pid1.py', executable=True)
     files.put('nonce', nonce)
