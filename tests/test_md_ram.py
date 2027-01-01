@@ -119,6 +119,39 @@ class BundleTest(unittest.TestCase):
                 send.assert_not_called()
 
 
+class KernelHealthTest(unittest.TestCase):
+    def test_oops_policy(self):
+        with patch.object(pid, 'read', side_effect=['1', '0', '0']):
+            pid.kernel_health()
+        for reads in (['0'], ['1', '10'], ['1', '0', '128'],
+                      ['1', '0', '640'], ['1', '0', 'invalid']):
+            with (self.subTest(reads=reads),
+                  patch.object(pid, 'read', side_effect=reads),
+                  self.assertRaises(ValueError)):
+                pid.kernel_health()
+
+    def test_refuse_usb_after_oops(self):
+        with (patch.object(pid, 'step'), patch.object(pid, 'diskless'),
+              patch.object(pid, 'APU') as apu,
+              patch.object(pid, 'read', return_value=pid.IDLE),
+              patch.object(pid, 'parameters'), patch.object(pid, 'unused'),
+              patch.object(pid, 'Trial'), patch.object(pid.ready, 'state'),
+              patch.object(pid, 'kernel_health', side_effect=ValueError) as gate,
+              patch.object(pid, 'usb') as usb):
+            apu.exists.return_value = True
+            with self.assertRaises(ValueError):
+                pid.run()
+            gate.assert_called_once_with()
+            usb.assert_not_called()
+
+    def test_recheck_before_modem_start(self):
+        with (patch.object(pid, 'read', side_effect=['1', '0', '128']),
+              patch.object(pid, 'write') as send):
+            with self.assertRaises(ValueError):
+                pid.Trial().start_guarded()
+            send.assert_not_called()
+
+
 class MenuTest(unittest.TestCase):
     def test_manual_only(self):
         prior = installed_menu()
@@ -126,6 +159,9 @@ class MenuTest(unittest.TestCase):
         self.assertIn(b'TIMEOUT 0\nDEFAULT rescue\n', ram)
         self.assertEqual(ram.count(b'\nLABEL '), 2)
         self.assertIn(prior[prior.index(b'LABEL rescue\n'):], ram)
+        lab = ram.split(b'LABEL md\n', 1)[1]
+        self.assertIn(b' oops=panic panic=0 ', lab)
+        self.assertEqual(lab.count(b' panic='), 1)
         self.assertNotIn(b'debian', ram)
         self.assertNotIn(b'tinux.stage=', ram)
         self.assertNotIn(b'wwan_ports=1', ram)

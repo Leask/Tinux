@@ -185,6 +185,12 @@ attachment remains untested.
 The separate [attended RAM handoff](network.md#attended-diskless-modem-handoff)
 requires a fresh operator decision and a verified Fastboot restore.
 Keep its active kernel and private data out of installed and rescue builds.
+The [first attended boot](network.md#first-attended-boot-and-recovery)
+stopped before USB transfer. Fastboot restore, full partition readback
+and the fresh Debian boot passed. Retire that lab image. Only the
+revised diskless build may be considered for a new attended trial.
+Require a fresh nonce, matching runtime, two verified recovery copies
+and an operator decision. No modem sleep measurement was obtained.
 
 ## Evidence and limits
 

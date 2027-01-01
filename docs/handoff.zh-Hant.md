@@ -133,7 +133,9 @@
 
 [無磁碟核心測試](network.md#holding-the-domain-through-storage-release)已重現確認斷電後又被另一個工作喚醒。單一裝置的執行期電源管理保護加上電源域通知攔截能阻止這次競爭。在交還儲存前發現故障，模擬保護會保留。交還後才發現錯誤，則禁止再次釋放與啟動。[整合測試](network.md#joining-modem-shutdown-to-ufs-release)已用 Linux 實際的 UFS 釋放流程驗證鎖、佇列與最後一次電源管理釋放失敗。[檔案與 RPC 服務](network.md#checking-the-helpers-before-modem-startup)已在 ARM64 虛擬機回覆合成資料請求。硬體與校準資料都由測試環境模擬，部分切換失敗後如何安全恢復實體儲存仍待解決。
 
-[Serlk 獨立 RAM 測試](network.md#diskless-serlk-modem-replay)已在無磁碟、無網路的 ARM64 虛擬機完成。兩個實際服務在模擬握手期間處理請求，隨後核對休眠與喚醒。另一次離線相容性檢查通過。同機校準資料不在測試包內。實機的舊數據機能否停止寫入共享記憶體、UFS 是否安全和深睡效果都仍待確認。
+[Serlk 獨立 RAM 測試](network.md#diskless-serlk-modem-replay)已在無磁碟、無網路的 ARM64 虛擬機完成。兩個實際服務在模擬握手期間處理請求，隨後核對休眠與喚醒。另一次離線相容性檢查通過。同機校準資料不在測試包內。
+
+[首次實機啟動](network.md#first-attended-boot-and-recovery)在 USB 傳輸前發生核心指令中止，未送出校準資料。Fastboot 已寫回原版，讀回整個開機分區並核對成功，Debian 與 GNOME 正常。請勿重用故障映像。修正版只在 RAM 測試核心移除 Panthor 和 ALSA，保留文字顯示。新一輪須更新一次性識別值，重新核對兩份回退檔並取得操作確認。實機的舊數據機能否停止寫入共享記憶體、UFS 是否安全和深睡效果都仍待確認。
 
 [實機量測](power.md#passive-debian-entry-votes-on-the-handset)記錄到一次 13.587 秒的 MCUSYS 休眠。電源管理器在入睡前採納了數據機的八項請求，其他裝置也在請求資源。26 MHz 與 Vcore 的關閉計數仍為零。[校準封包測試](network.md#calibration-packets-and-ambiguous-delivery)已在無磁碟虛擬機驗證跨封包的鎖定和回覆遺失處理，實機韌體是否需要這個操作碼還不確定。[啟動流程測試](network.md#release-the-clock-before-publishing-ready)已涵蓋五處電源讀回失敗、時鐘回覆不明和握手逾時，失敗後拒絕重試。[核心整合測試](network.md#first-start-under-one-ufs-owner)已在同一個 UFS 保護範圍內執行電源驅動與數據機狀態機。[共享佇列測試](network.md#delaying-shared-queue-writes)等模擬的數據機停止存取才寫入。[競爭寫入模擬](network.md#a-peer-write-between-two-checks)重現了檢查間隔內的三筆寫入，獨佔模型可阻擋這三筆。實機尚無法保證整段寫入期間獨佔記憶體，離線物件仍拒絕啟動。[同次開機的核心紀錄](power.md#clock-and-power-evidence-from-the-passive-handset)已核對。入睡時有十個已命名的時鐘被計入，BL31 沒有列出 PERI 或硬體時鐘阻擋項目。MFG0 的回覆差異仍待確認。請保留原有遮罩。佇列重新啟動後偵測到故障仍能阻止握手，但實際磁碟已送出的請求無法撤回，[傳輸測試](network.md#draining-ccci-after-a-fault)重現了關閉後仍寫入佇列的時序，候選版已擋下該封包。[另一次平台讀回](power.md#passive-profile-and-platform-readback)記錄到 17.982 秒，兩項關閉計數仍為零。15 項低功耗參數均符合預設值，未取得逐核心差值。後來一次[配對量測](power.md#paired-cpu-and-firmware-sleep-on-the-passive-handset)取得八個 CPU 的 state 5 回呼計數，MCUSYS 共 17.878 秒，兩項關閉時間仍為零。以此為被動對照。
 

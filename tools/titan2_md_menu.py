@@ -7,14 +7,14 @@ import sys
 
 from menu_lab import MD_NAMES, PACKER, PAGE, PARTITION, audit, v4
 
-KERNEL = 'e66ea26b8b70e01c76aff38a28710e4d5fad4e39d5b2e6518c7ff81c1a6f971b'
+KERNEL = 'ac6d4e53fc545cce541c2f8b56cc570841e4e2c9d24b7a669fd207a982e40d92'
 TREE = '02239847301c31d53bcb77ef6feaad6076c33d773ac435a3617bb1cf15d173d3'
 LAB = b"""LABEL md
   MENU LABEL RAM MD ready
   LINUX /modem/Image.gz
   FDT /modem/board.dtb
   INITRD /modem/initramfs
-  APPEND console=tty0 rdinit=/init noresume panic=0 loglevel=4 \
+  APPEND console=tty0 rdinit=/init noresume oops=panic panic=0 loglevel=4 \
 mtk_ccci.power_ctrl=1 mtk_ccci.runtime_data=1 mtk_ccci.exception_off=0
 """
 

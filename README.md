@@ -201,6 +201,9 @@ runs both helpers during a simulated modem handshake and suspend cycle.
 Its kernel omits UFS. The replay accepts only virtual hardware.
 A separate [attended modem trial](docs/network.md#attended-diskless-modem-handoff)
 keeps USB Rescue available while the normal Debian entry is temporarily absent.
+The [first attempt](docs/network.md#first-attended-boot-and-recovery)
+stopped on a kernel fault before USB transfer. The restored boot partition
+matched its backup. Active modem sleep remains unverified.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

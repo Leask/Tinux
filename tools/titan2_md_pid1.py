@@ -19,7 +19,7 @@ import titan2_md_bundle as bundle  # noqa: E402
 import titan2_md_sleep as md  # noqa: E402
 import titan2_ready as ready  # noqa: E402
 
-CONFIG = '2db700a7dbcbd304a532fe7030aae0371c728125c398cfe7632b06a28f4265e4'
+CONFIG = '4eed67c7eccab044977d3d1e15a1a3274b118a1981646a1e81a00c1d0eea5c54'
 LIB = ctypes.CDLL(None, use_errno=True)
 SYS = Path('/sys')
 PM = SYS / 'power'
@@ -62,7 +62,18 @@ def only(pattern):
     return read(path)
 
 
+def kernel_health():
+    """Stop before USB or MD start if the kernel survived an oops."""
+    kernel = Path('/proc/sys/kernel')
+    require(read(kernel / 'panic_on_oops') == '1')
+    require(read(kernel / 'panic') == '0')
+    # Linux TAINT_DIE (bit 7) remains set after an oops or BUG.
+    tainted = int(read(kernel / 'tainted'))
+    require(tainted >= 0 and not tainted & (1 << 7))
+
+
 def diskless():
+    kernel_health()
     with gzip.open('/proc/config.gz') as stream:
         require(sha256(stream.read()).hexdigest() == CONFIG)
     dt = Path('/proc/device-tree')
@@ -306,6 +317,7 @@ def run():
     trial = Trial()
     ready.state(trial.fsm(), 'lk-owned', checked=False)
     step('gadget')
+    kernel_health()
     usb()
     step('unplug USB now')
     for _ in range(90):
