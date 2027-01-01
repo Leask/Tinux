@@ -143,4 +143,4 @@
 
 [CCB 配置](network.md#preparing-ccb-control-headers-before-handoff)已核對，實際標頭寫入僅在無磁碟虛擬機測試。後續請保留量測失敗階段，`--last-seq` 只能補讀同次開機的平台紀錄。[退出測試](network.md#closing-exception-work-at-driver-exit)已涵蓋 Linux 端的例外工作。數據機端的 DMA、驅動移除和供電切換失敗後的復原仍待驗證。保留被動偵測、兩份回退檔與原有兩項選單。安裝版仍只做被動偵測，尚未驗證行動網路。
 
-獨立的 RAM 測試曾在實機達到[數據機 READY](network.md#first-ready-on-the-handset)，但休眠入口因時鐘忙碌而中止。[後續追蹤](network.md#the-multimedia-infrastructure-clock)找到 `univpll_d4` 到 `top_mminfra_sel` 的路徑。[全程接線的診斷](network.md#cable-only-policy-result)回報 `001`，Linux 顯示 VEN0 和 VDE0 關閉，MM_PROC_DORMANT 開啟。這次未傳送韌體或校準資料，也未接管數據機或嘗試休眠。手機自動返回 Fastboot，主機還原穩定版 `boot_a` 後兩次完整讀回均相符。本輪已結束。下次先核對驅動初始化前的供電請求、硬體回覆和重試情形。保留共用電源域、顯示和時鐘保護設定。
+獨立的 RAM 測試曾在實機達到[數據機 READY](network.md#first-ready-on-the-handset)，但休眠入口因時鐘忙碌而中止。[後續追蹤](network.md#the-multimedia-infrastructure-clock)找到 `univpll_d4` 到 `top_mminfra_sel` 的路徑。[全程接線的診斷](network.md#cable-only-policy-result)回報 `001`，Linux 顯示 VEN0 和 VDE0 關閉，MM_PROC_DORMANT 開啟。這次未傳送韌體或校準資料，也未接管數據機或嘗試休眠。手機自動返回 Fastboot，主機還原穩定版 `boot_a` 後兩次完整讀回均相符。本輪已結束。[新診斷版](network.md#checking-the-handoff-to-linux-power-management)只在 RAM 測試環境停用缺少驅動的音訊控制器及音效卡。先比對電源域初始化、控制器同步及裝置等待狀態，再決定是否測試休眠。保留共用電源域、顯示和時鐘保護設定。

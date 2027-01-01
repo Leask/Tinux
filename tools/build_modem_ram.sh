@@ -57,6 +57,7 @@ fi
 echo TINUX_DISKLESS_CONFIG_OK
 build_kernel Image.gz
 grep -aFq TINUX_UNIV_V1 build/drivers/clk/clk.o
+grep -aFq tinux_mm_probe build/drivers/pmdomain/mediatek/mtk-pm-domains.o
 gzip -t build/arch/arm64/boot/Image.gz
 llvm-nm-21 build/vmlinux.unstripped > symbols
 grep -F 'wwan/mtk_ccci/mtk_ccci.ko' build/modules.builtin

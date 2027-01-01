@@ -219,9 +219,12 @@ with the same kernel returned `001`. Only MM_PROC_DORMANT reported
 Fastboot return and restore succeeded. Both full readbacks matched.
 This session is closed.
 
-Check the initial request and acknowledgement bits and any probe
-retries before considering a power change. Keep the shared parent and
-display under normal domain management. Require a fresh nonce, matching
+The [check-only build](network.md#checking-the-handoff-to-linux-power-management)
+can now compare the initial switch requests and acknowledgements with
+provider synchronization, pending consumers and power-off results.
+It excludes the unbound audio front end and card in RAM only. Verify
+these observations before any new shipment or sleep test. Keep the
+shared parent and display under normal domain management. Require a fresh nonce, matching
 runtime, two verified recovery copies and a new operator decision
 before testing.
 Use the original cable when prompted. Keep the PLL abort guard enabled.

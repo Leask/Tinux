@@ -27,6 +27,9 @@ ISOLATED = {
     WIFI: 'mediatek,mt6878-wifi',
     BT: 'mediatek,mt6878-bt',
     CONN: 'mediatek,mt6878-6637-consys',
+    # Without CONFIG_SND an enabled AFE can hold up SCPSYS sync_state.
+    '/soc@0/audio-controller@11050000': 'mediatek,mt6878-afe',
+    '/sound': 'unihertz,titan2-sound',
 }
 PROPERTIES = {
     'mediatek,md-gpio-names': ('s', 10),

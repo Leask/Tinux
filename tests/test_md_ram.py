@@ -358,6 +358,15 @@ class InitTest(unittest.TestCase):
             self.assertIn(collector, extra)
             with self.assertRaises(ValueError):
                 builder.assemble(runtime, stub, *args, return_result=1)
+            probe = builder.assemble(runtime, stub, *args, probe_only=True)
+            checks = gzip.decompress(probe[len(runtime):])
+            self.assertIn(b'probe-only\0', checks)
+            self.assertNotIn(marker, checks)
+            self.assertNotIn(collector, checks)
+            for mode in ({'probe_only': 1},
+                         {'probe_only': True, 'return_result': True}):
+                with self.assertRaises(ValueError):
+                    builder.assemble(runtime, stub, *args, **mode)
 
     def test_no_early_seed_or_hidden_platform_failure(self):
         from ready_boot import verify_lab
@@ -396,8 +405,8 @@ class IsolationTest(unittest.TestCase):
             path.write_bytes(b'disabled\0')
             self.files.append(path)
 
-    def test_live_tree_must_keep_all_four_devices_disabled(self):
-        self.assertEqual(len(self.files), 4)
+    def test_live_tree_must_keep_all_six_devices_disabled(self):
+        self.assertEqual(len(self.files), 6)
         pid.check_isolation(self.dt)
         for path in self.files:
             with self.subTest(node=path.parent.name):
@@ -451,3 +460,97 @@ class MenuTest(unittest.TestCase):
         self.assertNotIn(b'mtk_ccci.data=1', ram)
         with self.assertRaises(ValueError):
             menu.config(prior.replace(b'tinux.rescue=1', b'tinux.rescue=0'))
+
+
+class PowerAuditTest(unittest.TestCase):
+    token = b'3' * 32
+    row = b'001 fU______________ 0 paaaaaaaa.'
+
+    def test_probe_image_cannot_reach_normal_transfer(self):
+        from contextlib import nullcontext
+        with (patch.object(pid, 'acm_port', return_value=nullcontext(3)),
+              patch.object(pid, 'wait_usb'), patch.object(pid, 'step'),
+              patch.object(Path, 'read_bytes', return_value=self.token),
+              patch.object(Path, 'read_text', return_value='a' * 64),
+              patch.object(Path, 'is_file', return_value=True),
+              patch.object(link, 'audit_device', return_value=False) as audit,
+              patch.object(link, 'device') as normal,
+              patch.object(pid, 'receive') as receive):
+            self.assertIs(pid.usb(), False)
+            audit.assert_called_once_with(3, self.token, pid.wait_apu,
+                                          pid.probe_snapshot)
+            audit.return_value = True
+            with self.assertRaises(ValueError):
+                pid.usb()
+            normal.assert_not_called()
+            receive.assert_not_called()
+
+    def test_check_only_cable(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        for row in (self.row, b'48e fU______________ 0 paaaaaaaa.', b'000 fUD_____________ 1 .aaaaaaaa.',
+                    b'000 0_______________ 1 .aaaaaaaa.',
+                    b'001 ?_______________ ? ??????????',
+                    b'001 xUfUfUfUfUfUfUf! 0 ..p......p'):
+            left, right = socket.socketpair()
+            with left, right, ThreadPoolExecutor(1) as workers:
+                calls = []
+                peer = workers.submit(link.audit_device, left.fileno(),
+                                      self.token, lambda: calls.append('apu'),
+                                      lambda: row)
+                result = link.audit_host(right.fileno(), self.token)
+                self.assertIs(peer.result(1), False)
+                self.assertEqual(result, link.validate_audit(row))
+                self.assertEqual(calls, ['apu'])
+
+    def test_bad_diagnostics_never_accept_data_or_start(self):
+        for row in (self.row[:-1], self.row + b'0',
+                    self.row.replace(b'fU', b'_U'),
+                    self.row.replace(b'001', b'00f'),
+                    self.row.replace(b'fU', b'U0'),
+                    self.row.replace(b'fU', b'f!'),
+                    self.row.replace(b' 0 ', b' 2 '),
+                    self.row.replace(b'pa', b'p\n')):
+            with self.assertRaises(ValueError):
+                link.validate_audit(row)
+        for request in (b'MDCHK\n', b'MDRAM\n', b'PDCHK\nPROBE ' +
+                        self.token + b'\nSTART\n'):
+            left, right = socket.socketpair()
+            with left, right:
+                right.sendall(request)
+                with self.assertRaises(ValueError):
+                    link.audit_device(left.fileno(), self.token,
+                                      lambda: None, lambda: self.row)
+                left.shutdown(socket.SHUT_WR)
+                self.assertNotIn(b'BACK\n', right.recv(256))
+
+    def test_provider_and_neighbors(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            provider = root / 'bus/platform/devices/scpsys'
+            node = root / 'firmware/devicetree/base/soc@0/syscon@1c001000'
+            provider.mkdir(parents=True)
+            (node / 'power-controller').mkdir(parents=True)
+            (provider / 'of_node').symlink_to(node / 'power-controller')
+            (provider / 'state_synced').write_text('0')
+            trace = root / 'module/mtk_pm_domains/parameters/tinux_mm_probe'
+            trace.parent.mkdir(parents=True)
+            trace.write_text('fU\n')
+            for slot, name in enumerate(link.CONSUMERS):
+                item = provider / f'consumer:{slot}'
+                (item / 'consumer').mkdir(parents=True)
+                (node.parent / name).mkdir()
+                (item / 'consumer/of_node').symlink_to(node.parent / name)
+                state = 'active' if slot else 'available'
+                (item / 'status').write_text(state)
+            with (patch.object(pid, 'SYS', root),
+                  patch.object(pid, 'kernel_health'),
+                  patch.object(pid, 'leaf_states', return_value='001')):
+                self.assertEqual(pid.probe_snapshot(), self.row)
+                trace.write_text('private\n')
+                (provider / 'consumer:9').mkdir()
+                self.assertEqual(pid.probe_snapshot(),
+                                 b'001 ?_______________ 0 paaaaaaaa?')
+                (provider / 'of_node').unlink()
+                self.assertEqual(pid.probe_snapshot(),
+                                 b'001 ?_______________ ? ??????????')

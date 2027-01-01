@@ -2531,3 +2531,43 @@ including any deferred probe attempts, and compare it with the later
 Linux state. An empty device list does not establish ownership or
 whether power-down is safe. This run did not measure the PLL or sleep
 residency.
+
+##### Checking the handoff to Linux power management
+
+The diskless kernel has no sound driver, but the previous lab tree
+enabled the audio front end (AFE) and sound card. The AFE uses the
+audio domain of the same controller as MM_PROC_DORMANT. An unbound
+consumer can delay synchronization for the whole provider. The next
+lab tree disables just those two audio nodes in addition to the four
+existing exclusions. Reversing the two status changes reproduces the
+previous decoded tree. Debian and Rescue retain their audio settings.
+
+The [driver core](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/base/core.c#L1193-L1216)
+waits for active managed links before queuing the provider callback.
+The [generic power domain callback](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/core.c#L3677-L3702)
+clears the initial hold and tries to power off matching domains.
+This path is independent of the late cleanup skipped by
+`pd_ignore_unused`. Keep the original boot arguments and all PLL
+guards. Do not write to `state_synced` or force a clock or domain off.
+
+The diskless kernel records the first 16 MM_PROC events in a read-only
+parameter. A hex digit captures the existing pre-initialization read.
+Bits 0 and 1 are the two power requests and bits 2 and 3 the two ACKs.
+Each retry reaching this check adds another digit. An `x` is a read
+failure. `U` records a completed power-on callback, `D` a successful
+power-off callback and `E` a failed power-off callback. A final `!`
+means the record overflowed. The observer adds no hardware reads or
+writes. A mask of `f` means the domain was already on at that check.
+It cannot identify the owner.
+
+Build with `probe_only=True` in [assemble](../tools/titan2_md_initrd.py).
+This mode accepts only the [dedicated cable check](../tools/titan2_md_link.py)
+and the Fastboot return. After APU idle, the fixed 33-byte report has
+the three domain digits, the padded event history, the provider's
+`state_synced` flag and ten consumer slots. The last slot aggregates
+unrecognized nodes. The codes are `.` for no tracked link seen, `a`
+for active, `p` for pending and `?` for unavailable. No device names
+or raw register values leave the phone. A queued sync alone cannot
+establish successful power-down. Check the event sequence and leaf
+states too. A probe cannot establish sleep residency or cellular
+service.

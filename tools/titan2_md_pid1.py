@@ -87,7 +87,8 @@ def kernel_health():
 def check_isolation(dt):
     # Verify the live tree after bootloader fixups, before USB or CCCI.
     for node in ('soc@0/ufshci@112b0000', 'wifi@18400000', 'bt@18800000',
-                 'soc@0/consys@18000000'):
+                 'soc@0/consys@18000000', 'soc@0/audio-controller@11050000',
+                 'sound'):
         require((dt / node / 'status').read_bytes() == b'disabled\0')
     for kind in ('ieee80211', 'bluetooth'):
         require(not any(SYS.glob('class/' + kind + '/*')))
@@ -130,13 +131,76 @@ def leaf_flags(domain):
         return 3
 
 
+def leaf_states():
+    root = SYS / 'kernel/debug/pm_genpd'
+    return ''.join(f'{leaf_flags(root / name):x}' for name in link.LEAVES)
+
+
+def consumer_states(provider):
+    """One code per DT consumer. Never return a device name over USB."""
+    result = ['.'] * (len(link.CONSUMERS) + 1)
+    for item in provider.iterdir():
+        if not item.name.startswith('consumer:'):
+            continue
+        slot = -1
+        try:
+            node = (item / 'consumer/of_node').resolve(strict=True)
+            if (node.parent == SYS / 'firmware/devicetree/base/soc@0'
+                    and node.name in link.CONSUMERS):
+                slot = link.CONSUMERS.index(node.name)
+            status = read(item / 'status')
+            if status == 'not tracked':
+                continue
+            if status == 'active':
+                code = 'a'
+            elif status in ('available', 'dormant', 'consumer probing',
+                            'supplier unbinding'):
+                code = 'p'
+            else:
+                code = '?'
+        except (OSError, ValueError, RuntimeError):
+            code = '?'
+        # Multiple devices may share a node, or the unknown slot.
+        priority = '.a?p'
+        if priority.index(code) > priority.index(result[slot]):
+            result[slot] = code
+    return ''.join(result)
+
+
+def probe_snapshot():
+    """Read the already sampled probe history, never a hardware register."""
+    kernel_health()
+    flags = leaf_states()
+    try:
+        trace = read(SYS / 'module/mtk_pm_domains/parameters/tinux_mm_probe')
+    except (OSError, ValueError):
+        trace = '?'
+    if not link.EVENTS.fullmatch(trace):
+        trace = '?'
+    synced = '?'
+    consumers = '?' * (len(link.CONSUMERS) + 1)
+    try:
+        node = (SYS / 'firmware/devicetree/base/soc@0/syscon@1c001000'
+                / 'power-controller')
+        provider, = (item for item in (SYS / 'bus/platform/devices').iterdir()
+                     if (item / 'of_node').resolve() == node)
+        consumers = consumer_states(provider)
+        status = read(provider / 'state_synced')
+        if status in ('0', '1'):
+            synced = status
+    except (OSError, ValueError, RuntimeError):
+        pass
+    row = f'{flags} {trace:_<16} {synced} {consumers}'.encode('ascii')
+    link.validate_audit(row)
+    return row
+
+
 def multimedia_idle(dt):
     """Require unused leaves before shipment and MD start."""
     for node in IDLE_CLIENTS:
         status = dt / 'soc@0' / node / 'status'
         require(status.read_bytes() == b'disabled\0')
-    root = SYS / 'kernel/debug/pm_genpd'
-    flags = ''.join(f'{leaf_flags(root / name):x}' for name in link.LEAVES)
+    flags = leaf_states()
     if flags != '000':
         step('LEAVES ' + flags)
         raise link.LeafRefusal(flags.encode('ascii'))
@@ -236,6 +300,11 @@ def usb():
     wait_usb()
     with acm_port('Tinux MD RAM') as fd:
         step('USB_WAIT')
+        if Path('/probe-only').is_file():
+            step('PD_CHECK')
+            result = link.audit_device(fd, token, wait_apu, probe_snapshot)
+            require(result is False)
+            return False
         checks = {
             b'APU': wait_apu,
             b'POLICY': parameters,

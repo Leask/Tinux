@@ -16,6 +16,13 @@ STUB = r"""
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
+
+struct kernel_param { int unused; };
+#define DEFINE_SPINLOCK(name) int name
+#define spin_lock_irqsave(l, f) do { assert(!*(l)); *(l) = 1; (f) = 1; } while (0)
+#define spin_unlock_irqrestore(l, f) do { assert(*(l) && (f)); *(l) = 0; } while (0)
+#define sysfs_emit(buf, fmt, s) ((void)kp, sprintf(buf, fmt, s))
 #include <string.h>
 
 typedef uint32_t u32;
@@ -60,6 +67,7 @@ static int regmap_read(int base, unsigned reg, u32 *value)
     return 0;
 }
 """
+MONITOR = ven.MONITOR.partition('static const struct kernel_param_ops')[0]
 MAIN = r"""
     return pd->keep_default_off;
 }
@@ -94,10 +102,24 @@ int main(void)
         }
     }
     assert(reads == 3 * 17);
+    char report[20];
+    assert(tinux_mm_get(report, NULL) == 17);
+    assert(!strcmp(report, "x0123456789abcd!\n"));
+    tinux_mm_len = 0;
+    memset(tinux_mm_log, 0, sizeof(tinux_mm_log));
+    sample = 0xc000000cU;
+    assert(!at_probe(&pd));
+    tinux_mm_note(&pd, 'U');
+    tinux_mm_note(&pd, 'D');
+    sample = 0;
+    assert(at_probe(&pd));
+    assert(tinux_mm_get(report, NULL) == 5);
+    assert(!strcmp(report, "fUD0\n"));
+    assert(reads == 3 * 17 + 2);
     return 0;
 }
 """
-FIXTURE = (ven.FIELD + ven.FUNCTION + '\n' + ven.FIRST +
+FIXTURE = (ven.FIELD + ven.POWER + ven.UP + ven.OFF + ven.FUNCTION + '\n' + ven.FIRST +
            '\nif (' + ven.CAP + ')\ninit();\nif (' + ven.CAP + ' && off)')
 
 
@@ -105,7 +127,7 @@ class VenTest(unittest.TestCase):
     def test_all_switch_and_ack_combinations(self):
         with TemporaryDirectory() as folder:
             exe = Path(folder) / 'ven'
-            code = (STUB + ven.COLD +
+            code = (STUB + MONITOR + ven.COLD +
                     'static bool at_probe(struct scpsys_domain *pd)\n{\n'
                     + ven.INIT + MAIN)
             subprocess.run(
@@ -117,6 +139,12 @@ class VenTest(unittest.TestCase):
         source = ven.patch(FIXTURE)
         self.assertEqual(source.count(ven.CAP), 1)
         self.assertEqual(source.count(ven.INIT), 1)
+        self.assertEqual(source.count(ven.MONITOR), 1)
+        self.assertIn(ven.UP + ven.ON, source)
+        self.assertIn(ven.OFF + ven.DOWN, source)
+        self.assertNotIn('regmap_', ven.MONITOR)
+        self.assertNotIn('.set =', ven.MONITOR)
+        self.assertIn('NULL, 0400', ven.MONITOR)
         self.assertEqual(source.count('if (pd->keep_default_off'), 3)
         for bad in (source, FIXTURE + ven.FIELD, FIXTURE + ven.CAP,
                     FIXTURE.replace(ven.FIRST, '')):

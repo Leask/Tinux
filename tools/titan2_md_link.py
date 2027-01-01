@@ -137,3 +137,53 @@ def host(fd, token, report, *, rounds=1, shipment=False):
         send(fd, b'START\n')
         return
     request_back(fd)
+
+
+# Check-only protocol. No shipment action or arbitrary log strings.
+# Index order on both sides of the direct cable, with one unknown slot.
+CONSUMERS = ('audio-controller@11050000', 'usb0@11201000', 'syscon@14000000',
+             'mutex@14001000', 'ovl@14002000', 'dsi@1401a000', 'smi@1401e000',
+             'smi@1e801000', 'iommu@1e802000')
+AUDIT_SIZE = 3 + 16 + 1 + len(CONSUMERS) + 1 + 3  # fields and spaces
+EVENTS = re.compile(r'[0-9a-fx](?:[0-9a-fxUDE]{0,15}|[0-9a-fxUDE]{14}!)')
+
+
+def validate_audit(row):
+    """Check three leaves, MM_PROC events, provider sync and consumer slots."""
+    require(isinstance(row, bytes) and len(row) == AUDIT_SIZE)
+    match = re.fullmatch(
+        rb'([012345689acde]{3}) ([0-9a-fxUDE!?_]{16}) ([01?]) ([.ap?]{10})',
+        row)
+    require(match is not None)
+    flags, trace, synced, consumers = match.groups()
+    trace = trace.rstrip(b'_')
+    require(trace == b'?' or EVENTS.fullmatch(trace.decode('ascii')))
+    return flags, trace, synced, consumers
+
+
+def audit_device(fd, token, wait, snapshot):
+    """Separate image mode. A valid exchange can only return to Fastboot."""
+    expect(fd, b'PDCHK\n', 120)
+    send(fd, hello(token))
+    expect(fd, b'PROBE ' + token + b'\n')
+    send(fd, b'APU\n')
+    wait()
+    row = snapshot()
+    validate_audit(row)
+    send(fd, b'PD3 ' + row + b'\n')
+    expect(fd, b'BACK!\n', 15)
+    return back(fd)
+
+
+def audit_host(fd, token):
+    """Use an already verified descriptor. No fallback to a shipment."""
+    greeting = hello(token)
+    send(fd, b'PDCHK\n')
+    expect(fd, greeting)
+    send(fd, b'PROBE ' + token + b'\n')
+    expect(fd, b'APU\n')
+    expect(fd, b'PD3 ', 130)
+    fields = validate_audit(bytes(io(fd, AUDIT_SIZE, 5)))
+    expect(fd, b'\n')
+    request_back(fd)
+    return fields
