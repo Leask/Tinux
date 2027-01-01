@@ -7,7 +7,7 @@ import re
 import time
 
 import titan2_md_link as link
-from titan2_md_names import CLOCKS
+from titan2_md_names import CLOCKS, UNIV_CHILDREN, UNIV_NAMES
 from titan2_md_sleep import DEVICE, MD_LINES
 
 MAX_SIZE = 384
@@ -46,6 +46,46 @@ def d5_names(line):
     return labels(active), labels(direct), cut
 
 
+def univ_paths(line):
+    """Return (path, extra reference) records and a partial-walk flag."""
+    match = re.fullmatch(r'TINUX_UNIV_V1 ((?:[0-9a-f]{4}){1,32}) ([01])', line)
+    link.require(match is not None)
+    raw = bytes.fromhex(match[1])
+    cut = match[2] == '1'
+    paths = [('univpll',)]
+    direct = set()
+    parents = set()
+    seen = set()
+    last = 0
+    for tag, index in zip(raw[::2], raw[1::2], strict=True):
+        parent = tag & 0x7f
+        link.require(last <= parent < len(paths) and index < len(UNIV_NAMES))
+        last = parent
+        name = UNIV_NAMES[index]
+        if index:
+            link.require(index not in seen)
+            link.require((name in UNIV_CHILDREN) == (parent == 0))
+            seen.add(index)
+        if tag & 0x80:
+            direct.add(len(paths))
+        parents.add(parent)
+        paths.append(paths[parent] + (name,))
+    # In a complete walk even one enabled leaf needs its own reference.
+    nodes = range(1, len(paths))
+    link.require(cut or all(i in direct or i in parents for i in nodes))
+    return tuple((paths[i], i in direct) for i in nodes), cut
+
+
+def check_snapshot(child, row):
+    """Tie the optional record to the first child Serlk reported."""
+    if row.startswith('TINUX_D5_V1 '):
+        link.require(child == 'univpll_d5')
+        d5_masks(row)
+        return
+    nodes, _ = univ_paths(row)
+    link.require(child in UNIV_CHILDREN and nodes[0][0][-1] == child)
+
+
 def validate(text):
     """Accept only the exact console summary, never logs or tracebacks."""
     link.require(0 < len(text) <= MAX_SIZE)
@@ -59,8 +99,7 @@ def validate(text):
         pair = re.fullmatch(r'TINUX_PLL univpll=(\w+) mmpll=(\w+)', pll)
         link.require(pair is not None and pair.groups() != ('off', 'off'))
         if sep:
-            link.require(pair[1] == 'univpll_d5')
-            d5_masks(snapshot)
+            check_snapshot(pair[1], snapshot)
         labels = {'off', 'driver_error', 'other_child', *OTHER.values()}
         for name, value in zip(CHILDREN, pair.groups(), strict=True):
             link.require(value in labels or value in CHILDREN[name])
@@ -114,14 +153,7 @@ def collect(fd, token):
 
 # Serlk fbb73db, clk-mt6878-topckgen.c. Only named direct children.
 CHILDREN = {
-    'univpll': set("""
-        univpll_ck univpll_d2 univpll_d3 univpll_d4 univpll_d4_d2
-        univpll_d4_d4 univpll_d4_d8 univpll_d5 univpll_d5_d2 univpll_d5_d4
-        univpll_d5_d8 univpll_d5_d16 univpll_d6 univpll_d6_d2 univpll_d6_d4
-        univpll_d6_d8 univpll_d6_d16 univpll_d7 univpll_d7_d2 uvpll192m_ck
-        uvpll192m_d2 uvpll192m_d4 uvpll192m_d8 uvpll192m_d10 uvpll192m_d16
-        uvpll192m_d32 usb20_192m_ck usb20_pll_d2 usb20_pll_d4
-    """.split()),
+    'univpll': frozenset(UNIV_CHILDREN),
     'mmpll': set("""
         mmpll_ck mmpll_d3 mmpll_d4 mmpll_d4_d2 mmpll_d4_d4 mmpll_d5
         mmpll_d5_d2 mmpll_d5_d4 mmpll_d6 mmpll_d6_d2 mmpll_d7 mmpll_d9
@@ -160,7 +192,7 @@ def pll_line(records):
         if priority not in (b'4', b'6'):
             continue
         line = body.split(b'\n', 1)[0].removeprefix(b'mtk-lpm ')
-        if line.startswith(b'TINUX_D5_'):
+        if line.startswith((b'TINUX_D5_', b'TINUX_UNIV_')):
             snapshots.append((len(rows), line))
         if line.startswith(start):
             payload = line[len(start):].decode('ascii')
@@ -181,11 +213,10 @@ def pll_line(records):
     link.require(status.keys() == CHILDREN.keys())
     result = f'TINUX_PLL univpll={status["univpll"]} mmpll={status["mmpll"]}'
     # Never lose the original refusal to a missing or damaged optional row.
-    if (status['univpll'] == 'univpll_d5' and len(snapshots) == 1
-            and snapshots[0][0] == 0):
+    if len(snapshots) == 1 and snapshots[0][0] == 0:
         try:
             row = snapshots[0][1].decode('ascii')
-            d5_masks(row)
+            check_snapshot(status['univpll'], row)
             return result + '\n' + row
         except ValueError:
             pass

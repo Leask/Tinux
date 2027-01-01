@@ -56,7 +56,7 @@ if grep -Eq "^CONFIG_($omit)=[ym]$" build/.config; then
 fi
 echo TINUX_DISKLESS_CONFIG_OK
 build_kernel Image.gz
-grep -aFq TINUX_D5_V1 build/drivers/clk/clk.o
+grep -aFq TINUX_UNIV_V1 build/drivers/clk/clk.o
 gzip -t build/arch/arm64/boot/Image.gz
 llvm-nm-21 build/vmlinux.unstripped > symbols
 grep -F 'wwan/mtk_ccci/mtk_ccci.ko' build/modules.builtin

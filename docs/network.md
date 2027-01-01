@@ -2335,10 +2335,10 @@ procedure at batch end.
 
 ##### Tracing an enabled divider
 
-The [diskless build](../tools/build_modem_ram.sh) instruments only
-the existing refusal branch of `clk_sleep_hw_off()`. When the reported
-child of UNIVPLL is exactly `univpll_d5`, the [observer](../tools/titan2_md_clock.py)
-walks enabled descendants under the existing clock locks. It reads
+The first [diskless observer](../tools/titan2_md_clock.py) instrumented
+only the existing refusal branch of `clk_sleep_hw_off()`. When the first
+reported child of UNIVPLL was `univpll_d5`, it walked the enabled
+descendants of that divider under the existing clock locks. It reads
 software counts and links without querying hardware or calling clock
 providers. The diagnostic is printed after both locks are released.
 The return value, clock operations and abort policy are unchanged.
@@ -2393,7 +2393,7 @@ The tree retains `pd_ignore_unused`, so the [generic late cleanup](https://githu
 does not release unused domains. This is a candidate explanation for
 the measured reference.
 
-The next [diskless build](../tools/titan2_md_ven0.py) uses Serlk's
+The [cold-domain build](../tools/titan2_md_ven0.py) uses Serlk's
 existing default-off path for Titan 2 VEN0 only when both power switch
 requests and both acknowledgements are already clear. A read error,
 an asserted bit or another board keeps the original initialization.
@@ -2405,7 +2405,47 @@ Both USB policy passes and the final pre-start check require the live
 device tree to keep all three clients disabled and the generic domain
 to report `off-0` with no devices or subdomains. A missing status or
 busy domain stops the test. The host harness covers every combination
-of the four bits and a failed register read. Only another separately
-approved physical trial can establish whether avoiding the initial
-reference permits entry. Even a successful entry needs a valid interval,
-off counters and a firmware latch to evaluate deep sleep.
+of the four bits and a failed register read. The attended trial passed
+both cable checks and the pre-start guard, then reached modem READY.
+The reconnect summary reported `EBUSY` at suspend entry. MMPLL was off
+and the first busy child of UNIVPLL was `univpll_d4`. The
+[upstream check](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/clk/clk.c#L1858-L1871)
+returns the first enabled clock it finds. No D5 snapshot was produced.
+D5's state at entry and the downstream holder of D4 remain unknown.
+There was no valid interval, modem sleep sample or deep-sleep result.
+
+Only `boot_a` was written for the trial and restoration. After the
+operator returned to Fastboot, two full reads matched the stable image.
+The original kernel, passive CCCI, GNOME, SSH, UFS, LUKS, Btrfs, swap
+and RTC passed the restore checks. There were no failed units or kernel
+errors at verification.
+
+##### Following sibling dividers
+
+The next [diskless observer](../tools/titan2_md_clock.py) starts at
+UNIVPLL whenever an enabled descendant blocks the existing switch-off
+check. It visits siblings first. It preserves the original abort,
+clock references and register operations. Under the two existing
+clock locks it reads only software counts, names and links. It emits
+a single bounded record after unlocking. The stable and rescue kernels
+do not contain the observer.
+
+`TINUX_UNIV_V1 <nodes> <cut>` contains up to 32 pairs of hexadecimal
+bytes. Number nodes from one, with zero reserved for the implicit
+UNIVPLL root. The first byte contains the parent index and a high bit
+for an extra reference. The second byte is a [fixed label](../tools/titan2_md_names.py)
+with zero for an unknown name. The table includes the 29 direct factors
+and 54 selectors that can use them in the pinned topckgen tree.
+An extra reference can be a framework hold. It does not identify an
+owner. Exceeding 256 child links or 32 enabled nodes, or inconsistent
+reference counts, sets `cut=1`. On a partial walk a missing flag or
+an absent node is inconclusive.
+
+Use `titan2_md_result.univ_paths(line)` to decode the paths. Both
+ends check the first divider against the refusal and validate the tree
+order, indices, flags and complete leaves. On the handset a damaged,
+late or duplicate optional record leaves the original refusal intact.
+Legacy D5 reports remain readable. The USB result limit stays at 384
+bytes. The synthetic fixture exercises two simultaneous dividers and
+a selector with both an enabled child and an extra reference. No
+physical result has been collected with this observer.

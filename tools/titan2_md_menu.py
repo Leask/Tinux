@@ -7,7 +7,7 @@ import sys
 
 from menu_lab import MD_NAMES, PACKER, PAGE, PARTITION, audit, v4
 
-KERNEL = '05f680aa4dfae4effe7718e1b76c1ef107757387cd22641373df3409db6214eb'
+KERNEL = 'ecf523362be9d156bdfd927d2d50c3a4ad947a77af78c0c78eedc677c169f30c'
 TREE = '78de0d68014974cdc8c5192ee09f40671cd54942589e2af4bbac5c2483ee22fe'
 LAB = b"""LABEL md
   MENU LABEL RAM MD ready

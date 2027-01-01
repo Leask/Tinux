@@ -216,9 +216,10 @@ lab reached [modem READY](docs/network.md#first-ready-on-the-handset).
 A PLL guard refused suspend. The stable boot partition was restored
 and read back. A [second trial](docs/network.md#first-result-on-the-original-cable)
 returned the blocking clock over USB. The video encoder selector
-`venc_sel` held `univpll_d5`. The [next lab build](docs/network.md#preserving-a-cold-ven0)
-leaves an already idle encoder domain off. Deep sleep and cellular
-service remain unverified.
+`venc_sel` held `univpll_d5`. On the [next run](docs/network.md#preserving-a-cold-ven0)
+the encoder domain stayed off through preflight. The guard reported
+`univpll_d4` and refused suspend again. Both full reads after restoration
+matched the stable image. Deep sleep and cellular service remain unverified.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

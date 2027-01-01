@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from titan2_md_names import CLOCKS  # noqa: E402
+from titan2_md_names import UNIV_NAMES  # noqa: E402
 
 DRIVER = 'drivers/clk/clk.c'
 PIN = 'c8a1455635e7b22c19006084f7b9a860814c472338cc3108e27d27c36e336bda'
@@ -13,73 +13,94 @@ PIN = 'c8a1455635e7b22c19006084f7b9a860814c472338cc3108e27d27c36e336bda'
 # Both CCF locks are already held. No provider callbacks, allocation, new
 # locks or logging here. Each enabled child contributes one parent enable
 # regardless of its own count. Excess references can include framework holds.
+LABELS = sorted((name, i) for i, name in enumerate(UNIV_NAMES) if i)
 TRACE = '''
-struct tinux_d5 {
-\tu64 active, direct;
-\tunsigned int visited;
+struct tinux_univ {
+\tu8 nodes[32][2];
+\tunsigned int count;
 \tbool cut;
 };
 
-static void tinux_d5_scan(struct clk_core *core, struct tinux_d5 *s,
-\t\t\t  unsigned int depth)
+static u8 tinux_clock_id(const char *name)
 {
-\tstatic const char * const names[] = {
-''' + ''.join(f'\t\t"{name}",\n' for name in CLOCKS[:-1]) + '''
+\tstatic const struct {
+\t\tconst char *name;
+\t\tu8 id;
+\t} labels[] = {
+''' + ''.join(f'\t\t{{ "{name}", {i} }},\n'
+              for name, i in LABELS) + '''
 \t};
-\tstruct clk_core *child;
-\tunsigned int i, enabled = 0;
-\tu64 bit;
+\tunsigned int lo = 0, hi = ARRAY_SIZE(labels);
 
-\tfor (i = 0; i < ARRAY_SIZE(names); i++)
-\t\tif (!strcmp(core->name, names[i]))
-\t\t\tbreak;
-\tbit = BIT_ULL(i);
-\ts->active |= bit;
-\thlist_for_each_entry(child, &core->children, child_node) {
-\t\tif (++s->visited > 96) {
-\t\t\ts->cut = true;
-\t\t\treturn;
-\t\t}
-\t\tif (!child->enable_count)
-\t\t\tcontinue;
-\t\tif (depth >= 8) {
-\t\t\ts->cut = true;
-\t\t\treturn;
-\t\t}
-\t\tenabled++;
-\t\ttinux_d5_scan(child, s, depth + 1);
-\t\tif (s->cut)
-\t\t\treturn;
+\twhile (lo < hi) {
+\t\tunsigned int mid = lo + (hi - lo) / 2;
+\t\tint cmp = strcmp(name, labels[mid].name);
+
+\t\tif (!cmp)
+\t\t\treturn labels[mid].id;
+\t\tif (cmp < 0)
+\t\t\thi = mid;
+\t\telse
+\t\t\tlo = mid + 1;
 \t}
-\tif (core->enable_count > enabled)
-\t\ts->direct |= bit;
-\telse if (core->enable_count < enabled)
-\t\ts->cut = true;
+\treturn 0;
+}
+
+/* Breadth first so a large branch cannot hide its sibling dividers. */
+static void tinux_univ_scan(struct clk_core *root, struct tinux_univ *s)
+{
+\tstruct clk_core *queue[1 + ARRAY_SIZE(s->nodes)];
+\tunsigned int i, visited = 0;
+
+\tqueue[0] = root;
+\tfor (i = 0; i <= s->count; i++) {
+\t\tstruct clk_core *child;
+\t\tunsigned int enabled = 0;
+
+\t\thlist_for_each_entry(child, &queue[i]->children, child_node) {
+\t\t\tif (++visited > 256)
+\t\t\t\tgoto partial;
+\t\t\tif (!child->enable_count)
+\t\t\t\tcontinue;
+\t\t\tif (s->count == ARRAY_SIZE(s->nodes))
+\t\t\t\tgoto partial;
+\t\t\ts->nodes[s->count][0] = i;
+\t\t\ts->nodes[s->count][1] = tinux_clock_id(child->name);
+\t\t\tqueue[++s->count] = child;
+\t\t\tenabled++;
+\t\t}
+\t\tif (queue[i]->enable_count < enabled)
+\t\t\tgoto partial;
+\t\tif (i && queue[i]->enable_count > enabled)
+\t\t\ts->nodes[i - 1][0] |= 0x80;
+\t}
+\treturn;
+partial:
+\ts->cut = true;
 }
 
 '''
 DOC = '/**\n * clk_sleep_hw_off()'
 LOCAL = '\tstruct clk_core *core, *child;\n\tunsigned long flags;'
 BUSY = '\tif (child && !ignore_children) {\n'
-SCAN = '''\t\tif (!strcmp(core->name, "univpll") &&
-\t\t    !strcmp(child->name, "univpll_d5"))
-\t\t\ttinux_d5_scan(child, &snapshot, 0);
+SCAN = '''\t\tif (!strcmp(core->name, "univpll"))
+\t\t\ttinux_univ_scan(core, &snapshot);
 '''
 END = '\treturn ret;\n}\nEXPORT_SYMBOL_GPL(clk_sleep_hw_off);'
-REPORT = '''\tif (snapshot.active)
-\t\tpr_info("TINUX_D5_V1 %llx %llx %u\\n", snapshot.active,
-\t\t\tsnapshot.direct, (unsigned int)snapshot.cut);
+REPORT = '''\tif (snapshot.count)
+\t\tpr_info("TINUX_UNIV_V1 %*phN %u\\n", (int)snapshot.count * 2,
+\t\t\tsnapshot.nodes, (unsigned int)snapshot.cut);
 '''
 
 
 def patch(source):
     before, doc, fn = source.partition(DOC)
-    if (not doc or DOC in fn or len(CLOCKS) > 64 or
+    if (not doc or DOC in fn or len(UNIV_NAMES) > 256 or
             any(fn.count(key) != 1 for key in (BUSY, END)) or
             '\tclk_prepare_unlock();\n' + END not in fn or
             LOCAL not in fn.partition(BUSY)[0]):
         raise ValueError('unexpected clock helper')
-    fn = fn.replace(LOCAL, '\tstruct tinux_d5 snapshot = { 0 };\n' + LOCAL, 1)
+    fn = fn.replace(LOCAL, '\tstruct tinux_univ snapshot = { 0 };\n' + LOCAL, 1)
     fn = fn.replace(BUSY, BUSY + SCAN).replace(END, REPORT + END)
     return before + TRACE + doc + fn
 

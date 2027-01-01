@@ -23,6 +23,11 @@ RESULT = pid.ready.Result(
     ('apsrc', '26m1'), ())
 
 
+# Synthetic tree in test_md_clock.py. Both D4 and D5 are active.
+TREE = 'TINUX_UNIV_V1 000400088120824004748596 0'
+D4 = 'TINUX_PLL univpll=univpll_d4 mmpll=off'
+
+
 class ResultTest(unittest.TestCase):
     def test_duplex(self):
         good = pid.summary(RESULT)
@@ -31,7 +36,8 @@ class ResultTest(unittest.TestCase):
                    'TINUX_PLL univpll=vote_remains mmpll=off')
         snapshot = (refusal.replace('vote_remains', 'univpll_d5')
                     + '\nTINUX_D5_V1 3 2 0')
-        for text in (good, missing, FAILURE, refusal, snapshot):
+        tree = refusal.partition('\n')[0] + '\n' + D4 + '\n' + TREE
+        for text in (good, missing, FAILURE, refusal, snapshot, tree):
             a, b = socket.socketpair()
             with a, b, ThreadPoolExecutor(1) as pool:
                 peer = pool.submit(output.publish, a.fileno(), TOKEN,
@@ -78,6 +84,31 @@ class ResultTest(unittest.TestCase):
         other = [row.replace(b'd5', b'd6') for row in rows]
         self.assertEqual(output.pll_line([marker, *other]),
                          pair.replace('d5', 'd6'))
+
+    def test_univ_paths(self):
+        prefix = 'TINUX_REJECT SLEEP_20s line 69 errno 16\n' + D4 + '\n'
+        output.validate(prefix + TREE)
+        d4 = ('univpll', 'univpll_d4')
+        d5 = ('univpll', 'univpll_d5')
+        encoder = d5 + ('venc_sel',)
+        self.assertEqual(output.univ_paths(TREE), ((
+            (d4, False), (d5, False), (d4 + ('mmup_sel',), True),
+            (encoder, True), (encoder + ('venc_ck',), False),
+            (encoder + ('venc_ck', 'ven1_larb'), True)), False))
+        self.assertEqual(output.univ_paths('TINUX_UNIV_V1 00040008 1'),
+                         (((d4, False), (d5, False)), True))
+        output.validate(prefix + 'TINUX_UNIV_V1 8004 0')
+        output.validate(prefix + 'TINUX_UNIV_V1 0004' + '8100' * 31 + ' 0')
+        for invalid in (
+                '0004 0', '000481 1', '8004 2', '8004 0\n', '8004 0 raw',
+                '8004 0\x00', '80048004 0', '80048108 0', '000481ff 0',
+                '000481208120 0', '00048220 0', '000481208008 0',
+                '00048020 0', '0004' + '8100' * 32 + ' 0'):
+            with self.assertRaises(ValueError):
+                output.validate(prefix + 'TINUX_UNIV_V1 ' + invalid)
+        for invalid in ('univpll_d5', 'other_child', 'vote_remains'):
+            with self.assertRaises(ValueError):
+                output.validate(prefix.replace('univpll_d4', invalid) + TREE)
 
     def test_no_log_fields(self):
         good = pid.summary(RESULT)
@@ -162,6 +193,16 @@ class PllTest(unittest.TestCase):
                   'RSTB 0x7 -> 0x6; kept on: ' + kept)
         return [(prefix + text + '\n').encode() for text in
                 (detail, output.REFUSAL, output.ABORTED)]
+
+    def test_univ_order(self):
+        rows = self.records('univpll (univpll_d4 enabled)')
+        marker = b'6,0,1,-;' + TREE.encode()
+        self.assertEqual(output.pll_line([marker, *rows]), D4 + '\n' + TREE)
+        for records in ([marker, marker, *rows], [*rows, marker],
+                        [marker, b'6,1,1,-;TINUX_D5_V1 3 2 0', *rows],
+                        [marker.replace(b'0004', b'0003'), *rows],
+                        [marker + b' private', *rows], [marker + b'\xff', *rows]):
+            self.assertEqual(output.pll_line(records), D4)
 
     def test_exact_clock_and_unknown_child(self):
         rows = self.records('univpll (usb20_192m_ck enabled)')
