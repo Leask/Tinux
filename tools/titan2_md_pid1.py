@@ -525,7 +525,7 @@ def run():
             if action == 'platform':
                 text = platform_trial()
             else:
-                text = passive_trial()
+                text = passive_trial(idle=Path('/idle-control').is_file())
         except Exception as exc:
             text = rejection(exc)
         finish(text, detached=True, auto_back=True)
@@ -536,7 +536,32 @@ def run():
         finish(rejection(exc), detached=True)
 
 
-def passive_trial():
+@contextmanager
+def cpu_profile(idle):
+    """Use the pinned driver's hook-only control for one passive freeze."""
+    if not idle:
+        yield
+        return
+    knob = md.PARAMS / 'suspend_src_all'
+    require(read(knob) == 'Y')
+    try:
+        write(knob, '0')
+        require(read(knob) == 'N')
+        yield
+    finally:
+        write(knob, '1')
+        require(read(knob) == 'Y')
+
+
+def ufs_clock(record):
+    """Return only the effective and masked UFS 26 MHz votes."""
+    md.votes(record, 'control')
+    return ''.join('1' if '26m' in md.vote_groups(
+        md.field(record, key)).get('ufs', []) else '0'
+        for key in ('spm_honours', 'spm_masked'))
+
+
+def passive_trial(*, idle=False):
     """Keep the original owner and measure one CPU sleep interval."""
     step('LK_CONTROL')
     diskless()
@@ -547,14 +572,22 @@ def passive_trial():
     trial = Trial()
     before = ready.state(trial.fsm(), 'lk-owned', checked=False)
     first = md.cpu_sample()
-    entry, wake, seq = timed_freeze()
+    with cpu_profile(idle):
+        entry, wake, seq = timed_freeze()
     kernel_health()
     after = ready.state(trial.fsm(), 'lk-owned', checked=False)
     last = md.cpu_sample()
     md.cpu_deltas(first, last)
     require(any(last[key][0] > first[key][0] for key in first))
-    result = ready.interval(before, after, entry, wake, seq)
-    return summary(result, passive=True)
+    if not idle:
+        result = ready.interval(before, after, entry, wake, seq)
+        return summary(result, passive=True)
+    path = md.field(wake, 'bl31_path')
+    require(path in ('suspend', 'idle'))
+    result = ready.interval(before, after, entry, wake, seq, path=path)
+    detail = (f'hook_only bl31_path {path} ufs_26m '
+              f'{ufs_clock(entry)} {ufs_clock(wake)}')
+    return detail + '\n' + summary(result, passive=True)
 
 
 def platform_trial():

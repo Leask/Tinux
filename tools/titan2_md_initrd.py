@@ -18,7 +18,7 @@ RUNTIME = '6b13933afad170f6d0f2e6359ea08ea02be751893d89eb1f8ee32bf9656f226e'
 def assemble(runtime: bytes, bootstrap: bytes, reference: bytes,
              nonce: bytes, *, return_result: bool = False,
              probe_only: bool = False, platform_only: bool = False,
-             passive_only: bool = False) -> bytes:
+             passive_only: bool = False, idle_control: bool = False) -> bytes:
     """Package a verified launcher. Include only the digest and token as pins."""
     if (sha256(bootstrap).hexdigest() != BOOTSTRAP or
             sha256(runtime).hexdigest() != RUNTIME or
@@ -28,7 +28,11 @@ def assemble(runtime: bytes, bootstrap: bytes, reference: bytes,
     modes = (return_result, probe_only, platform_only, passive_only)
     if not all(type(x) is bool for x in modes) or sum(modes) > 1:
         raise ValueError('expected a single explicit return mode')
+    if type(idle_control) is not bool or (idle_control and not passive_only):
+        raise ValueError('idle comparison requires a passive-only image')
     files = Archive()
+    if idle_control:
+        files.put('idle-control')
     if probe_only:
         files.put('probe-only')
     if platform_only:

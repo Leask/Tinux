@@ -225,8 +225,10 @@ RAM transfer completed once, followed by a reported restart after
 unplugging. A new RAM receiver cannot supply the missing result.
 The [platform test](network.md#platform-test-on-the-handset) passed
 without CPU sleep. It returned to Fastboot and the retained console
-was unavailable. Use a separate [passive control](network.md#passive-cpu-sleep-control)
-to exercise the CPU loop without the modem handoff. Preserve the shared parent, display
+was unavailable. The [passive control](network.md#restart-after-unplugging-without-modem-startup)
+also restarted after unplugging. No evidence establishes the last
+stage. Fastboot was verified again. The next [comparison](network.md#comparing-the-cpu-suspend-source)
+changes only the CPU suspend source around a passive freeze. Preserve the shared parent, display
 and clock protections. Require a fresh nonce, matching
 runtime, two verified recovery copies and a new operator decision
 before testing.

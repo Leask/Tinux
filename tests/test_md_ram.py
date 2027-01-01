@@ -479,7 +479,11 @@ class PlatformTest(unittest.TestCase):
             overlay = gzip.decompress(passive[1:])
             self.assertIn(b'passive-only\0', overlay)
             self.assertNotIn(b'platform-only\0', overlay)
-            for mode in ({'platform_only': 1}, {'passive_only': 1},
+            idle = builder.assemble(*args, passive_only=True, idle_control=True)
+            self.assertIn(b'idle-control\0', gzip.decompress(idle[1:]))
+            self.assertNotIn(b'idle-control\0', overlay)
+            for mode in ({'idle_control': True}, {'idle_control': 1},
+                         {'platform_only': 1}, {'passive_only': 1},
                          {'passive_only': True, 'platform_only': True},
                          {'passive_only': True, 'return_result': True},
                          {'platform_only': True, 'return_result': True},
@@ -638,6 +642,52 @@ class PlatformTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pid.timed_freeze()
             write.assert_not_called()
+
+    def test_idle_control_restores_on_failure(self):
+        knob = pid.md.PARAMS / 'suspend_src_all'
+        values = {knob: 'Y'}
+        writes = []
+
+        def write(path, value):
+            writes.append((path, value))
+            values[path] = {'0': 'N', '1': 'Y'}[value]
+
+        with (patch.object(pid, 'read', values.__getitem__),
+              patch.object(pid, 'write', write)):
+            with self.assertRaises(OSError), pid.cpu_profile(True):
+                self.assertEqual(values[knob], 'N')
+                raise OSError('failed freeze')
+            self.assertEqual(writes, [(knob, '0'), (knob, '1')])
+            self.assertEqual(values[knob], 'Y')
+            values[knob] = 'N'
+            with self.assertRaises(ValueError), pid.cpu_profile(True):
+                self.fail('should reject unexpected setting')
+            self.assertEqual(len(writes), 2)
+
+    def test_control_path_and_ufs(self):
+        from test_ready import ENTRY, WAKE, FSM, ACTIVE
+        from test_md_sleep import snapshot
+        import titan2_md_result as out
+        idle = WAKE.replace('bl31_path suspend', 'bl31_path idle')
+        before = pid.md.parse(FSM)
+        active = pid.md.parse(ACTIVE)
+        with self.assertRaises(ValueError):
+            pid.ready.interval(before, before, ENTRY, idle, 9)
+        with self.assertRaises(ValueError):
+            pid.ready.interval(active, active, ENTRY, idle, 9, path='idle')
+        result = pid.ready.interval(before, before, ENTRY, idle, 9, path='idle')
+        text = ('hook_only bl31_path idle ufs_26m 00 01\n'
+                + pid.summary(result, passive=True))
+        out.validate(text)
+        for bad in (text.replace('00 01', '11 00'),
+                    text.replace('idle', 'unknown')):
+            with self.assertRaises(ValueError):
+                out.validate(bad)
+        self.assertEqual(pid.ufs_clock(ENTRY), '00')
+        req = snapshot(0, 0, 'ufs(26m)', 'none', extra=[(12, 1, 1)])
+        self.assertEqual(pid.ufs_clock(req), '10')
+        with self.assertRaises(ValueError):
+            pid.ufs_clock(req.replace('ufs(26m)', 'none'))
 
 
 class PowerAuditTest(unittest.TestCase):

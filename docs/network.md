@@ -2647,3 +2647,32 @@ The result separates AP residency from modem sleep, which remains
 unavailable for this control. It cannot establish cellular service.
 Require the result acknowledgement and independently verify Fastboot
 before proceeding. Recover the original boot partition at batch end.
+
+##### Restart after unplugging without modem startup
+
+The passive control passed the cable exchange. On the same worldwide
+TEE V01.00.14 handset, the operator saw a restart a few seconds after
+disconnecting. No result arrived. There was no firmware transfer
+or CCCI start command. The reboot can occur without active handoff.
+The last confirmed host event preceded the battery check. It does not
+show whether the freeze request or the CPU loop was reached. The
+operator returned to stock Fastboot and the host verified the same
+handset, physical port, A slot and retained recovery images.
+
+##### Comparing the CPU suspend source
+
+The [pinned low-power driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L182-L198)
+describes a comparison using only the cpuidle hook. Select both
+`passive_only=True` and `idle_control=True` at build time. This
+mode temporarily sets `suspend_src_all` to zero around the one freeze
+request. Check the original value and read back each change. Restore
+the default on return, including refusal. Keep the PLL abort policy,
+request masks and UFS exclusion unchanged.
+
+The requested setting alone cannot determine which firmware program
+ran. Check [the recorded BL31 path](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L1447-L1453)
+and the paired clock counters. The `ufs_26m` pairs cover entry and wake
+in order. Within each pair the first digit indicates a request the SPM
+honours and the second a masked request. They do not measure physical
+power or identify a reset cause. The active test and the original
+passive measurement still require the suspend path.

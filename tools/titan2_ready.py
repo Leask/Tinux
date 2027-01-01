@@ -165,7 +165,7 @@ def result(before: md.Snapshot, after: md.Snapshot, entry: str,
 
 
 def interval(before: md.Snapshot, after: md.Snapshot, entry: str,
-             wake: str, seq: int) -> Result:
+             wake: str, seq: int, *, path: str = 'suspend') -> Result:
     """Validate the paired firmware records for either explicit profile."""
     def number(key: str) -> int:
         raw = md.field(wake, key)
@@ -175,7 +175,9 @@ def interval(before: md.Snapshot, after: md.Snapshot, entry: str,
 
     if (before.state not in ('lk-owned', 'ready') or seq <= 0
             or md.field(entry, 'seq') != str(seq) or number('seq') != seq
-            or md.field(wake, 'bl31_path') != 'suspend'
+            or (path != 'suspend' and
+                (path != 'idle' or before.state != 'lk-owned'))
+            or md.field(wake, 'bl31_path') != path
             or number('abort_reason')):
         raise ValueError('unmatched suspend')
     report = md.compare(before, after)

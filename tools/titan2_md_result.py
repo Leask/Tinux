@@ -21,7 +21,10 @@ COUNTERS = (
     r'entry_md ([a-z0-9,]+)\nwake_md ([a-z0-9,]+)\n'
     r'slept_ms ([0-9]{1,10})\n26m_off_ticks ([0-9]{1,10})\n'
     r'vcore_off_ticks ([0-9]{1,10})\ndeepest [01]\n')
-CONTROL = re.compile(PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK passive')
+CONTROL = re.compile(
+    r'(?:hook_only bl31_path (?:suspend|idle) ufs_26m '
+    r'(?:00|01|10) (?:00|01|10)\n)?'
+    + PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK passive')
 SUCCESS = re.compile(
     r'md_state ready ccif_request released ccif_wakes [01]\n'
     r'md_entry (?:asleep|awake|unknown) md_sleep_ms '
