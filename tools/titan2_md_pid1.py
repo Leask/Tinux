@@ -342,6 +342,11 @@ def usb():
             step('PM_CHECK')
             link.platform_device(fd, token, checks, previous_console)
             return 'platform'
+        if Path('/passive-only').is_file():
+            step('LK_CHECK')
+            link.platform_device(fd, token, checks, previous_console,
+                                 passive=True)
+            return 'passive'
         shipment = link.device(fd, token, checks, step)
         if shipment:
             receive(fd, token, digest)
@@ -428,42 +433,49 @@ class Trial:
         ready.state(self.fsm(), 'ready', checked=False)
         ready.ports(self.queues(), fresh=False, checked=False)
         self.pair.check()
-        watch = nullcontext()
-        if Path('/return-result').is_file():
-            import titan2_md_result as output
-            watch = output.watch_pll()
-        step('alarm')
-        alarm = RTC / 'wakealarm'
-        deadline = int(read(RTC / 'since_epoch')) + 20
-        write(alarm, deadline)
-        try:
-            require(read(alarm) == str(deadline))
-            step('SLEEP_20s')
-            count = read(PM / 'wakeup_count')
-            require(deadline - int(read(RTC / 'since_epoch')) >= 18)
-            write(PM / 'wakeup_count', count)
-            with watch:
-                write(PM / 'state', 'freeze')
-            self.returned = True
-            step('RESUMED')
-        finally:
-            if read(alarm) == str(deadline):
-                write(alarm, 0)
-        require(not read(alarm))
-        require(read(md.STATS / 'success') == '1')
-        require(read(md.STATS / 'fail') == '0')
-        require(read(md.LPM / 'suspends') == '1')
-        return ((md.LPM / 'last_entry').read_text(),
-                (md.LPM / 'last_wake').read_text(), 1)
+        interval = timed_freeze()
+        self.returned = True
+        return interval
 
 
-def summary(result):
+def timed_freeze():
+    require('[none]' in read(PM / 'pm_test').split())
+    watch = nullcontext()
+    if Path('/return-result').is_file():
+        import titan2_md_result as output
+        watch = output.watch_pll()
+    step('alarm')
+    alarm = RTC / 'wakealarm'
+    deadline = int(read(RTC / 'since_epoch')) + 20
+    write(alarm, deadline)
+    try:
+        require(read(alarm) == str(deadline))
+        step('SLEEP_20s')
+        count = read(PM / 'wakeup_count')
+        require(deadline - int(read(RTC / 'since_epoch')) >= 18)
+        write(PM / 'wakeup_count', count)
+        with watch:
+            write(PM / 'state', 'freeze')
+        step('RESUMED')
+    finally:
+        if read(alarm) == str(deadline):
+            write(alarm, 0)
+    require(not read(alarm))
+    require(read(md.STATS / 'success') == '1')
+    require(read(md.STATS / 'fail') == '0')
+    require(read(md.LPM / 'suspends') == '1')
+    return ((md.LPM / 'last_entry').read_text(),
+            (md.LPM / 'last_wake').read_text(), 1)
+
+
+def summary(result, *, passive=False):
+    label = 'passive' if passive else 'ready'
     entry = ','.join(result.entry_votes) or 'none'
     wake = ','.join(result.wake_votes) or 'none'
     return (f'{result.modem}\nentry_md {entry}\nwake_md {wake}\n'
             f'slept_ms {result.slept_ms}\n26m_off_ticks {result.clock_ticks}\n'
             f'vcore_off_ticks {result.core_ticks}\ndeepest {int(result.deepest)}'
-            '\nTINUX_RAM_OK ready')
+            f'\nTINUX_RAM_OK {label}')
 
 
 def wait_apu():
@@ -500,7 +512,7 @@ def run():
     if action is False:
         bootloader()
         return
-    require(action is True or action == 'platform')
+    require(action is True or action in ('platform', 'passive'))
     step('unplug USB now')
     for _ in range(90):
         if only('class/usb_role/*/role') == 'none':
@@ -508,9 +520,12 @@ def run():
         time.sleep(1)
     time.sleep(4)
     battery()
-    if action == 'platform':
+    if action in ('platform', 'passive'):
         try:
-            text = platform_trial()
+            if action == 'platform':
+                text = platform_trial()
+            else:
+                text = passive_trial()
         except Exception as exc:
             text = rejection(exc)
         finish(text, detached=True, auto_back=True)
@@ -519,6 +534,27 @@ def run():
         active_trial()
     except Exception as exc:
         finish(rejection(exc), detached=True)
+
+
+def passive_trial():
+    """Keep the original owner and measure one CPU sleep interval."""
+    step('LK_CONTROL')
+    diskless()
+    parameters()
+    unused()
+    battery()
+    require(read(APU) == IDLE)
+    trial = Trial()
+    before = ready.state(trial.fsm(), 'lk-owned', checked=False)
+    first = md.cpu_sample()
+    entry, wake, seq = timed_freeze()
+    kernel_health()
+    after = ready.state(trial.fsm(), 'lk-owned', checked=False)
+    last = md.cpu_sample()
+    md.cpu_deltas(first, last)
+    require(any(last[key][0] > first[key][0] for key in first))
+    result = ready.interval(before, after, entry, wake, seq)
+    return summary(result, passive=True)
 
 
 def platform_trial():
@@ -588,7 +624,8 @@ def finish(text, *, detached=False, auto_back=False):
     try:
         if detached and Path('/return-result').is_file():
             received = return_result(text, deadline)
-            if received and auto_back and Path('/platform-only').is_file():
+            if (received and auto_back and (Path('/platform-only').is_file()
+                                           or Path('/passive-only').is_file())):
                 time.sleep(1)
                 bootloader()
     except Exception:

@@ -228,6 +228,8 @@ boot partition matched the stable image.
 The [audio-node check](docs/network.md#provider-sync-on-the-handset)
 allowed all three idle domains to switch off. The following RAM trial
 restarted after unplugging without a verified sleep result.
+The [platform test](docs/network.md#platform-test-on-the-handset)
+then completed device suspend and resume with CPU sleep excluded.
 Deep sleep and cellular service remain unverified.
 
 The [combined sensor

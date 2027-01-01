@@ -2621,3 +2621,29 @@ The [result reader](../tools/titan2_md_result.py) distinguishes this
 from a residency measurement. Only an acknowledged platform result
 requests an automatic return to Fastboot. Check the physical device
 and port again before any further action.
+
+##### Platform test on the handset
+
+The standard Titan 2 (worldwide TEE V01.00.14) returned the platform
+success marker over USB. The previous console was unavailable. All
+three idle leaf checks passed. The test finished one device suspend
+and resume with no CPU s2idle entries. The return to stock Fastboot
+was automatic and the host independently verified the device and port.
+The modem remained with LK. No calibration or firmware was transferred.
+Only the temporary boot partition changed. The same two stable copies
+are retained across this batch. There was no intervening Debian boot.
+
+##### Passive CPU sleep control
+
+Use `passive_only=True` in the diskless builder to change one variable
+from the platform test. The host selects the distinct `LKRTC` protocol
+with `platform_host(..., passive=True)`. The original provider, PLL
+and battery checks still apply. There is no shipment, helper launch
+or modem command. The kernel and board tree match the platform test.
+The CPU loop is now allowed. Check the test selector is clear, set
+one 20 s RTC alarm and require a fresh CPU s2idle count and matched
+firmware entry and wake records. Check LK ownership on both sides.
+The result separates AP residency from modem sleep, which remains
+unavailable for this control. It cannot establish cellular service.
+Require the result acknowledgement and independently verify Fastboot
+before proceeding. Recover the original boot partition at batch end.

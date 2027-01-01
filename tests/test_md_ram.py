@@ -475,7 +475,13 @@ class PlatformTest(unittest.TestCase):
             self.assertIn(b'platform-only\0', archive)
             self.assertIn(b'return-result\0', archive)
             self.assertNotIn(b'probe-only\0', archive)
-            for mode in ({'platform_only': 1},
+            passive = builder.assemble(*args, passive_only=True)
+            overlay = gzip.decompress(passive[1:])
+            self.assertIn(b'passive-only\0', overlay)
+            self.assertNotIn(b'platform-only\0', overlay)
+            for mode in ({'platform_only': 1}, {'passive_only': 1},
+                         {'passive_only': True, 'platform_only': True},
+                         {'passive_only': True, 'return_result': True},
                          {'platform_only': True, 'return_result': True},
                          {'platform_only': True, 'probe_only': True}):
                 with self.assertRaises(ValueError):
@@ -576,6 +582,62 @@ class PlatformTest(unittest.TestCase):
                      'TINUX_PLATFORM_OK no_cpu_sleep\nTINUX_RAM_OK ready'):
             with self.assertRaises(ValueError):
                 output.validate(text)
+
+    def test_distinct_passive_endpoint(self):
+        from concurrent.futures import ThreadPoolExecutor
+        a, b = socket.socketpair()
+        with a, b, ThreadPoolExecutor(1) as pool:
+            history = []
+            checks = dict.fromkeys(link.STAGES, lambda: None)
+            future = pool.submit(link.platform_device, a.fileno(), self.token,
+                                 checks, lambda: b'0' * 11, passive=True)
+            link.platform_host(b.fileno(), self.token, history.append,
+                               passive=True)
+            self.assertIsNone(future.result(timeout=2))
+            self.assertEqual(history, [b'0' * 11])
+        for action in (b'MDCHK\n', b'PMCHK\n',
+                       b'LKRTC\nLK-OWNED ' + self.token + b'\nSTART\n'):
+            a, b = socket.socketpair()
+            with a, b, self.assertRaises(ValueError):
+                b.sendall(action)
+                b.shutdown(socket.SHUT_WR)
+                link.platform_device(a.fileno(), self.token, checks,
+                                     lambda: b'0' * 11, passive=True)
+
+    def test_passive_does_not_start_modem(self):
+        from test_ready import ENTRY, WAKE, FSM
+        import titan2_md_result as out
+        initial = FSM.replace('terminal on exception: yes',
+                              'power off on exception: no')
+        with (patch.object(pid, 'step'), patch.object(pid, 'diskless'),
+              patch.object(pid, 'kernel_health'), patch.object(pid, 'battery'),
+              patch.object(pid, 'parameters'), patch.object(pid, 'unused'),
+              patch.object(pid, 'read', return_value=pid.IDLE),
+              patch.object(pid.Trial, 'fsm', return_value=initial),
+              patch.object(pid.md, 'cpu_sample') as counters,
+              patch.object(pid, 'timed_freeze', return_value=(ENTRY, WAKE, 9)),
+              patch.object(pid, 'write') as write):
+            first = {(1, 1): (0, 0)}
+            counters.side_effect = [first, first, first, {(1, 1): (1, 0)}]
+            with self.assertRaises(ValueError):
+                pid.passive_trial()
+            text = pid.passive_trial()
+            write.assert_not_called()
+        out.validate(text)
+        self.assertIn('md_sleep_ms unavailable', text)
+        self.assertTrue(text.endswith('TINUX_RAM_OK passive'))
+        for bad in [text.replace('passive', 'ready'),
+                    text.replace('lk-owned', 'ready'),
+                    text.replace('unavailable', '0')]:
+            with self.assertRaises(ValueError):
+                out.validate(bad)
+
+    def test_no_real_freeze_with_test_selected(self):
+        with (patch.object(pid, 'read', return_value='none [platform]'),
+              patch.object(pid, 'write') as write):
+            with self.assertRaises(ValueError):
+                pid.timed_freeze()
+            write.assert_not_called()
 
 
 class PowerAuditTest(unittest.TestCase):

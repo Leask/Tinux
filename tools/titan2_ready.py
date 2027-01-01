@@ -159,13 +159,21 @@ def modem_votes(record: str) -> tuple[str, ...]:
 def result(before: md.Snapshot, after: md.Snapshot, entry: str,
            wake: str, seq: int) -> Result:
     """READY and a returned suspend do not imply any deep residency."""
+    if before.state != 'ready':
+        raise ValueError('modem was not ready')
+    return interval(before, after, entry, wake, seq)
+
+
+def interval(before: md.Snapshot, after: md.Snapshot, entry: str,
+             wake: str, seq: int) -> Result:
+    """Validate the paired firmware records for either explicit profile."""
     def number(key: str) -> int:
         raw = md.field(wake, key)
         if not re.fullmatch('[0-9]{1,10}', raw):
             raise ValueError('invalid low power counter')
         return int(raw)
 
-    if (before.state != 'ready' or seq <= 0
+    if (before.state not in ('lk-owned', 'ready') or seq <= 0
             or md.field(entry, 'seq') != str(seq) or number('seq') != seq
             or md.field(wake, 'bl31_path') != 'suspend'
             or number('abort_reason')):

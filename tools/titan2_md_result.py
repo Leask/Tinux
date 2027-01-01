@@ -13,15 +13,20 @@ from titan2_md_sleep import DEVICE, MD_LINES
 MAX_SIZE = 384
 REQUEST = b'MDRESULT\n'
 REJECT = re.compile(
-    r'TINUX_REJECT (services|start|handshake|READY|alarm|SLEEP_20s|RESUMED|PM_TEST)'
+    r'TINUX_REJECT (services|start|handshake|READY|alarm|SLEEP_20s|'
+    r'RESUMED|PM_TEST|LK_CONTROL)'
     r' line [1-9][0-9]{0,3} errno (?:0|[1-9][0-9]{0,3})')
+PASSIVE = 'md_state lk-owned md_sleep_ms unavailable'
+COUNTERS = (
+    r'entry_md ([a-z0-9,]+)\nwake_md ([a-z0-9,]+)\n'
+    r'slept_ms ([0-9]{1,10})\n26m_off_ticks ([0-9]{1,10})\n'
+    r'vcore_off_ticks ([0-9]{1,10})\ndeepest [01]\n')
+CONTROL = re.compile(PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK passive')
 SUCCESS = re.compile(
     r'md_state ready ccif_request released ccif_wakes [01]\n'
     r'md_entry (?:asleep|awake|unknown) md_sleep_ms '
     r'(?:unavailable|[1-9][0-9]{0,9})\n'
-    r'entry_md ([a-z0-9,]+)\nwake_md ([a-z0-9,]+)\n'
-    r'slept_ms ([0-9]{1,10})\n26m_off_ticks ([0-9]{1,10})\n'
-    r'vcore_off_ticks ([0-9]{1,10})\ndeepest [01]\nTINUX_RAM_OK ready')
+    + COUNTERS + 'TINUX_RAM_OK ready')
 
 
 def d5_masks(line):
@@ -107,7 +112,7 @@ def validate(text):
         for name, value in zip(CHILDREN, pair.groups(), strict=True):
             link.require(value in labels or value in CHILDREN[name])
         return
-    match = SUCCESS.fullmatch(text)
+    match = SUCCESS.fullmatch(text) or CONTROL.fullmatch(text)
     link.require(match is not None)
     for line in match.group(1, 2):
         labels = [] if line == 'none' else line.split(',')

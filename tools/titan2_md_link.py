@@ -139,16 +139,18 @@ def host(fd, token, report, *, rounds=1, shipment=False):
     request_back(fd)
 
 
-# Platform test images accept only this exchange. The report describes
+# Each diagnostic image accepts one fixed exchange. The report describes
 # an uncorrelated retained console and cannot certify the preceding boot.
 HISTORY = re.compile(rb'[01?]{11}')
 
 
-def platform_device(fd, token, checks, history):
+def platform_device(fd, token, checks, history, *, passive=False):
     require(tuple(checks) == STAGES)
-    expect(fd, b'PMCHK\n', 120)
+    require(type(passive) is bool)
+    expect(fd, b'LKRTC\n' if passive else b'PMCHK\n', 120)
     send(fd, b'PM1 ' + hello(token))
-    expect(fd, b'PLATFORM ' + token + b'\n')
+    mode = b'LK-OWNED ' if passive else b'PLATFORM '
+    expect(fd, mode + token + b'\n')
     row = history()
     require(type(row) is bytes and HISTORY.fullmatch(row))
     send(fd, b'OLD ' + row + b'\n')
@@ -156,14 +158,16 @@ def platform_device(fd, token, checks, history):
         send(fd, stage + b'\n')
         check()
         send(fd, b'OK\n')
-    expect(fd, b'TEST\n', 15)
+    expect(fd, b'RTC20\n' if passive else b'TEST\n', 15)
     send(fd, b'UNPLUG\n')
 
 
-def platform_host(fd, token, report):
-    send(fd, b'PMCHK\n')
+def platform_host(fd, token, report, *, passive=False):
+    require(type(passive) is bool)
+    send(fd, b'LKRTC\n' if passive else b'PMCHK\n')
     expect(fd, b'PM1 ' + hello(token))
-    send(fd, b'PLATFORM ' + token + b'\n')
+    mode = b'LK-OWNED ' if passive else b'PLATFORM '
+    send(fd, mode + token + b'\n')
     expect(fd, b'OLD ')
     row = bytes(io(fd, 11, 5))
     require(HISTORY.fullmatch(row))
@@ -172,7 +176,7 @@ def platform_host(fd, token, report):
     for stage in STAGES:
         expect(fd, stage + b'\n')
         expect(fd, b'OK\n', 130 if stage == b'APU' else 10)
-    send(fd, b'TEST\n')
+    send(fd, b'RTC20\n' if passive else b'TEST\n')
     expect(fd, b'UNPLUG\n')
 
 

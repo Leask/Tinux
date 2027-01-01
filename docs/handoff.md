@@ -223,8 +223,10 @@ The [provider sync check](network.md#provider-sync-on-the-handset) passed
 with all three idle leaves off. Both stable readbacks passed. The next
 RAM transfer completed once, followed by a reported restart after
 unplugging. A new RAM receiver cannot supply the missing result.
-Keep the [platform test](network.md#isolating-platform-suspend)
-separate from any active handoff. Preserve the shared parent, display
+The [platform test](network.md#platform-test-on-the-handset) passed
+without CPU sleep. It returned to Fastboot and the retained console
+was unavailable. Use a separate [passive control](network.md#passive-cpu-sleep-control)
+to exercise the CPU loop without the modem handoff. Preserve the shared parent, display
 and clock protections. Require a fresh nonce, matching
 runtime, two verified recovery copies and a new operator decision
 before testing.
