@@ -118,7 +118,19 @@ def readback(disk, rows, log):
     step('UFS_READBACK_OK')
 
 
-def trial(disk, rows, log):
+def profile(mode, cmdline):
+    # The menu and the signed RAM archive must independently agree.
+    require(mode in (b'idle', b'suspend'))
+    suspend = mode == b'suspend'
+    args = [word for word in cmdline.split()
+            if word.startswith('tinux.ufs_suspend')]
+    require(args == (['tinux.ufs_suspend=1'] if suspend else []))
+    return suspend
+
+
+def trial(disk, rows, log, *, suspend=False):
+    require(type(suspend) is bool)
+    path = 'suspend' if suspend else 'idle'
     step('UFS_BEFORE')
     readback(disk, rows, log)
     step('UFS_PM')
@@ -130,8 +142,10 @@ def trial(disk, rows, log):
     check_log(log)
     lab.battery()
     require(read(STATUS) == 'suspended')
+    if suspend:
+        require(read(lab.md.PARAMS / 'suspend_src_all') == 'Y')
     try:
-        entry, wake, seq = lab.measured_freeze(True)
+        entry, wake, seq = lab.measured_freeze(not suspend)
     finally:
         # Even an entry refusal needs a new storage check. Keep its original
         # rejection stage only when the post-check itself passed.
@@ -141,10 +155,16 @@ def trial(disk, rows, log):
         lab.STAGE = prior
     step('UFS_PM')
     after = lab.ready.state(lab.Trial().fsm(), 'lk-owned', checked=False)
-    require(lab.md.field(wake, 'bl31_path') == 'idle')
-    result = lab.ready.interval(before, after, entry, wake, seq, path='idle')
-    detail = 'ufs_ro 80 gpt 5/5 ' + lab.hook_detail(entry, wake)
-    report = lab.summary(result, passive=True, detail=detail, ufs_idle=True)
+    require(lab.md.field(wake, 'bl31_path') == path)
+    result = lab.ready.interval(before, after, entry, wake, seq, path=path)
+    detail = 'ufs_ro 80 gpt 5/5 '
+    if suspend:
+        require(read(lab.md.PARAMS / 'suspend_src_all') == 'Y')
+        detail += (f'bl31_path suspend ufs_26m {lab.ufs_clock(entry)} '
+                   f'{lab.ufs_clock(wake)}')
+    else:
+        detail += lab.hook_detail(entry, wake)
+    report = lab.summary(result, passive=True, detail=detail, ufs_path=path)
     output.validate(report)
     return report
 
@@ -168,6 +188,8 @@ def run():
     health()
     require(read(Path('/tinux-layout')).startswith('board '))
     require(Path('/passive-only').is_file() and Path('/return-result').is_file())
+    suspend = profile(Path('/ufs-profile').read_bytes(),
+                      read(Path('/proc/cmdline')))
     token = Path('/nonce').read_bytes()
     require(re.fullmatch(b'[0-9a-f]{32}', token))
     log = os.open('/dev/kmsg', os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
@@ -175,11 +197,17 @@ def run():
         check_log(log)
         lab.wait_usb()
         with lab.acm_port('Tinux MD RAM') as fd:
-            step('UFS_IDLE_CHECK')
+            step('UFS_SUSPEND_CHECK' if suspend else 'UFS_IDLE_CHECK')
             checks = {b'APU': lab.wait_apu, b'POLICY': lab.parameters,
                       b'RTC': lab.unused, b'MODEM': lab.check_owner,
                       b'HEALTH': health}
-            lab.link.ufs_device(fd, token, checks, lab.previous_console)
+            action = lab.link.ufs_device(
+                fd, token, checks, lab.previous_console, suspend=suspend,
+                latch=lab.previous_step if suspend else None)
+        if action is False:
+            lab.bootloader()
+            return
+        require(action is None)
         step('unplug USB now')
         for _ in range(90):
             if lab.only('class/usb_role/*/role') == 'none':
@@ -188,7 +216,7 @@ def run():
         time.sleep(4)
         lab.battery()
         try:
-            text = trial(disk, rows, log)
+            text = trial(disk, rows, log, suspend=suspend)
         except Exception as exc:
             text = lab.rejection(exc)
     finally:

@@ -161,6 +161,98 @@ class StorageTest(unittest.TestCase):
         self.assertEqual(checks, list(link.STAGES))
         self.assertEqual(history, [b'?' * 11])
 
+    def test_only_matching_profile_can_request_suspend(self):
+        arg = 'tinux.ufs_suspend=1'
+        self.assertTrue(trial.profile(b'suspend', 'noresume ' + arg))
+        self.assertFalse(trial.profile(b'idle', 'noresume'))
+        for mode, cmd in ((b'idle', arg), (b'', ''), (b'other', arg),
+                          (b'suspend', ''), (b'suspend', arg + ' ' + arg),
+                          (b'suspend', 'tinux.ufs_suspend=0')):
+            with self.assertRaises(ValueError):
+                trial.profile(mode, cmd)
+        base = installed_menu()
+        menu_bytes = menu.config(base, ufs_suspend=True)
+        self.assertEqual(menu_bytes.count(b'RAM UFS suspend\n'), 1)
+        self.assertEqual(menu_bytes.count(arg.encode()), 1)
+        self.assertNotIn(b'RAM MD ready', menu_bytes)
+        with self.assertRaises(ValueError):
+            menu.config(base, ufs_suspend=True, ufs_idle=True)
+        with self.assertRaises(ValueError):
+            menu.config(base, ufs_suspend=1)
+
+    def test_default_suspend_source_and_actual_path(self):
+        lab = trial.lab
+        knob = lab.md.PARAMS / 'suspend_src_all'
+
+        def state(key):
+            return {knob: 'Y', trial.STATUS: 'suspended'}[key]
+
+        with (patch.object(trial, 'step'), patch.object(trial, 'check_log'),
+              patch.object(trial, 'suspended'), patch.object(lab, 'battery'),
+              patch.object(lab, 'parameters'), patch.object(lab, 'unused'),
+              patch.object(lab.Trial, 'fsm', return_value=PASSIVE),
+              patch.object(lab, 'measured_freeze') as freeze,
+              patch.object(trial, 'read', return_value='suspended') as read,
+              patch.object(trial, 'readback') as proof,
+              patch.object(lab, 'write') as write):
+            with self.assertRaises(ValueError):
+                trial.trial(None, {}, 0, suspend=True)
+            freeze.assert_not_called()
+            read.side_effect = state
+            freeze.return_value = ENTRY, WAKE, 9
+            proof.reset_mock()
+            text = trial.trial(None, {}, 0, suspend=True)
+            self.assertEqual(proof.call_count, 2)
+            freeze.assert_called_once_with(False)
+            freeze.return_value = ENTRY, IDLE, 9
+            with self.assertRaises(ValueError):
+                trial.trial(None, {}, 0, suspend=True)
+            freeze.side_effect = OSError(16, 'busy')
+            proof.reset_mock()
+            with self.assertRaises(OSError):
+                trial.trial(None, {}, 0, suspend=True)
+            self.assertEqual(proof.call_count, 2)
+            write.assert_not_called()
+        output.validate(text)
+        self.assertTrue(output.UFS_SUSPEND.fullmatch(text))
+        for old, new in [('5/5', '0/5'), ('path suspend', 'path idle'),
+                         ('ufs_suspend', 'ufs_idle'), ('lk-owned', 'ready'),
+                         ('00 00', '00 11')]:
+            with self.assertRaises(ValueError):
+                output.validate(text.replace(old, new))
+
+    def test_usb_paths_are_disjoint(self):
+        for suspend, bad in [(False, b'UFSSP\n'), (True, b'UFSID\n'),
+                             (True, b'LKRTC\n'), (True, b'START\n')]:
+            a, b = socket.socketpair()
+            with a, b, self.assertRaises(ValueError):
+                b.sendall(bad)
+                link.ufs_device(a.fileno(), TOKEN, {}, self.fail,
+                                suspend=suspend)
+        with self.assertRaises(ValueError):
+            link.ufs_greeting(1)
+
+    def test_ufs_diagnostics_never_arm_sleep(self):
+        for diagnose in (True, False):
+            calls = []
+            tasks = {key: lambda k=key: calls.append(k) for key in link.STAGES}
+            history = self.fail if diagnose else lambda: b'0' * 11
+            probe = (lambda: b'0102') if diagnose else self.fail
+            a, b = socket.socketpair()
+            with ThreadPoolExecutor(1) as worker, a, b:
+                future = worker.submit(link.ufs_device, a.fileno(), TOKEN,
+                                       tasks, history, suspend=True, latch=probe)
+                if diagnose:
+                    self.assertEqual(link.ufs_latch_host(b.fileno(), TOKEN),
+                                     (1, 2))
+                    self.assertIs(future.result(timeout=3), False)
+                    self.assertEqual(calls, [b'APU', b'HEALTH'])
+                else:
+                    link.ufs_host(b.fileno(), TOKEN, lambda row: None,
+                                  suspend=True)
+                    self.assertIsNone(future.result(timeout=3))
+                    self.assertEqual(calls, list(link.STAGES))
+
     def test_explicit_menu(self):
         base = installed_menu()
         normal = menu.config(base)

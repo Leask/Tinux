@@ -28,6 +28,9 @@ CONTROL = re.compile(
 RETENTION = re.compile(
     'ufs_ro 80 gpt 5/5 hook_only bl31_path idle' + UFS
     + PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK ufs_idle')
+UFS_SUSPEND = re.compile(
+    'ufs_ro 80 gpt 5/5 bl31_path suspend' + UFS
+    + PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK ufs_suspend')
 READY = (
     r'md_state ready ccif_request released ccif_wakes [01]\n'
     r'md_entry (?:asleep|awake|unknown) md_sleep_ms '
@@ -121,7 +124,8 @@ def validate(text):
             link.require(value in labels or value in CHILDREN[name])
         return
     match = (SUCCESS.fullmatch(text) or CONTROL.fullmatch(text)
-             or READY_IDLE.fullmatch(text) or RETENTION.fullmatch(text))
+             or READY_IDLE.fullmatch(text) or RETENTION.fullmatch(text)
+             or UFS_SUSPEND.fullmatch(text))
     link.require(match is not None)
     for line in match.group(1, 2):
         labels = [] if line == 'none' else line.split(',')

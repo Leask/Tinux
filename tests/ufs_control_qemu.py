@@ -41,20 +41,32 @@ try:
     with cpu_profile(True):
         require(read(md.PARAMS/'suspend_src_all') == 'N')
     require(read(md.PARAMS/'suspend_src_all') == 'Y')
-    m, s = os.openpty()
-    tty.setraw(s)
-    if not os.fork():
+    with cpu_profile(False):
+        require(read(md.PARAMS/'suspend_src_all') == 'Y')
+    require(control.profile(b'suspend', 'tinux.ufs_suspend=1'))
+    for mode in ('idle', 'suspend', 'latch'):
+        m, s = os.openpty()
+        tty.setraw(s)
+        if not os.fork():
+            os.close(s)
+            flags = []
+            if mode == 'latch':
+                require(link.ufs_latch_host(m, b'0'*32) == (1, 2))
+            else:
+                link.ufs_host(m, b'0'*32, flags.append,
+                              suspend=(mode == 'suspend'))
+                require(flags == [b'0'*11])
+            time.sleep(.2)
+            os._exit(0)
+        os.close(m)
+        action = link.ufs_device(
+            s, b'0'*32, dict.fromkeys(link.STAGES, kernel_health),
+            lambda: b'0'*11, suspend=(mode != 'idle'),
+            latch=(lambda: b'0102') if mode != 'idle' else None)
+        require(action is (False if mode == 'latch' else None))
+        require(os.wait()[1] == 0)
         os.close(s)
-        flags = []
-        link.ufs_host(m, b'0'*32, flags.append)
-        require(flags == [b'0'*11])
-        time.sleep(.2)
-        os._exit(0)
-    os.close(m)
-    link.ufs_device(s, b'0'*32, dict.fromkeys(link.STAGES, kernel_health),
-                    lambda: b'0'*11)
-    require(os.wait()[1] == 0)
-    os.close(s)
+    print('TINUX_UFS_SUSPEND_PROTOCOL_OK', flush=True)
     print('TINUX_UFS_PROTOCOL_OK', flush=True)
     disk, rows = control.inventory()
     log = os.open('/dev/kmsg', os.O_RDONLY | os.O_NONBLOCK)
@@ -130,7 +142,8 @@ def replay(args, folder, cpus):
     for path, digest in hashes.items():
         require(sha256(path.read_bytes()).digest() == digest, 'media changed')
     lines = log.read_bytes().splitlines()
-    for marker in (b'TINUX_UFS_PROTOCOL_OK', b'TINUX_UFS_MISMATCH_REJECTED',
+    for marker in (b'TINUX_UFS_PROTOCOL_OK', b'TINUX_UFS_SUSPEND_PROTOCOL_OK',
+                   b'TINUX_UFS_MISMATCH_REJECTED',
                    b'TINUX_UFS_REPLAY_OK'):
         require(lines.count(marker) == 1, 'missing guest evidence')
     require(lines.count(b'TINUX_UFS_OK disks=3 partitions=77 ro=80') == 5,

@@ -56,7 +56,9 @@ def profiles(verified_initrd):
     return layout, gpt
 
 
-def assemble(runtime, bootstrap, guard, verified_initrd, nonce):
+def assemble(runtime, bootstrap, guard, verified_initrd, nonce, *,
+             suspend=False):
+    require(type(suspend) is bool)
     require(sha256(bootstrap).hexdigest() == BOOTSTRAP)
     require(sha256(guard).hexdigest() == GUARD)
     require(re.fullmatch(b'[0-9a-f]{32}', nonce))
@@ -68,6 +70,7 @@ def assemble(runtime, bootstrap, guard, verified_initrd, nonce):
     files.put('tinux-gpt', gpt)
     files.put('nonce', nonce)
     files.put('passive-only')
+    files.put('ufs-profile', b'suspend' if suspend else b'idle')
     files.put('return-result')
     for module in ('md_bundle', 'ready', 'md_sleep', 'md_link', 'md_pid1',
                    'md_names', 'md_result'):

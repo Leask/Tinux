@@ -1215,3 +1215,42 @@ sets of direct reads. A mismatched digest was rejected. Host traces
 and disk hashes showed no media writes. The actual lab archive also
 rejected both non-board guests. These guests cannot validate the
 handset's power transitions or wake behaviour.
+
+#### UFS idle on the handset
+
+The passive trial with the Serlk UFS host enabled returned on the
+BL31 `idle` path after 19,249 ms. All 80 block nodes were read-only
+and the five direct GPT reads matched before and after the interval.
+The host collected the result and verified the original Fastboot
+device, port and A slot after the automatic return.
+
+| LK-owned modem, idle path | Without UFS driver | With UFS retention |
+| --- | --- | --- |
+| Elapsed ms | 19,026 | 19,249 |
+| UFS 26 MHz honoured / masked at entry | 1 / 0 | 0 / 0 |
+| UFS 26 MHz honoured / masked at wake | 1 / 0 | 0 / 0 |
+| MD 26 MHz and Vcore honoured at both samples | Yes | Yes |
+| 26 MHz off ticks, Vcore off ticks, deepest | 0, 0, 0 | 0, 0, 0 |
+
+The samples show the UFS request clearing without changing its mask.
+They cannot establish which hardware kept resources on throughout
+the interval. LK retained modem ownership. No payload was transferred.
+
+#### UFS system suspend comparison
+
+The distinct `RAM UFS suspend` entry keeps the same UFS kernel and DT.
+It requires an explicit agreement between the command line and archive,
+a different USB greeting and an unchanged Serlk `suspend_src_all=Y`.
+Leave the selector alone for the one freeze attempt. Verify `bl31_path
+suspend` in the actual wake record. A return on the idle path is a
+rejection. Even a matched suspend record needs separate residency
+evidence from the two firmware off counters and `deepest`.
+
+The earlier diskless passive attempt restarted after unplugging.
+There was no paired wake record proving where it stopped. If another
+attempt restarts, stop the test. With separate operator agreement, the
+same image supports a diagnostic boot using `ufs_latch_host`. It can
+only read the [SPM step](network.md#reading-the-spm-probe-after-a-restart)
+and request Fastboot. The measurement may be missing or stale. Do not
+re-arm the alarm or infer causality from a step alone. Single- and
+four-CPU synthetic guests tested both USB paths and the storage reader.

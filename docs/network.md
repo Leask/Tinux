@@ -2779,3 +2779,9 @@ with LK throughout. Its USB entry requires a separate `UFSID` exchange
 before the existing passive checks. It has no calibration transfer or
 modem start command. The default diskless lab still rejects an enabled
 UFS controller. Keep READY testing separate from this comparison.
+
+The [handset UFS idle run](power.md#ufs-idle-on-the-handset) cleared
+the UFS vote at both boundaries. The honoured modem labels still
+included apsrc, ddren, emi, infra, 26m, 26m1, vcore and vrf18.
+The separate system-suspend check uses `UFSSP`. It also retains LK
+ownership and excludes calibration transfer and modem start.

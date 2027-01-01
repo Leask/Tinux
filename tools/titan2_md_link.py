@@ -164,17 +164,37 @@ def latch_host(fd, token):
     return divmod(int(code, 16), 256)
 
 
-def ufs_host(fd, token, report):
+def ufs_greeting(suspend):
+    require(type(suspend) is bool)
+    if suspend:
+        return b'UFSSP\n', b'UFS2 '
+    return b'UFSID\n', b'UFS1 '
+
+
+def ufs_connect(fd, token, suspend):
+    command, reply = ufs_greeting(suspend)
+    send(fd, command)
+    expect(fd, reply + hello(token))
+
+
+def ufs_host(fd, token, report, *, suspend=False):
     # Never let a diskless LKRTC sender arm the storage comparison.
-    send(fd, b'UFSID\n')
-    expect(fd, b'UFS1 ' + hello(token))
+    ufs_connect(fd, token, suspend)
     return platform_host(fd, token, report, passive=True)
 
 
-def ufs_device(fd, token, checks, history):
-    expect(fd, b'UFSID\n', 120)
-    send(fd, b'UFS1 ' + hello(token))
-    platform_device(fd, token, checks, history, passive=True)
+def ufs_latch_host(fd, token):
+    # On a separate diagnostic boot only. Never request an interval.
+    ufs_connect(fd, token, True)
+    return latch_host(fd, token)
+
+
+def ufs_device(fd, token, checks, history, *, suspend=False, latch=None):
+    command, reply = ufs_greeting(suspend)
+    require(latch is None or suspend)
+    expect(fd, command, 120)
+    send(fd, reply + hello(token))
+    return platform_device(fd, token, checks, history, passive=True, latch=latch)
 
 
 def platform_device(fd, token, checks, history, *, passive=False, latch=None):

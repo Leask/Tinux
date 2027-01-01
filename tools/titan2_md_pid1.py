@@ -529,11 +529,11 @@ def timed_freeze():
             (md.LPM / 'last_wake').read_text(), 1)
 
 
-def summary(result, *, passive=False, detail='', ufs_idle=False):
+def summary(result, *, passive=False, detail='', ufs_path=None):
     label = 'passive' if passive else 'ready'
-    if ufs_idle:
-        require(passive and detail)
-        label = 'ufs_idle'
+    if ufs_path is not None:
+        require(passive and detail and ufs_path in ('idle', 'suspend'))
+        label = 'ufs_' + ufs_path
     elif detail and not passive:
         label = 'ready_idle'
     prefix = detail + '\n' if detail else ''
