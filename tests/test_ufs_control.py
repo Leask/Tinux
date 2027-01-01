@@ -338,17 +338,122 @@ class StorageTest(unittest.TestCase):
             (domain / 'devices').write_text(gpu.name + '\n')
             (domain / 'sub_domains').write_text('')
             with patch.object(trial.lab, 'SYS', root):
-                self.assertEqual(trial.gpu_status(), b'1111')
+                self.assertEqual(trial.lab.gpu_status(), b'1111')
                 status.write_text('active\n')
-                self.assertEqual(trial.gpu_status(), b'1011')
+                self.assertEqual(trial.lab.gpu_status(), b'1011')
                 (domain / 'current_state').write_text('on\n')
-                self.assertEqual(trial.gpu_status(), b'1010')
+                self.assertEqual(trial.lab.gpu_status(), b'1010')
                 (domain / 'devices').write_text('unknown\n')
-                self.assertEqual(trial.gpu_status(), b'1000')
+                self.assertEqual(trial.lab.gpu_status(), b'1000')
                 (gpu / 'driver').unlink()
-                self.assertEqual(trial.gpu_status(), b'0000')
+                self.assertEqual(trial.lab.gpu_status(), b'0000')
                 status.unlink()
-                self.assertEqual(trial.gpu_status(), b'0???')
+                self.assertEqual(trial.lab.gpu_status(), b'0???')
+
+    def test_ready_gpu_isolation(self):
+        for opt in ('ufs_serial', 'ufs_gpu', 'ufs_idle', 'ufs_handoff',
+                    'ufs_suspend', 'ufs_platform'):
+            with self.assertRaises(ValueError):
+                menu.config(installed_menu(), ready_gpu=True, **{opt: True})
+        entry = menu.config(installed_menu(), ready_gpu=True)
+        self.assertIn(b'MENU LABEL RAM MD gpu\n', entry)
+        self.assertIn(b'tinux.md_gpu=1', entry)
+        self.assertNotIn(b'tinux.ufs=', entry.split(b'LABEL md\n')[1])
+        lab = trial.lab
+        with self.assertRaises(ValueError):
+            lab.Trial(ready_gpu=True, ready_idle=True)
+        with (patch.object(lab, 'read', return_value='tinux.md_gpu=1') as read,
+              patch.object(Path, 'is_file', return_value=True) as marker,
+              patch.object(Path, 'exists', return_value=False) as other):
+            self.assertTrue(lab.gpu_profile())
+            other.return_value = True
+            with self.assertRaises(ValueError):
+                lab.gpu_profile()
+            other.return_value = False
+            read.return_value = 'tinux.md_gpu=1 tinux.md_gpu=1'
+            with self.assertRaises(ValueError):
+                lab.gpu_profile()
+            read.return_value = 'tinux.md_gpu=1'
+            marker.return_value = False
+            with self.assertRaises(ValueError):
+                lab.gpu_profile()
+
+    def test_ready_gpu_after_resume(self):
+        lab = trial.lab
+        with (patch.object(lab, 'gpu_profile', return_value=True),
+              patch.object(lab, 'gpu_status', side_effect=[
+                  b'0111', b'1111', b'1110', b'1111', b'1111']),
+              patch.object(lab, 'serial_suspend',
+                           return_value=(ENTRY, WAKE, 1, 6)) as freeze,
+              patch.object(lab, 'ufs_clock', return_value='10')):
+            def started():
+                device = lab.Trial(ready_gpu=True)
+                device.attempted = True
+                return device
+
+            with self.assertRaises(ValueError):
+                lab.Trial(ready_gpu=True).suspend_gpu()
+            with self.assertRaises(ValueError):
+                started().suspend_gpu()
+            freeze.assert_not_called()
+            with self.assertRaises(ValueError):
+                started().suspend_gpu()
+            self.assertEqual(freeze.call_count, 1)
+            t = started()
+            self.assertEqual(t.suspend_gpu(), (ENTRY, WAKE, 1))
+            self.assertTrue(t.returned)
+            with self.assertRaises(ValueError):
+                t.suspend_gpu()
+            sample = lab.ready.Result(
+                'md_state ready ccif_request released ccif_wakes 0\n'
+                'md_entry awake md_sleep_ms unavailable', 19000,
+                0, 0, False, (), ())
+            text = lab.summary(sample, detail=t.detail, ready_gpu=True)
+            output.validate(text)
+            output.validate_ready_gpu(text)
+            self.assertTrue(output.READY_GPU.fullmatch(text))
+            with self.assertRaises(ValueError):
+                output.validate_ready_gpu(lab.summary(sample))
+            with self.assertRaises(ValueError):
+                output.collect(-1, TOKEN, ready_gpu=True, ufs_mode='gpu')
+            self.assertFalse(output.READY_IDLE.fullmatch(text))
+            self.assertFalse(output.SUCCESS.fullmatch(text))
+            with self.assertRaises(ValueError):
+                output.validate_ufs(text, 'gpu')
+            for old, new in [('80ff', '0000'), ('gpu_pm 1111', 'gpu_pm 0111'),
+                             ('cpu 6', 'cpu 8'), ('ready_gpu', 'ready')]:
+                with self.assertRaises(ValueError):
+                    output.validate(text.replace(old, new))
+
+    def test_ready_gpu_two_rounds(self):
+        for count in (1, 2):
+            seen = []
+            tasks = dict.fromkeys(link.STAGES, lambda: None)
+            a, b = socket.socketpair()
+            with a, b, ThreadPoolExecutor(max_workers=1) as worker:
+                result = worker.submit(link.device, a.fileno(), TOKEN, tasks,
+                                       ready_gpu=True)
+                link.ready_gpu_host(b.fileno(), TOKEN)
+                link.host(b.fileno(), TOKEN, seen.append, rounds=count,
+                          shipment=True)
+                if count == 1:
+                    with self.assertRaises(ValueError):
+                        result.result()
+                else:
+                    self.assertIs(result.result(), True)
+                self.assertEqual(len(seen), count * len(link.STAGES))
+
+    def test_gpu_prefix_is_separate(self):
+        a, b = socket.socketpair()
+        with a, b, ThreadPoolExecutor(max_workers=1) as worker:
+            future = worker.submit(link.ready_gpu_device, a.fileno(), TOKEN)
+            link.ready_gpu_host(b.fileno(), TOKEN)
+            future.result()
+        for bad in (b'MDCHK\n', b'UFSGP\n', b'START\n'):
+            a, b = socket.socketpair()
+            with a, b, self.assertRaises(ValueError):
+                b.sendall(bad)
+                link.ready_gpu_device(a.fileno(), TOKEN)
 
     def test_gpu_profile(self):
         entry = menu.config(installed_menu(), ufs_gpu=True)
@@ -390,24 +495,24 @@ class StorageTest(unittest.TestCase):
         first = {(n, 5): (2, 0) for n in range(8)}
         last = {(n, 5): (3, 0) for n in range(8)}
         wake = WAKE + 'bl31_entry 0x580ff001\n'
-        self.assertEqual(trial.handoff_cpu(wake, first, last), 5)
+        self.assertEqual(trial.lab.handoff_cpu(wake, first, last), 5)
         for bad in (WAKE, wake + wake, wake.replace('suspend', 'idle'),
                     wake.replace('80ff', '00ff'), wake.replace('58', '88')):
             with self.assertRaises(ValueError):
-                trial.handoff_cpu(bad, first, last)
+                trial.lab.handoff_cpu(bad, first, last)
         with self.assertRaises(ValueError):
-            trial.handoff_cpu(wake, first, {**last, (7, 5): (2, 0)})
+            trial.lab.handoff_cpu(wake, first, {**last, (7, 5): (2, 0)})
 
     def test_serial_restores_after_failure(self):
         lab = trial.lab
-        with (patch.object(trial, 'read', return_value='1') as read,
+        with (patch.object(lab, 'read', return_value='1') as read,
               patch.object(lab, 'write') as write):
-            with self.assertRaises(ValueError), trial.serial_callbacks():
+            with self.assertRaises(ValueError), trial.lab.serial_callbacks():
                 self.fail('failed write was ignored')
             self.assertEqual([c.args[1] for c in write.call_args_list], [0, 1])
             write.reset_mock()
             read.return_value = '0'
-            with self.assertRaises(ValueError), trial.serial_callbacks():
+            with self.assertRaises(ValueError), trial.lab.serial_callbacks():
                 self.fail('not an async baseline')
             write.assert_not_called()
 
@@ -475,12 +580,13 @@ class StorageTest(unittest.TestCase):
                   first, last, first, last, first, last, first]),
               patch.object(md, 'differences', return_value=[]),
               patch.object(trial, 'read', side_effect=settings.__getitem__),
+              patch.object(lab, 'read', side_effect=settings.__getitem__),
               patch.object(trial, 'readback') as proof,
               patch.object(lab, 'write', side_effect=set_value)):
             text = trial.trial(None, {}, 0, serial=True)
             self.assertEqual(proof.call_count, 2)
             self.assertEqual(history, [0, 1])
-            with patch.object(trial, 'gpu_status', side_effect=[
+            with patch.object(lab, 'gpu_status', side_effect=[
                     b'1110', b'1111', b'1110', b'1111', b'1111']):
                 with self.assertRaises(ValueError):
                     trial.trial(None, {}, 0, gpu=True)

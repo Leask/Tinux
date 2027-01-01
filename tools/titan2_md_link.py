@@ -68,9 +68,12 @@ def back(fd):
     return False
 
 
-def device(fd, token, checks, report=None):
+def device(fd, token, checks, report=None, *, ready_gpu=False):
     """Only a complete successful pass can reach the shipment protocol."""
     require(tuple(checks) == STAGES)
+    require(type(ready_gpu) is bool)
+    if ready_gpu:
+        ready_gpu_device(fd, token)
     expect(fd, b'MDCHK\n', 120)
     send(fd, hello(token))
     expect(fd, b'CHECK ' + token + b'\n')
@@ -95,9 +98,11 @@ def device(fd, token, checks, report=None):
             send(fd, b'OK\n')
         action = io(fd, 6, 15)
         if action == b'START\n':
+            require(not ready_gpu or number == 1)
             return True
         if action == b'BACK!\n':
             return back(fd)
+        require(not ready_gpu or number == 0)
         require(action == b'AGAIN\n' and number + 1 < ROUNDS)
     raise ValueError('pass limit')
 
@@ -214,6 +219,17 @@ def handoff_host(fd, token):
 # Only the GPU comparison may request an interval after this exchange.
 # Panthor bound, runtime suspended, single GPU consumer, domain off-0.
 GPU_IDLE = b'1111'
+
+
+def ready_gpu_device(fd, token):
+    """Separate diskless READY from all passive GPU and legacy MD trials."""
+    expect(fd, b'MDGPU\n', 120)
+    send(fd, b'GPM1 ' + hello(token))
+
+
+def ready_gpu_host(fd, token):
+    send(fd, b'MDGPU\n')
+    expect(fd, b'GPM1 ' + hello(token))
 
 
 def gpu_device(fd, token, checks, snapshot):

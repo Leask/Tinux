@@ -2799,7 +2799,7 @@ The [UFS platform trial](power.md#ufs-platform-check-on-the-handset)
 used `UFSPL` without a modem payload or RTC alarm. It returned
 `TINUX_UFS_PLATFORM_OK no_cpu_sleep`. The host confirmed Fastboot
 on the original port and slot. For subsequent UFS runs, pass the
-selected `ufs_mode` (`idle`, `suspend` or `platform`) to
+selected `ufs_mode` (`idle`, `suspend`, `platform`, `serial` or `gpu`) to
 [collect](../tools/titan2_md_result.py) to check the success marker
 or permitted rejection stage before sending the USB acknowledgement.
 Replay of the handset idle and platform results passed only in their
@@ -2810,3 +2810,40 @@ uses a separate `UFSSR` greeting and `UFS4` reply before the passive
 RTC exchange. Select `serial=True` on the host and `ufs_mode='serial'`
 in the collector. A timed report for another mode cannot acknowledge
 this trial. There is no payload or radio command.
+
+The wired `UFSHP` probe returns a fixed boot snapshot and acknowledges
+only a return to Fastboot. The `UFSGP` comparison uses a separate
+greeting and an explicit GPU idle check before the RTC exchange.
+Select `ufs_mode='gpu'` to validate its return. The [handset result](power.md#panthor-and-ufs-on-the-handset)
+confirmed a BL31 suspend with no UFS 26 MHz vote at either endpoint.
+The modem requests were the same as the LK idle control.
+
+##### Diskless Panthor comparison
+
+The offline `--diskless-panthor` build takes the verified local Mali
+firmware as its final argument. The MT6878 UFS controller remains
+disabled in the diskless tree and there is no Linux UFS host driver.
+The earlier `RAM UFS gpu` build must never accept a modem transfer.
+A kernel with a storage driver, an enabled UFS node or a live data
+path is outside the scope of the READY experiment.
+
+Build the RAM archive with `ready_gpu=True` and `return_result=True`.
+Select the same exclusive option in the menu builder. This adds a
+manual `RAM MD gpu` entry with a separate kernel pin, archive marker
+and command line. The host checks the new `MDGPU` greeting against
+the expected image token before entering the two existing rounds
+of policy checks. Each round requires the native GPU driver to have
+suspended its only domain consumer. The checks run again before the
+modem start and around one synchronous device suspend.
+
+The result must correlate HS2, helper and queue liveness, CCIF
+release, eight state 5 callbacks, BL31 suspend state 0x80ff, modem
+sleep evidence and both boundary samples of the UFS request.
+`TINUX_RAM_OK ready_gpu` is distinct from READY idle, LK control and
+the storage comparison. The CPU interval cannot substitute for modem
+sleep time. With no Linux UFS owner, the storage clock request may
+remain set. Never infer an integrated UFS and modem result by
+combining observations from different boots.
+
+Offline replay uses synthetic inputs. A physical transfer, modem
+start or radio activity requires a separate attended decision.

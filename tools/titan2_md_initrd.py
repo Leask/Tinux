@@ -19,7 +19,7 @@ def assemble(runtime: bytes, bootstrap: bytes, reference: bytes,
              nonce: bytes, *, return_result: bool = False,
              probe_only: bool = False, platform_only: bool = False,
              passive_only: bool = False, idle_control: bool = False,
-             ready_idle: bool = False) -> bytes:
+             ready_idle: bool = False, ready_gpu: bool = False) -> bytes:
     """Package a verified launcher. Include only the digest and token as pins."""
     if (sha256(bootstrap).hexdigest() != BOOTSTRAP or
             sha256(runtime).hexdigest() != RUNTIME or
@@ -33,7 +33,12 @@ def assemble(runtime: bytes, bootstrap: bytes, reference: bytes,
         raise ValueError('idle comparison requires a passive-only image')
     if type(ready_idle) is not bool or (ready_idle and not return_result):
         raise ValueError('READY idle requires the active result protocol')
+    if type(ready_gpu) is not bool or (ready_gpu and (
+            ready_idle or not return_result)):
+        raise ValueError('READY GPU requires an exclusive active result')
     files = Archive()
+    if ready_gpu:
+        files.put('ready-gpu')
     if ready_idle:
         files.put('ready-idle')
     if idle_control:

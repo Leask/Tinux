@@ -110,8 +110,27 @@ def check_platform(config):
     return dt
 
 
+READY_GPU_CONFIG = '3604821872883eb2ef8698ffbe559bc2cd470d465e020fc79355074df48efbc0'
+
+
+def gpu_profile():
+    selected = Path('/ready-gpu').is_file()
+    options = [opt for opt in read(Path('/proc/cmdline')).split()
+               if opt.startswith('tinux.md_gpu')]
+    require(options == (['tinux.md_gpu=1'] if selected else []))
+    if selected:
+        require(Path('/return-result').is_file())
+        for other in ('ready-idle', 'probe-only', 'passive-only',
+                      'platform-only', 'idle-control'):
+            require(not (Path('/') / other).exists())
+    return selected
+
+
 def diskless():
-    check_isolation(check_platform(CONFIG))
+    selected = Path('/ready-gpu').is_file()
+    config = READY_GPU_CONFIG if selected else CONFIG
+    check_isolation(check_platform(config))
+    require(gpu_profile() == selected)
     require(not list(SYS.glob('module/ufs*')))
     require(all(p.name.startswith(('loop', 'ram', 'zram'))
                 for p in (SYS / 'block').iterdir()))
@@ -218,6 +237,9 @@ def multimedia_idle(dt):
 
 def parameters():
     multimedia_idle(Path('/proc/device-tree'))
+    if Path('/ready-gpu').is_file():
+        require(gpu_profile() and gpu_status() == link.GPU_IDLE)
+        require(not md.differences())
     for key in ('power_ctrl', 'runtime_data'):
         require(read(PARAMS / key) == 'Y')
     for key in ('data', 'exception_off', 'wwan_ports', 'ccif_clk_hold',
@@ -402,7 +424,8 @@ def usb():
                 return False
             require(result is None)
             return 'passive'
-        shipment = link.device(fd, token, checks, step)
+        shipment = link.device(fd, token, checks, step,
+                               ready_gpu=gpu_profile())
         if shipment:
             receive(fd, token, digest)
     return shipment
@@ -456,7 +479,9 @@ def unused():
 class Trial:
     checked = False
 
-    def __init__(self, *, ready_idle=False):
+    def __init__(self, *, ready_idle=False, ready_gpu=False):
+        require(not (ready_idle and ready_gpu))
+        self.ready_gpu = ready_gpu
         self.ready_idle = ready_idle
         self.detail = ''
         self.attempted = False
@@ -490,6 +515,8 @@ class Trial:
         ready.state(self.fsm(), 'ready', checked=False)
         ready.ports(self.queues(), fresh=False, checked=False)
         self.pair.check()
+        if self.ready_gpu:
+            return self.suspend_gpu()
         if self.ready_idle:
             interval = measured_freeze(True)
             self.detail = hook_detail(*interval[:2])
@@ -497,6 +524,16 @@ class Trial:
             interval = timed_freeze()
         self.returned = True
         return interval
+
+    def suspend_gpu(self):
+        require(self.ready_gpu and self.attempted and not self.returned)
+        require(gpu_profile() and gpu_status() == link.GPU_IDLE)
+        self.returned = True
+        entry, wake, seq, cpu = serial_suspend()
+        require(gpu_status() == link.GPU_IDLE)
+        self.detail = (f'gpu_pm 1111 s5 ff cpu {cpu} state 80ff '
+                       f'ufs_26m {ufs_clock(entry)} {ufs_clock(wake)}')
+        return entry, wake, seq
 
 
 def timed_freeze(*, serial=False):
@@ -533,9 +570,13 @@ def timed_freeze(*, serial=False):
             (md.LPM / 'last_wake').read_text(), 1)
 
 
-def summary(result, *, passive=False, detail='', ufs_path=None):
+def summary(result, *, passive=False, detail='', ufs_path=None,
+            ready_gpu=False):
     label = 'passive' if passive else 'ready'
-    if ufs_path is not None:
+    if ready_gpu:
+        require(not passive and detail and ufs_path is None)
+        label = 'ready_gpu'
+    elif ufs_path is not None:
         require(passive and detail and ufs_path in (
             'idle', 'suspend', 'serial', 'gpu'))
         label = 'ufs_' + ufs_path
@@ -707,14 +748,78 @@ def platform_freeze():
     battery()
 
 
+@contextmanager
+def serial_callbacks():
+    """Serlk t2-pmtest ordering for one RAM trial. Restore on refusal too."""
+    knob = PM / 'pm_async'
+    require(read(knob) == '1')
+    try:
+        write(knob, 0)
+        require(read(knob) == '0')
+        yield
+        require(read(knob) == '0')
+    finally:
+        write(knob, 1)
+        require(read(knob) == '1')
+
+
+def handoff_cpu(wake, first, last):
+    """Correlate Linux callbacks with the independent LPM SYSRAM record."""
+    require(md.field(wake, 'bl31_path') == 'suspend')
+    raw = md.field(wake, 'bl31_entry')
+    require(re.fullmatch('0x[0-9a-f]{8}', raw))
+    word = int(raw, 16)
+    cpu = word >> 28
+    require(cpu < 8 and ((word >> 12) & 0xffff) == 0x80ff)
+    md.cpu_deltas(first, last)
+    for index in range(8):
+        key = index, 5
+        require(key in first and last[key][0] > first[key][0])
+    return cpu
+
+
+def serial_suspend():
+    """Leave Serlk's all-CPU source and PLL refusal enabled throughout."""
+    require(not md.differences())
+    require('mem' in read(PM / 'state').split())
+    first = md.cpu_sample()
+    require(all((cpu, 5) in first for cpu in range(8)))
+    with serial_callbacks():
+        entry, wake, seq = timed_freeze(serial=True)
+    kernel_health()
+    require(not md.differences())
+    cpu = handoff_cpu(wake, first, md.cpu_sample())
+    return entry, wake, seq, cpu
+
+
+def gpu_status():
+    """No GPU MMIO or clock reads. Only the native driver can idle MFG."""
+    gpu = SYS / 'bus/platform/devices/13000000.gpu'
+    domain = SYS / 'kernel/debug/pm_genpd/13c3fd1c.power-controller'
+    flags = ['?'] * 4
+    try:
+        driver = gpu / 'driver'
+        flags[0] = str(int(driver.is_symlink() and
+                           driver.resolve(strict=True).name == 'panthor'))
+        flags[1] = str(int(read(gpu / 'power/runtime_status') == 'suspended'))
+        devices = read(domain / 'devices').splitlines()
+        flags[2] = str(int(devices == [gpu.name]))
+        flags[3] = str(int(leaf_flags(domain) == 4))
+    except (OSError, UnicodeError):
+        pass
+    return ''.join(flags).encode('ascii')
+
+
 def active_trial():
     step('services')
-    trial = Trial(ready_idle=Path('/ready-idle').is_file())
+    trial = Trial(ready_idle=Path('/ready-idle').is_file(),
+                  ready_gpu=gpu_profile())
     with helpers() as pair:
         trial.pair = pair
         result = ready.trial(trial, pair, ready_idle=trial.ready_idle)
         # Let both servers continue servicing requests until system shutdown.
-        finish(summary(result, detail=trial.detail), detached=True)
+        finish(summary(result, detail=trial.detail, ready_gpu=trial.ready_gpu),
+               detached=True)
 
 
 def return_result(text, deadline):

@@ -55,6 +55,8 @@ READY = (
     r'(?:unavailable|[1-9][0-9]{0,9})\n'
     + COUNTERS + 'TINUX_RAM_OK ready')
 SUCCESS = re.compile(READY)
+READY_GPU = re.compile(r'gpu_pm 1111 s5 ff cpu [0-7] state 80ff' + UFS
+                       + READY + '_gpu')
 READY_IDLE = re.compile('hook_only bl31_path idle' + UFS + READY + '_idle')
 
 
@@ -142,7 +144,8 @@ def validate(text):
             link.require(value in labels or value in CHILDREN[name])
         return
     match = (SUCCESS.fullmatch(text) or CONTROL.fullmatch(text)
-             or READY_IDLE.fullmatch(text) or RETENTION.fullmatch(text)
+             or READY_IDLE.fullmatch(text) or READY_GPU.fullmatch(text)
+             or RETENTION.fullmatch(text)
              or UFS_SUSPEND.fullmatch(text) or UFS_SERIAL.fullmatch(text)
              or UFS_GPU.fullmatch(text))
     link.require(match is not None)
@@ -207,8 +210,20 @@ def validate_ufs(text, mode):
         link.require(UFS_MODES[mode].fullmatch(text) is not None)
 
 
-def collect(fd, token, *, ufs_mode=None):
+def validate_ready_gpu(text):
+    validate(text)
+    refused = REJECT.fullmatch(text.partition('\n')[0])
+    if refused:
+        link.require(refused[1] in ('services', 'start', 'handshake', 'READY',
+                                    'alarm', 'SLEEP_20s', 'RESUMED'))
+    else:
+        link.require(READY_GPU.fullmatch(text) is not None)
+
+
+def collect(fd, token, *, ufs_mode=None, ready_gpu=False):
     """Caller must verify the physical port and open an exclusive raw fd."""
+    link.require(type(ready_gpu) is bool and not (
+        ready_gpu and ufs_mode is not None))
     if ufs_mode is not None:
         link.require(type(ufs_mode) is str and ufs_mode in UFS_MODES)
     header = greeting(token)
@@ -220,8 +235,11 @@ def collect(fd, token, *, ufs_mode=None):
     data = link.io(fd, size, 5)
     link.require(data.isascii())
     text = data.decode('ascii')
-    if ufs_mode is None:
+    if ready_gpu:
+        validate_ready_gpu(text)
+    elif ufs_mode is None:
         validate(text)
+        link.require(not READY_GPU.fullmatch(text))
     else:
         validate_ufs(text, ufs_mode)
     link.send(fd, b'ACK\n')

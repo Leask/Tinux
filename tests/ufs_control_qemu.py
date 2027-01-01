@@ -26,6 +26,7 @@ import os, sys, time, tty
 sys.path.insert(0, '/libexec')
 import titan2_ufs_control as control
 from titan2_md_pid1 import (cpu_profile, kernel_health, link, md, mount,
+                            serial_callbacks,
                             Path, read, require, write, LIB)
 try:
     mount('/proc', b'proc')
@@ -59,11 +60,11 @@ try:
     require(control.profile(b'gpu', 'tinux.ufs_gpu=1') == b'gpu')
     knob = Path('/sys/power/pm_async')
     require(read(knob) == '1')
-    with control.serial_callbacks():
+    with serial_callbacks():
         require(read(knob) == '0')
     require(read(knob) == '1')
     try:
-        with control.serial_callbacks():
+        with serial_callbacks():
             raise RuntimeError('simulate a refused suspend')
     except RuntimeError:
         require(read(knob) == '1')

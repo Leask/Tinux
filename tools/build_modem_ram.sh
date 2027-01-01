@@ -6,8 +6,12 @@ export LC_ALL=C KBUILD_BUILD_USER=tinux KBUILD_BUILD_HOST=builder
 export KBUILD_BUILD_TIMESTAMP='1970-01-01 00:00:00 UTC' KBUILD_BUILD_VERSION=1
 profile=diskless
 gpu=
-if test "$#" = 5 && test "$4" = --ufs-panthor; then
-    profile=ufs
+if test "$#" = 5; then
+    case "$4" in
+        --ufs-panthor) profile=ufs ;;
+        --diskless-panthor) profile=diskless ;;
+        *) exit 1 ;;
+    esac
     gpu=$(realpath "$5")
     test -f "$gpu"
 elif test "$#" = 4 && test "$4" = --ufs-control; then
@@ -40,7 +44,7 @@ for fix in titan2_tphy titan2_boot_probes titan2_otg titan2_mbox \
     python3 -IB "$tools/$fix.py" "$out/src"
 done
 cp "$config" build/.config
-# Only the dedicated UFS comparison includes the verified Mali firmware.
+# Only dedicated Panthor comparisons include the verified Mali firmware.
 # Leave the speaker model out of every RAM profile.
 # Keep the display controller, console, sensors and USB transport built in.
 if test "$profile" = ufs; then
@@ -123,7 +127,11 @@ fi
 if test -n "$gpu"; then
     grep -F 'drivers/gpu/drm/panthor/panthor.ko' build/modules.builtin
     grep -E ' [tT] panthor_fw_init([.]|$)' symbols
-    echo TINUX_UFS_PANTHOR_OK
+    if test "$profile" = ufs; then
+        echo TINUX_UFS_PANTHOR_OK
+    else
+        echo TINUX_DISKLESS_PANTHOR_OK
+    fi
 elif grep -E '^kernel/drivers/gpu/drm/panthor/' build/modules.builtin ||
     grep -E ' [tT] panthor_fw_init([.]|$)' symbols; then
     exit 1

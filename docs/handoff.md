@@ -261,8 +261,12 @@ The [wired probe](power.md#wired-cpu-handoff-probe) confirmed an unbound
 GPU and a domain reported on without consumers. The host verified the
 automatic return on the original port and slot. At that checkpoint
 the temporary menu held only USB Rescue and RAM UFS handoff.
-The [Panthor comparison](power.md#passive-ufs-comparison-with-panthor)
-has separate pins and requires a new decision before any board work.
+The [Panthor comparison](power.md#panthor-and-ufs-on-the-handset)
+subsequently passed one 18.707 s system sleep with the modem left
+to LK. The last confirmed Fastboot return was automatic on the same
+device, port and A slot. The temporary menu contains USB Rescue and
+RAM UFS gpu. Preserve this sample as the passive reference. Do not
+reuse it for an active modem start. Both off-time counters were zero.
 Restoring the verified stable boot image is required to boot Debian.
 Preserve the shared parent, display
 and clock protections. Require a fresh nonce, matching

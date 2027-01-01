@@ -250,9 +250,10 @@ eight sampled domains off at entry. Deep sleep remains unverified.
 The [serial callback test](docs/power.md#serial-device-callbacks-and-the-cpu-handoff)
 also restarted after unplugging. No CPU or firmware result came back.
 The [wired probe](docs/power.md#wired-cpu-handoff-probe) found the GPU
-domain on without a driver and returned to Fastboot. The [Panthor
-comparison](docs/power.md#passive-ufs-comparison-with-panthor) requires
-the native driver to idle the GPU before attempting system sleep.
+domain on without a driver and returned to Fastboot. The [Panthor comparison](docs/power.md#panthor-and-ufs-on-the-handset)
+returned through BL31 system suspend in 18.707 s. All eight CPUs
+reported new state 5 entries and both GPT checks passed. The modem
+remained with the bootloader. The 26 MHz and Vcore off times were zero.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

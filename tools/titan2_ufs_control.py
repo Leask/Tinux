@@ -1,7 +1,6 @@
 #!/usr/bin/python3.13 -IBS
 """Passive RAM-only UFS control. No unlock, payload, or modem start."""
 
-from contextlib import contextmanager
 import ctypes
 from hashlib import sha256
 import os
@@ -223,68 +222,6 @@ def platform_probe():
         os.close(fd)
 
 
-@contextmanager
-def serial_callbacks():
-    """Serlk t2-pmtest ordering for one RAM trial. Restore on refusal too."""
-    knob = lab.PM / 'pm_async'
-    require(read(knob) == '1')
-    try:
-        lab.write(knob, 0)
-        require(read(knob) == '0')
-        yield
-        require(read(knob) == '0')
-    finally:
-        lab.write(knob, 1)
-        require(read(knob) == '1')
-
-
-def handoff_cpu(wake, first, last):
-    """Correlate Linux callbacks with the independent LPM SYSRAM record."""
-    require(md.field(wake, 'bl31_path') == 'suspend')
-    raw = md.field(wake, 'bl31_entry')
-    require(re.fullmatch('0x[0-9a-f]{8}', raw))
-    word = int(raw, 16)
-    cpu = word >> 28
-    require(cpu < 8 and ((word >> 12) & 0xffff) == 0x80ff)
-    md.cpu_deltas(first, last)
-    for index in range(8):
-        key = index, 5
-        require(key in first and last[key][0] > first[key][0])
-    return cpu
-
-
-def serial_suspend():
-    """Leave Serlk's all-CPU source and PLL refusal enabled throughout."""
-    require(not md.differences())
-    require('mem' in read(lab.PM / 'state').split())
-    first = md.cpu_sample()
-    require(all((cpu, 5) in first for cpu in range(8)))
-    with serial_callbacks():
-        entry, wake, seq = lab.timed_freeze(serial=True)
-    lab.kernel_health()
-    require(not md.differences())
-    cpu = handoff_cpu(wake, first, md.cpu_sample())
-    return entry, wake, seq, cpu
-
-
-def gpu_status():
-    """No GPU MMIO or clock reads. Only the native driver can idle MFG."""
-    gpu = lab.SYS / 'bus/platform/devices/13000000.gpu'
-    domain = lab.SYS / 'kernel/debug/pm_genpd/13c3fd1c.power-controller'
-    flags = ['?'] * 4
-    try:
-        driver = gpu / 'driver'
-        flags[0] = str(int(driver.is_symlink() and
-                           driver.resolve(strict=True).name == 'panthor'))
-        flags[1] = str(int(read(gpu / 'power/runtime_status') == 'suspended'))
-        devices = read(domain / 'devices').splitlines()
-        flags[2] = str(int(devices == [gpu.name]))
-        flags[3] = str(int(lab.leaf_flags(domain) == 4))
-    except (OSError, UnicodeError):
-        pass
-    return ''.join(flags).encode('ascii')
-
-
 def trial(disk, rows, log, *, suspend=False, platform=False, serial=False,
           gpu=False):
     flags = suspend, platform, serial, gpu
@@ -309,8 +246,8 @@ def trial(disk, rows, log, *, suspend=False, platform=False, serial=False,
             report = platform_probe()
         elif serial:
             if gpu:
-                require(gpu_status() == lab.link.GPU_IDLE)
-            entry, wake, seq, cpu = serial_suspend()
+                require(lab.gpu_status() == lab.link.GPU_IDLE)
+            entry, wake, seq, cpu = lab.serial_suspend()
         else:
             entry, wake, seq = lab.measured_freeze(not suspend)
     finally:
@@ -340,7 +277,7 @@ def trial(disk, rows, log, *, suspend=False, platform=False, serial=False,
         detail += f'\npm_async 1>0>1 s5 11111111 last_cpu {cpu} state 80ff'
         path = 'serial'
         if gpu:
-            require(gpu_status() == lab.link.GPU_IDLE)
+            require(lab.gpu_status() == lab.link.GPU_IDLE)
             detail += '\npanthor suspended mfg off before after'
             path = 'gpu'
     report = lab.summary(result, passive=True, detail=detail, ufs_path=path)
@@ -448,7 +385,7 @@ def run():
                       b'RTC': lab.unused, b'MODEM': lab.check_owner,
                       b'HEALTH': health}
             if gpu:
-                action = lab.link.gpu_device(fd, token, checks, gpu_status)
+                action = lab.link.gpu_device(fd, token, checks, lab.gpu_status)
             elif mode == b'handoff':
                 action = lab.link.handoff_device(
                     fd, token, checks, handoff_snapshot)

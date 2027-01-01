@@ -1437,3 +1437,32 @@ cable attached. The handset repeats all four checks before requesting
 sleep and after the second GPT verification. A successful report also
 requires eight new state 5 callbacks and a matching BL31 suspend record.
 Boundary checks cannot prove continuous GPU or system residency.
+
+#### Panthor and UFS on the handset
+
+The GPU build matched the earlier serial comparison in its DT,
+UFS guard and suspend procedure. The kernel configuration changes
+were Panthor, built-in DRM EXEC, GPUVM and SCHED dependencies, and the
+verified GPU firmware. The connected check returned `1111`. The host
+accepted one result after disconnection and reconnection. It then
+verified the same device, port and slot A in Fastboot. The stable
+boot image was not restored between trials.
+
+| Observation | Passive GPU comparison |
+| --- | --- |
+| Storage | 80 read-only block nodes, all five GPT ranges matched before and after |
+| GPU | Panthor runtime suspended, MFG off at both checks |
+| Linux | Synchronous device callbacks, pm_async restored, eight new state 5 counts |
+| BL31 | suspend, last CPU 6, state 0x80ff |
+| AP interval | 18,707 ms |
+| UFS requests for 26 MHz | Absent at both snapshots |
+| Modem | LK-owned, sleep duration unavailable |
+| Modem votes at both snapshots | apsrc, ddren, emi, infra, 26m, 26m1, vcore, vrf18 |
+| 26 MHz off ticks, Vcore off ticks, deepest | 0, 0, 0 |
+
+One completed interval establishes that the all-CPU suspend program
+can return on this board with UFS present. It leaves the exact cause
+of earlier resets, long-term reliability and deepest residency open.
+The two boundary samples cannot attribute the entire interval to one
+requester. The [earlier READY idle test](network.md#ready-across-cpu-idle-on-the-handset)
+had a different storage configuration and firmware path.

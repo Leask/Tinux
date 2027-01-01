@@ -9,6 +9,7 @@ from menu_lab import MD_NAMES, PACKER, PAGE, PARTITION, audit, v4
 
 KERNEL = '586b9bc6f892ce8f077872ab15ead76e21f14de637ba1d3411f78869327c1615'
 TREE = '04891b47b18a6ebb250a738bef3e3043e7407f3c96e7c9105de446beed7b6134'
+READY_GPU_KERNEL = 'd46c882cf80e72bb0e36fc8d704da519f7ef6421cfb3b94a3ce720f65a2182ac'
 UFS_KERNEL = '648c011e7e11ee2659870544f530b668bc895326d9ba364ed7f6d0f336b5e4d7'
 GPU_KERNEL = '8888e7ba00ea1ee3e6e94830da6dad3bb3197e287d977fba6090d9b10cbb9bbd'
 UFS_TREE = 'c337b197cbf21269ef0b6dcf15abfb551dd378b47104ff1a6ade582d3766fc3e'
@@ -24,7 +25,7 @@ mtk_ccci.power_ctrl=1 mtk_ccci.runtime_data=1 mtk_ccci.exception_off=0
 
 def config(installed: bytes, *, ufs_idle=False, ufs_suspend=False,
            ufs_platform=False, ufs_serial=False, ufs_handoff=False,
-           ufs_gpu=False) -> bytes:
+           ufs_gpu=False, ready_gpu=False) -> bytes:
     """Keep Rescue exactly as supplied by the verified installed builder."""
     from titan2_gpu import installed_menu
     if installed != installed_menu():
@@ -33,7 +34,12 @@ def config(installed: bytes, *, ufs_idle=False, ufs_suspend=False,
              ufs_handoff, ufs_gpu)
     if any(type(flag) is not bool for flag in flags) or sum(flags) > 1:
         raise ValueError('explicit profile required')
+    if type(ready_gpu) is not bool or (ready_gpu and any(flags)):
+        raise ValueError('diskless GPU comparison cannot use UFS')
     entry = LAB
+    if ready_gpu:
+        entry = LAB.replace(b'RAM MD ready', b'RAM MD gpu').rstrip()
+        entry += b' tinux.md_gpu=1\n'
     if any(flags):
         modes = (b'idle', b'suspend', b'platform', b'serial', b'handoff', b'gpu')
         mode = modes[flags.index(True)]
@@ -53,12 +59,13 @@ def pack(output: Path, loader: Path, packer: Path, stock: Path,
          original: dict[str, bytes], kernel: bytes, tree: bytes,
          ram: bytes, *, ufs_idle=False,
          ufs_suspend=False, ufs_platform=False,
-         ufs_serial=False, ufs_handoff=False, ufs_gpu=False) -> dict[str, bytes]:
+         ufs_serial=False, ufs_handoff=False, ufs_gpu=False,
+         ready_gpu=False) -> dict[str, bytes]:
     conf = config(original['extlinux.conf'], ufs_idle=ufs_idle,
                   ufs_suspend=ufs_suspend, ufs_platform=ufs_platform,
                   ufs_serial=ufs_serial, ufs_handoff=ufs_handoff,
-                  ufs_gpu=ufs_gpu)
-    pins = KERNEL, TREE
+                  ufs_gpu=ufs_gpu, ready_gpu=ready_gpu)
+    pins = (READY_GPU_KERNEL if ready_gpu else KERNEL), TREE
     if ufs_gpu:
         pins = GPU_KERNEL, UFS_TREE
     elif any((ufs_idle, ufs_suspend, ufs_platform, ufs_serial, ufs_handoff)):
