@@ -218,8 +218,10 @@ and read back. A [second trial](docs/network.md#first-result-on-the-original-cab
 returned the blocking clock over USB. The video encoder selector
 `venc_sel` held `univpll_d5`. On the [next run](docs/network.md#preserving-a-cold-ven0)
 the encoder domain stayed off through preflight. The guard reported
-`univpll_d4` and refused suspend again. Both full reads after restoration
-matched the stable image. Deep sleep and cellular service remain unverified.
+`univpll_d4` and refused suspend again. A [follow-up trace](docs/network.md#the-multimedia-infrastructure-clock)
+located an extra reference at `top_mminfra_sel` and found D5 inactive.
+Both restores matched the stable partition on two full reads each.
+Deep sleep and cellular service remain unverified.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

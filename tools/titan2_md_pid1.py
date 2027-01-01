@@ -109,23 +109,28 @@ def diskless():
     require(read(Path('/proc/sys/kernel/modules_disabled')) == '1')
 
 
-VEN_CLIENTS = ('clock-controller@17000000', 'smi@17010000',
-               'jpeg-encoder@17030000')
+# These leaves share MM_INFRA with the display. Do not bypass a live
+# consumer or change the parent's clock. The pinned DT has no MMUP client.
+IDLE_CLIENTS = ('clock-controller@17000000', 'smi@17010000',
+                'jpeg-encoder@17030000', 'smi@1602e000',
+                'clock-controller@1602f000')
+IDLE_LEAVES = ('ven0', 'vde0', 'mm-proc-dormant')
 
 
-def ven_idle(dt):
-    """Require an unused encoder domain before shipment and MD start."""
-    for node in VEN_CLIENTS:
+def multimedia_idle(dt):
+    """Require unused leaves before shipment and MD start."""
+    for node in IDLE_CLIENTS:
         status = dt / 'soc@0' / node / 'status'
         require(status.read_bytes() == b'disabled\0')
-    domain = SYS / 'kernel/debug/pm_genpd/ven0'
-    require(read(domain / 'current_state') == 'off-0')
-    require(not read(domain / 'devices'))
-    require(not read(domain / 'sub_domains'))
+    for name in IDLE_LEAVES:
+        domain = SYS / 'kernel/debug/pm_genpd' / name
+        require(read(domain / 'current_state') == 'off-0')
+        require(not read(domain / 'devices'))
+        require(not read(domain / 'sub_domains'))
 
 
 def parameters():
-    ven_idle(Path('/proc/device-tree'))
+    multimedia_idle(Path('/proc/device-tree'))
     for key in ('power_ctrl', 'runtime_data'):
         require(read(PARAMS / key) == 'Y')
     for key in ('data', 'exception_off', 'wwan_ports', 'ccif_clk_hold',

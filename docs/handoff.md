@@ -208,9 +208,13 @@ matched on two full reads after restoration. This trial is closed.
 The [cold VEN0 trial](network.md#preserving-a-cold-ven0) passed the
 domain checks and reached modem READY. Suspend stopped at `univpll_d4`.
 The stable partition matched twice on readback. Close this trial too.
-The [wider observer](network.md#following-sibling-dividers) is for
-offline tests and the next attended diskless lab only. Treat incomplete
-walks as partial evidence. Require a fresh nonce, matching runtime, two
+The [wider observer](network.md#following-sibling-dividers) returned
+a complete D4 to `top_mminfra_sel` path. D5 was inactive at this check.
+The stable image matched on both full reads after restoration. Close
+that trial. The [next diskless candidate](network.md#the-multimedia-infrastructure-clock)
+requires VEN0, VDE0 and MM_PROC_DORMANT to be off and unused before
+any transfer. Keep the shared parent and display under normal domain
+management. Require a fresh nonce, matching runtime, two
 verified recovery copies and a new operator decision before testing.
 Use the original cable when prompted. Keep the PLL abort guard enabled.
 Keep the stable baseline fixed across the batch and verify the actual

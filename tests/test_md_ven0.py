@@ -1,4 +1,4 @@
-"""Cold VEN0 handoff in the diskless lab. No devices or register writes."""
+"""Cold MM_INFRA leaf handoff in the diskless lab. No devices or register writes."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -20,6 +20,8 @@ STUB = r"""
 
 typedef uint32_t u32;
 #define MT6878_POWER_DOMAIN_VEN0 9
+#define MT6878_POWER_DOMAIN_VDE0 19
+#define MT6878_POWER_DOMAIN_MM_PROC_DORMANT 20
 #define PWR_ON_BIT (1U << 2)
 #define PWR_ON_2ND_BIT (1U << 3)
 #define MT6878_PWR_ACK (1U << 30)
@@ -27,20 +29,22 @@ typedef uint32_t u32;
 #define MTK_SCPD_KEEP_DEFAULT_OFF 1
 #define MTK_SCPD_CAPS(pd, flag) ((pd)->caps & (flag))
 
-struct domain_data { unsigned ctl_offs; };
-static const struct domain_data scpsys_domain_data_mt6878[] = {
+struct scpsys_domain_data { unsigned ctl_offs; };
+static const struct scpsys_domain_data scpsys_domain_data_mt6878[] = {
     [MT6878_POWER_DOMAIN_VEN0] = {0xe40},
+    [MT6878_POWER_DOMAIN_VDE0] = {0xe38},
+    [MT6878_POWER_DOMAIN_MM_PROC_DORMANT] = {0xe7c},
 };
 struct controller { int base; };
 struct scpsys_domain {
-    const struct domain_data *data;
+    const struct scpsys_domain_data *data;
     struct controller *scpsys;
     bool keep_default_off;
     unsigned caps;
 };
 static bool titan;
 static int error;
-static unsigned reads;
+static unsigned reads, expected;
 static u32 sample;
 static bool of_machine_is_compatible(const char *name)
 {
@@ -48,7 +52,7 @@ static bool of_machine_is_compatible(const char *name)
 }
 static int regmap_read(int base, unsigned reg, u32 *value)
 {
-    assert(base == 12 && reg == 0xe40);
+    assert(base == 12 && reg == expected);
     reads++;
     if (error)
         return error;
@@ -73,15 +77,23 @@ int main(void)
     pd.caps = MTK_SCPD_KEEP_DEFAULT_OFF;
     assert(at_probe(&pd) && !reads);
     pd.caps = 0;
-    pd.data = &scpsys_domain_data_mt6878[9];
-    error = -5;
-    assert(!at_probe(&pd) && reads == 1);
-    error = 0;
-    for (unsigned mask = 0; mask < 16; ++mask) {
-        sample = 0x12U | ((mask & 3U) << 2) | ((mask >> 2) << 30);
-        assert(at_probe(&pd) == (mask == 0));
+    for (unsigned id = 0; id <= 20; ++id) {
+        pd.data = &scpsys_domain_data_mt6878[id];
+        if (id != 9 && id != 19 && id != 20) {
+            unsigned before = reads;
+            assert(!at_probe(&pd) && reads == before);
+            continue;
+        }
+        expected = id == 9 ? 0xe40 : (id == 19 ? 0xe38 : 0xe7c);
+        error = -5;
+        assert(!at_probe(&pd));
+        error = 0;
+        for (unsigned mask = 0; mask < 16; ++mask) {
+            sample = 0x12U | ((mask & 3U) << 2) | ((mask >> 2) << 30);
+            assert(at_probe(&pd) == (mask == 0));
+        }
     }
-    assert(reads == 17);
+    assert(reads == 3 * 17);
     return 0;
 }
 """
@@ -131,35 +143,48 @@ class VenTest(unittest.TestCase):
                             ven.apply(root)
                         self.assertEqual(path.read_text(), FIXTURE)
 
+    def test_only_unused_multimedia_leaves(self):
+        self.assertEqual(pid.IDLE_LEAVES, ('ven0', 'vde0', 'mm-proc-dormant'))
+        self.assertCountEqual(pid.IDLE_CLIENTS, (
+            'clock-controller@17000000', 'smi@17010000',
+            'jpeg-encoder@17030000', 'smi@1602e000',
+            'clock-controller@1602f000'))
+
     def test_usb_gate(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             dt = root / 'dt'
-            for node in pid.VEN_CLIENTS:
+            for node in pid.IDLE_CLIENTS:
                 path = dt / 'soc@0' / node / 'status'
                 path.parent.mkdir(parents=True)
                 path.write_bytes(b'disabled\0')
-            domain = root / 'kernel/debug/pm_genpd/ven0'
-            domain.mkdir(parents=True)
+            domains = [root / 'kernel/debug/pm_genpd' / name
+                       for name in pid.IDLE_LEAVES]
             files = {'current_state': b'off-0\n', 'devices': b'',
                      'sub_domains': b''}
-            for key, value in files.items():
-                (domain / key).write_bytes(value)
-            with patch.object(pid, 'SYS', root):
-                pid.ven_idle(dt)
+            for domain in domains:
+                domain.mkdir(parents=True)
                 for key, value in files.items():
-                    path = domain / key
-                    path.write_bytes(b'on\n')
-                    with self.assertRaises(ValueError):
-                        pid.ven_idle(dt)
+                    (domain / key).write_bytes(value)
+            with patch.object(pid, 'SYS', root):
+                pid.multimedia_idle(dt)
+                for domain in domains:
+                    for key, value in files.items():
+                        path = domain / key
+                        path.write_bytes(b'on\n')
+                        with self.assertRaises(ValueError):
+                            pid.multimedia_idle(dt)
+                        path.unlink()
+                        with self.assertRaises(FileNotFoundError):
+                            pid.multimedia_idle(dt)
+                        path.write_bytes(value)
+                for node in pid.IDLE_CLIENTS:
+                    path = dt / 'soc@0' / node / 'status'
                     path.unlink()
                     with self.assertRaises(FileNotFoundError):
-                        pid.ven_idle(dt)
-                    path.write_bytes(value)
-                for node in pid.VEN_CLIENTS:
-                    path = dt / 'soc@0' / node / 'status'
+                        pid.multimedia_idle(dt)
                     path.write_bytes(b'okay\0')
                     with self.assertRaises(ValueError):
-                        pid.ven_idle(dt)
+                        pid.multimedia_idle(dt)
                     path.write_bytes(b'disabled\0')
-                pid.ven_idle(dt)
+                pid.multimedia_idle(dt)

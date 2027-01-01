@@ -1,4 +1,4 @@
-"""Let a cold, unused VEN0 stay off in the diskless Titan 2 lab."""
+"""Keep cold, unused MM_INFRA children off in the diskless Titan 2 lab."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -12,12 +12,17 @@ TABLE_PIN = '4914a3d4c3efa3788a8714885a291b9afc37b98367443da5a2ae80386d72d88f'
 # The pinned MT6878 table uses one PWR_CON word for both ACKs. Both switch
 # requests must also be clear. Any ambiguity retains the original policy.
 # Keep the decision per domain so that init and probe unwind always agree.
-COLD = '''static bool tinux_ven0_cold(struct scpsys_domain *pd)
+COLD = '''static bool tinux_mm_cold(struct scpsys_domain *pd)
 {
+\tconst struct scpsys_domain_data *domains = scpsys_domain_data_mt6878;
 \tu32 val;
 
-\tif (pd->data != &scpsys_domain_data_mt6878[MT6878_POWER_DOMAIN_VEN0] ||
-\t    !of_machine_is_compatible("unihertz,titan2"))
+\t/* Never change MM_INFRA itself, DISP, or an active child. */
+\tif (pd->data != &domains[MT6878_POWER_DOMAIN_VEN0] &&
+\t    pd->data != &domains[MT6878_POWER_DOMAIN_VDE0] &&
+\t    pd->data != &domains[MT6878_POWER_DOMAIN_MM_PROC_DORMANT])
+\t\treturn false;
+\tif (!of_machine_is_compatible("unihertz,titan2"))
 \t\treturn false;
 
 \tif (regmap_read(pd->scpsys->base, pd->data->ctl_offs, &val))
@@ -33,7 +38,7 @@ FUNCTION = 'static struct\ngeneric_pm_domain *scpsys_add_one_domain('
 CAP = 'MTK_SCPD_CAPS(pd, MTK_SCPD_KEEP_DEFAULT_OFF)'
 FIRST = '\tif (' + CAP + ') {\n\t\tbool domain_is_on;'
 INIT = '''\tpd->keep_default_off = MTK_SCPD_CAPS(pd, MTK_SCPD_KEEP_DEFAULT_OFF) ||
-\t\t\t       tinux_ven0_cold(pd);
+\t\t\t       tinux_mm_cold(pd);
 '''
 
 
