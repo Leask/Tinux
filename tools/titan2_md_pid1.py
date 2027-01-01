@@ -84,6 +84,15 @@ def kernel_health():
     require(tainted >= 0 and not tainted & (1 << 7))
 
 
+def check_isolation(dt):
+    # Verify the live tree after bootloader fixups, before USB or CCCI.
+    for node in ('soc@0/ufshci@112b0000', 'wifi@18400000', 'bt@18800000',
+                 'soc@0/consys@18000000'):
+        require((dt / node / 'status').read_bytes() == b'disabled\0')
+    for kind in ('ieee80211', 'bluetooth'):
+        require(not any(SYS.glob('class/' + kind + '/*')))
+
+
 def diskless():
     kernel_health()
     with gzip.open('/proc/config.gz') as stream:
@@ -91,8 +100,7 @@ def diskless():
     dt = Path('/proc/device-tree')
     hardware = (dt / 'compatible').read_bytes().split(b'\0')
     require(b'unihertz,titan2' in hardware and b'mediatek,mt6878' in hardware)
-    status = dt / 'soc@0/ufshci@112b0000/status'
-    require(status.read_bytes() == b'disabled\0')
+    check_isolation(dt)
     require(not list(SYS.glob('module/ufs*')))
     require(all(p.name.startswith(('loop', 'ram', 'zram'))
                 for p in (SYS / 'block').iterdir()))

@@ -188,9 +188,11 @@ Keep its active kernel and private data out of installed and rescue builds.
 The [first attended boot](network.md#first-attended-boot-and-recovery)
 stopped before USB transfer. Fastboot restore, full partition readback
 and the fresh Debian boot passed. Retire that lab image. The second attempt also stopped before transfer and the restored
-partition matched. Retire both failed lab builds. The new
-[USB checks](network.md#reusing-the-usb-lab) can be repeated inside a
-single RAM boot. Keep the stable baseline fixed across the batch and
+partition matched. The third image restarted twice before the host
+received a USB handshake. The operator returned to Fastboot manually.
+Retire all three failed images. The [isolated tree](network.md#isolating-the-combo-chip)
+changes three radio statuses without changing the lab kernel.
+Keep the stable baseline fixed across the batch and
 verify the actual Fastboot return before any new write.
 Require a fresh nonce, matching runtime, two verified recovery copies
 and an operator decision. No modem sleep measurement was obtained.

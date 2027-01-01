@@ -80,7 +80,7 @@ sh tools/check.sh
 
 [被動掛接實測](docs/ram-window.md#handset-result-with-paired-clock-requests)顯示，入睡與喚醒時數據機側五路時鐘都有 FPM 請求，UFS 則沒有。兩次儲存讀回通過，26 MHz 與 Vcore 關閉計數仍為零。這次無法從韌體紀錄算出數據機睡眠時間。數據機仍由原廠開機程式管理。[後續測試](docs/ram-window.md#handset-attempt-with-separate-sleep-record-states)未能讀到結果，已還原兩項版並核驗。
 
-[Serlk 獨立 RAM 測試](docs/network.md#diskless-serlk-modem-replay)使用不含 UFS 驅動的核心，在 ARM64 虛擬機中把兩個服務、模擬握手和休眠串在同一次開機內。模擬映像只含合成測試資料。[實機測試版](docs/network.md#attended-diskless-modem-handoff)另行打包，臨時保留 USB Rescue，結束後須由 Fastboot 還原 Debian 開機入口。[首次實測](docs/network.md#first-attended-boot-and-recovery)在 USB 傳輸前出現核心錯誤。第二次也在傳輸前停止。已還原開機分區並核對完整雜湊。新的 [USB 檢查](docs/network.md#reusing-the-usb-lab)可在同次啟動重複執行，尚未驗證實機數據機接管與深度休眠。
+[Serlk 獨立 RAM 測試](docs/network.md#diskless-serlk-modem-replay)使用不含 UFS 驅動的核心，在 ARM64 虛擬機中把兩個服務、模擬握手和休眠串在同一次開機內。模擬映像只含合成測試資料。[實機測試版](docs/network.md#attended-diskless-modem-handoff)另行打包，臨時保留 USB Rescue，結束後須由 Fastboot 還原 Debian 開機入口。[首次實測](docs/network.md#first-attended-boot-and-recovery)在 USB 傳輸前出現核心錯誤。第二次也在傳輸前停止。已還原開機分區並核對完整雜湊。[USB 檢查](docs/network.md#reusing-the-usb-lab)在虛擬機可重複執行。第三版實機在 USB 握手前重啟。[新版測試裝置樹](docs/network.md#isolating-the-combo-chip)停用 Wi-Fi、藍牙與共用控制器，尚未驗證實機數據機接管與深度休眠。
 
 [CCB 配置](docs/network.md#preparing-ccb-control-headers-before-handoff)已在實機核對，標頭寫入只在虛擬機驗證。[同次開機的時鐘紀錄](docs/power.md#clock-and-power-evidence-from-the-passive-handset)顯示入睡時計入十個已命名的時鐘，仍需確認對深睡的影響。[離線交接測試](docs/network.md#release-the-clock-before-publishing-ready)已在公布 READY 前檢查供電與 CCIF 時鐘回覆。[核心整合測試](docs/network.md#first-start-under-one-ufs-owner)使用模擬儲存與數據機硬體。[共享佇列測試](docs/network.md#delaying-shared-queue-writes)會等模擬的數據機停止存取，才初始化佇列。[傳輸測試](docs/network.md#draining-ccci-after-a-fault)已重現關閉後仍送出封包的情況，離線候選版能擋下該封包。蜂窩網路尚未測試。[感測器實驗版](docs/drivers.md#sensor-preflight)會導致實機反覆重啟，請勿刷入。
 

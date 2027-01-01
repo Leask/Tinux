@@ -2128,7 +2128,7 @@ boot checks. Do not reuse either failed image.
 
 ##### Reusing the USB lab
 
-The next diskless build applies the installed kernel's optional
+The third diskless build applied the installed kernel's optional
 [MCUPM register check](../tools/titan2_mbox.py). Its modem, power
 domain and suspend drivers are unchanged. The image has two manual
 choices, USB Rescue and RAM MD ready. Keep the last verified Debian
@@ -2172,3 +2172,35 @@ The new link passed socket tests and a two-pass pseudo-terminal exchange
 for each branch on one and four virtual ARM64 CPUs. The board initramfs
 rejected QEMU at the hardware check. Neither a physical return to
 Fastboot through this protocol nor active modem sleep is proven.
+
+
+##### Isolating the combo chip
+
+The operator saw a black screen and restart twice on the third image.
+The host saw no RAM handshake, sent no modem payload and verified a
+manual return to Fastboot. The last kernel stage is unknown. These
+observations neither identify the reset source nor test suspend.
+
+Inspection found a separate conflict with the loopback-only check. The
+lab inherited enabled Wi-Fi, Bluetooth and CONNSYS nodes from Debian
+without its delayed binding patches. The pinned
+[Wi-Fi driver](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/net/wireless/mediatek/mt76/mt7921/soc.c#L1958-L2042)
+can power the chip without the optional calibration file.
+[Bluetooth](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/bluetooth/btmtkbgf.c#L1552-L1638)
+can register an HCI device before PID 1. No observation confirms that
+either probe completed on the failed boots.
+
+The [lab builder](../tools/titan2_modem_tree.py) now disables those
+three nodes alongside UFS. Reversing the edits must recover the full
+decoded reference tree. The kernel, modem wiring, memory reservations
+and USB Rescue are unchanged. PID 1 checks all four statuses after the
+loader fixups and rejects registered Wi-Fi PHYs or Bluetooth devices
+even before an interface appears. Only the RAM entry uses loglevel 7.
+Look for the kernel's init launch message, then the PID 1, platform and
+USB markers. Record only the last stage or driver name. Kernel output
+can contain identifying information.
+
+In an offline ARM64 boot, the exact lab initramfs reached PID 1 and
+refused the virtual platform before USB. The separate synthetic harness
+passed two USB rounds, both exit branches and the service checks with
+one and four virtual CPUs. These guests cannot exercise phone hardware.

@@ -4,17 +4,30 @@ import argparse
 from hashlib import sha256
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+
+# Keep the offline CLI usable under python3 -IB.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ram_window import CONTROLLER, LINK, MARKER, make_tree
 from titan2_ccci import MODEM
 from titan2_gauge import read_property, tree
+from titan2_gpu import BT
+from titan2_wifi import CONN, WIFI
 from ufs_inventory import require
 
 DTSI = 'arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-modem.dtsi'
 PIN = '9d2c3814cc6c5d86855a27d2655c0cf0a9ffc5498d4d3bd1bb26b3516656d589'
 PIO = '/soc@0/pinctrl'
 UFS = '/soc@0/ufshci@112b0000'
+# Do not let a built-in client start the combo chip before PID 1.
+ISOLATED = {
+    UFS: 'mediatek,mt8183-ufshci',
+    WIFI: 'mediatek,mt6878-wifi',
+    BT: 'mediatek,mt6878-bt',
+    CONN: 'mediatek,mt6878-6637-consys',
+}
 PROPERTIES = {
     'mediatek,md-gpio-names': ('s', 10),
     'mediatek,md-gpios': ('u', 30),
@@ -44,6 +57,26 @@ def donor(base: Path, source: Path, target: Path) -> None:
                    input=(preamble + text).encode(), check=True)
 
 
+def isolate(target: Path) -> bytes:
+    """Capture the isolated tree, then undo the edits for the full diff."""
+    for node, compatible in ISOLATED.items():
+        require(read_property(target, node, 'compatible') == compatible
+                and read_property(target, node, 'status') == 'okay',
+                'unexpected lab device')
+
+    def set_status(value: str) -> None:
+        for node in ISOLATED:
+            subprocess.run(['fdtput', '-t', 's', target, node, 'status',
+                            value], check=True)
+            require(read_property(target, node, 'status') == value,
+                    'lab status readback')
+
+    set_status('disabled')
+    blob = target.read_bytes()
+    set_status('okay')
+    return blob
+
+
 def build(base: Path, kernel: Path, output: Path) -> None:
     """Require an exact passive base, preserve its private domain binding."""
     with tempfile.TemporaryDirectory() as directory:
@@ -67,15 +100,7 @@ def build(base: Path, kernel: Path, output: Path) -> None:
             ['fdtget', '-p', target, MODEM], text=True).splitlines()
         require(not {'power-domains', MARKER}.intersection(props),
                 'automatic power or passive marker')
-        require(read_property(target, UFS, 'status') == 'okay',
-                'expected one active UFS controller in the source')
-        subprocess.run(['fdtput', '-t', 's', target, UFS, 'status',
-                        'disabled'], check=True)
-        require(read_property(target, UFS, 'status') == 'disabled',
-                'unexpected UFS controller state')
-        blob = target.read_bytes()
-        subprocess.run(['fdtput', '-t', 's', target, UFS, 'status',
-                        'okay'], check=True)
+        blob = isolate(target)
         # Reverse only the lab changes and compare the entire decoded tree.
         for key in PROPERTIES:
             subprocess.run(['fdtput', '-d', target, MODEM, key], check=True)

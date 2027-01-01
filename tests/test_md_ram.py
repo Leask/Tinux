@@ -270,6 +270,61 @@ class KernelHealthTest(unittest.TestCase):
             send.assert_not_called()
 
 
+class IsolationTest(unittest.TestCase):
+    def setUp(self):
+        from titan2_modem_tree import ISOLATED
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dt = Path(folder.name) / 'tree'
+        self.sysfs = Path(folder.name) / 'sys'
+        root = patch.object(pid, 'SYS', self.sysfs)
+        root.start()
+        self.addCleanup(root.stop)
+        self.files = []
+        for node in ISOLATED:
+            path = self.dt / node.lstrip('/') / 'status'
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b'disabled\0')
+            self.files.append(path)
+
+    def test_live_tree_must_keep_all_four_devices_disabled(self):
+        self.assertEqual(len(self.files), 4)
+        pid.check_isolation(self.dt)
+        for path in self.files:
+            with self.subTest(node=path.parent.name):
+                path.write_bytes(b'okay\0')
+                with self.assertRaises(ValueError):
+                    pid.check_isolation(self.dt)
+                path.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    pid.check_isolation(self.dt)
+                path.write_bytes(b'disabled\0')
+
+    def test_reject_radio_even_before_network_interface(self):
+        for kind in ('ieee80211', 'bluetooth'):
+            device = self.sysfs / 'class' / kind / 'registered'
+            device.mkdir(parents=True)
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                pid.check_isolation(self.dt)
+            device.rmdir()
+        pid.check_isolation(self.dt)
+
+    def test_refuse_wrong_device_before_edit(self):
+        import titan2_modem_tree as builder
+        for target in builder.ISOLATED:
+            def lookup(path, node, prop):
+                if prop == 'compatible':
+                    return 'wrong' if node == target else builder.ISOLATED[node]
+                return 'okay'
+
+            with (self.subTest(target=target),
+                  patch.object(builder, 'read_property', side_effect=lookup),
+                  patch.object(builder.subprocess, 'run') as run,
+                  self.assertRaisesRegex(ValueError, 'unexpected lab device')):
+                builder.isolate(self.dt)
+            run.assert_not_called()
+
+
 class MenuTest(unittest.TestCase):
     def test_manual_only(self):
         prior = installed_menu()
@@ -280,6 +335,7 @@ class MenuTest(unittest.TestCase):
         lab = ram.split(b'LABEL md\n', 1)[1]
         self.assertIn(b' oops=panic panic=0 ', lab)
         self.assertEqual(lab.count(b' panic='), 1)
+        self.assertEqual(lab.split().count(b'loglevel=7'), 1)
         self.assertNotIn(b'debian', ram)
         self.assertNotIn(b'tinux.stage=', ram)
         self.assertNotIn(b'wwan_ports=1', ram)
