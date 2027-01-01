@@ -1335,3 +1335,32 @@ loop did not run, so there is no RTC interval, firmware wake record,
 off time or `deepest` measurement. Investigate the handoff to the
 firmware suspend program and early resume next. Preserve the clock
 and domain checks and avoid repeating the uncontrolled reset.
+
+#### Serial device callbacks and the CPU handoff
+
+Serlk's [t2-s2idle-test](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/t2-s2idle-test#L119-L134)
+calls [t2-pmtest](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/t2-pmtest#L99-L135).
+By default that diagnostic runs device callbacks synchronously. The
+earlier RAM trial left `pm_async` unchanged and did not report its value.
+This difference suggests a test for ordering and timing. It cannot
+establish that asynchronous callbacks caused the restart.
+
+The separate `RAM UFS serial` entry requires `pm_async=1`, switches it
+to zero for one 20 s RTC attempt and verifies restoration on return,
+including a refused attempt. It uses `mem` with only `[s2idle]` available.
+The same wakeup count check and alarm ownership rules apply. Serial
+ordering applies to device PM callbacks. All eight CPUs still participate.
+The modem remains with LK. Both direct GPT checks are required. Loader,
+kernel, DT, request masks and PLL protections stay unchanged.
+
+- Check all 15 pinned LPM parameters before and after. The kernel already
+  uses [Serlk's all-CPU suspend source](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2415-L2476)
+  after clock preparation. Restore runs after the CPU interval.
+- Require a new state 5 callback on each CPU. The pinned
+  [idle state](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878.dtsi#L216-L235)
+  uses PSCI parameter `0x020180ff`. Cross-check the paired wake record
+  for `bl31_path suspend` and [SYSRAM state 0x80ff](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L500-L517).
+  Only the CPU index and checked state are reported from this word.
+- A matched return establishes a suspend interval. Use the two off-time
+  counters and `deepest` separately to assess residency. An interrupted
+  attempt with no report leaves the CPU state and reset location unknown.

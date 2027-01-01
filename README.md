@@ -247,6 +247,8 @@ subsequent tethered SPM probe returned the usual boot value `0.1`.
 The [platform check](docs/power.md#ufs-platform-check-on-the-handset)
 returned before CPU sleep with both GPT comparisons verified and all
 eight sampled domains off at entry. Deep sleep remains unverified.
+A separate [serial callback test](docs/power.md#serial-device-callbacks-and-the-cpu-handoff)
+checks the Linux CPU counters against the firmware path.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

@@ -85,6 +85,7 @@ sh tools/check.sh
 [唯讀 UFS 閒置對照](docs/power.md#passive-ufs-idle-control)已在實機完成 19.249 秒的 CPU 閒置。前後各五段 GPT 均相符。兩次取樣都沒有 UFS 的 26 MHz 請求，數據機請求仍在，兩項關閉計數均為零。
 [完整休眠對照](docs/power.md#ufs-system-suspend-comparison)在拔線後重啟，未取得休眠結果。隨後接線讀到的 SPM 步驟碼 `0.1` 與先前正常開機相同，無法定位重啟。
 [平台檢查](docs/power.md#ufs-platform-check-on-the-handset)已通過，入口取樣的八個電源域均已關閉，前後兩次 GPT 比對相符。這次在 CPU 入睡前返回，深睡仍待驗證。
+[循序執行裝置回呼的對照版](docs/power.md#serial-device-callbacks-and-the-cpu-handoff)會核對八顆 CPU 的計數與韌體路徑。
 
 [CCB 配置](docs/network.md#preparing-ccb-control-headers-before-handoff)已在實機核對，標頭寫入只在虛擬機驗證。[同次開機的時鐘紀錄](docs/power.md#clock-and-power-evidence-from-the-passive-handset)顯示入睡時計入十個已命名的時鐘，仍需確認對深睡的影響。[離線交接測試](docs/network.md#release-the-clock-before-publishing-ready)已在公布 READY 前檢查供電與 CCIF 時鐘回覆。[核心整合測試](docs/network.md#first-start-under-one-ufs-owner)使用模擬儲存與數據機硬體。[共享佇列測試](docs/network.md#delaying-shared-queue-writes)會等模擬的數據機停止存取，才初始化佇列。[傳輸測試](docs/network.md#draining-ccci-after-a-fault)已重現關閉後仍送出封包的情況，離線候選版能擋下該封包。蜂窩網路尚未測試。[感測器實驗版](docs/drivers.md#sensor-preflight)會導致實機反覆重啟，請勿刷入。
 

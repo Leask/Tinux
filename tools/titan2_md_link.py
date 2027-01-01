@@ -164,9 +164,11 @@ def latch_host(fd, token):
     return divmod(int(code, 16), 256)
 
 
-def ufs_greeting(suspend, platform=False):
-    require(type(suspend) is bool and type(platform) is bool)
-    require(not (suspend and platform))
+def ufs_greeting(suspend, platform=False, serial=False):
+    flags = suspend, platform, serial
+    require(all(type(x) is bool for x in flags) and sum(flags) <= 1)
+    if serial:
+        return b'UFSSR\n', b'UFS4 '
     if platform:
         return b'UFSPL\n', b'UFS3 '
     if suspend:
@@ -174,15 +176,16 @@ def ufs_greeting(suspend, platform=False):
     return b'UFSID\n', b'UFS1 '
 
 
-def ufs_connect(fd, token, suspend, platform=False):
-    command, reply = ufs_greeting(suspend, platform)
+def ufs_connect(fd, token, suspend, platform=False, serial=False):
+    command, reply = ufs_greeting(suspend, platform, serial)
     send(fd, command)
     expect(fd, reply + hello(token))
 
 
-def ufs_host(fd, token, report, *, suspend=False, platform=False):
-    # Platform uses PMCHK / TEST. The two timed profiles use LKRTC / RTC20.
-    ufs_connect(fd, token, suspend, platform)
+def ufs_host(fd, token, report, *, suspend=False, platform=False,
+             serial=False):
+    # Platform uses PMCHK / TEST. Timed profiles use LKRTC / RTC20.
+    ufs_connect(fd, token, suspend, platform, serial)
     return platform_host(fd, token, report, passive=not platform)
 
 
@@ -193,8 +196,8 @@ def ufs_latch_host(fd, token):
 
 
 def ufs_device(fd, token, checks, history, *, suspend=False, latch=None,
-               platform=False):
-    command, reply = ufs_greeting(suspend, platform)
+               platform=False, serial=False):
+    command, reply = ufs_greeting(suspend, platform, serial)
     require(latch is None or suspend)
     expect(fd, command, 120)
     send(fd, reply + hello(token))

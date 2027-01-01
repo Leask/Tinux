@@ -57,9 +57,9 @@ def profiles(verified_initrd):
 
 
 def assemble(runtime, bootstrap, guard, verified_initrd, nonce, *,
-             suspend=False, platform=False):
-    require(type(suspend) is bool and type(platform) is bool)
-    require(not (suspend and platform))
+             suspend=False, platform=False, serial=False):
+    flags = suspend, platform, serial
+    require(all(type(x) is bool for x in flags) and sum(flags) <= 1)
     require(sha256(bootstrap).hexdigest() == BOOTSTRAP)
     require(sha256(guard).hexdigest() == GUARD)
     require(re.fullmatch(b'[0-9a-f]{32}', nonce))
@@ -72,6 +72,8 @@ def assemble(runtime, bootstrap, guard, verified_initrd, nonce, *,
     files.put('nonce', nonce)
     files.put('passive-only')
     mode = b'suspend' if suspend else b'idle'
+    if serial:
+        mode = b'serial'
     files.put('ufs-profile', b'platform' if platform else mode)
     files.put('return-result')
     for module in ('md_bundle', 'ready', 'md_sleep', 'md_link', 'md_pid1',

@@ -254,6 +254,10 @@ return to the original Fastboot port on A. The last verified menu
 contains only USB Rescue and RAM UFS platform. Booting Debian requires
 restoring the verified stable boot image. Investigate the CPU handoff
 and early resume without assuming a firmware fault.
+The separate [serial comparison](power.md#serial-device-callbacks-and-the-cpu-handoff)
+uses Serlk's diagnostic device ordering for one passive attempt.
+It requires its own menu selection and USB protocol. Do not choose
+the previous suspend entry.
 Preserve the shared parent, display
 and clock protections. Require a fresh nonce, matching
 runtime, two verified recovery copies and a new operator decision

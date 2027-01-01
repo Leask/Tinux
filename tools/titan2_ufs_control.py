@@ -1,6 +1,7 @@
 #!/usr/bin/python3.13 -IBS
 """Passive RAM-only UFS control. No unlock, payload, or modem start."""
 
+from contextlib import contextmanager
 import ctypes
 from hashlib import sha256
 import os
@@ -121,7 +122,7 @@ def readback(disk, rows, log):
 
 def profile(mode, cmdline):
     """The menu and signed archive must select the same single operation."""
-    require(mode in (b'idle', b'suspend', b'platform'))
+    require(mode in (b'idle', b'suspend', b'platform', b'serial'))
     args = [arg for arg in cmdline.split() if arg.startswith('tinux.ufs_')]
     expected = [] if mode == b'idle' else [f'tinux.ufs_{mode.decode()}=1']
     require(args == expected)
@@ -220,10 +221,54 @@ def platform_probe():
         os.close(fd)
 
 
-def trial(disk, rows, log, *, suspend=False, platform=False):
-    require(type(suspend) is bool and type(platform) is bool)
-    require(not (suspend and platform))
-    path = 'suspend' if suspend else 'idle'
+@contextmanager
+def serial_callbacks():
+    """Serlk t2-pmtest ordering for one RAM trial. Restore on refusal too."""
+    knob = lab.PM / 'pm_async'
+    require(read(knob) == '1')
+    try:
+        lab.write(knob, 0)
+        require(read(knob) == '0')
+        yield
+        require(read(knob) == '0')
+    finally:
+        lab.write(knob, 1)
+        require(read(knob) == '1')
+
+
+def handoff_cpu(wake, first, last):
+    """Correlate Linux callbacks with the independent LPM SYSRAM record."""
+    require(md.field(wake, 'bl31_path') == 'suspend')
+    raw = md.field(wake, 'bl31_entry')
+    require(re.fullmatch('0x[0-9a-f]{8}', raw))
+    word = int(raw, 16)
+    cpu = word >> 28
+    require(cpu < 8 and ((word >> 12) & 0xffff) == 0x80ff)
+    md.cpu_deltas(first, last)
+    for index in range(8):
+        key = index, 5
+        require(key in first and last[key][0] > first[key][0])
+    return cpu
+
+
+def serial_suspend():
+    """Leave Serlk's all-CPU source and PLL refusal enabled throughout."""
+    require(not md.differences())
+    require('mem' in read(lab.PM / 'state').split())
+    first = md.cpu_sample()
+    require(all((cpu, 5) in first for cpu in range(8)))
+    with serial_callbacks():
+        entry, wake, seq = lab.timed_freeze(serial=True)
+    lab.kernel_health()
+    require(not md.differences())
+    cpu = handoff_cpu(wake, first, md.cpu_sample())
+    return entry, wake, seq, cpu
+
+
+def trial(disk, rows, log, *, suspend=False, platform=False, serial=False):
+    flags = suspend, platform, serial
+    require(all(type(x) is bool for x in flags) and sum(flags) <= 1)
+    path = 'suspend' if suspend or serial else 'idle'
     step('UFS_BEFORE')
     readback(disk, rows, log)
     step('UFS_PM')
@@ -235,11 +280,13 @@ def trial(disk, rows, log, *, suspend=False, platform=False):
     check_log(log)
     lab.battery()
     require(read(STATUS) == 'suspended')
-    if suspend:
+    if suspend or serial:
         require(read(lab.md.PARAMS / 'suspend_src_all') == 'Y')
     try:
         if platform:
             report = platform_probe()
+        elif serial:
+            entry, wake, seq, cpu = serial_suspend()
         else:
             entry, wake, seq = lab.measured_freeze(not suspend)
     finally:
@@ -259,12 +306,15 @@ def trial(disk, rows, log, *, suspend=False, platform=False):
     require(lab.md.field(wake, 'bl31_path') == path)
     result = lab.ready.interval(before, after, entry, wake, seq, path=path)
     detail = 'ufs_ro 80 gpt 5/5 '
-    if suspend:
+    if suspend or serial:
         require(read(lab.md.PARAMS / 'suspend_src_all') == 'Y')
         detail += (f'bl31_path suspend ufs_26m {lab.ufs_clock(entry)} '
                    f'{lab.ufs_clock(wake)}')
     else:
         detail += lab.hook_detail(entry, wake)
+    if serial:
+        detail += f'\npm_async 1>0>1 s5 11111111 last_cpu {cpu} state 80ff'
+        path = 'serial'
     report = lab.summary(result, passive=True, detail=detail, ufs_path=path)
     output.validate_ufs(report, path)
     return report
@@ -293,6 +343,7 @@ def run():
                    read(Path('/proc/cmdline')))
     suspend = mode == b'suspend'
     platform = mode == b'platform'
+    serial = mode == b'serial'
     token = Path('/nonce').read_bytes()
     require(re.fullmatch(b'[0-9a-f]{32}', token))
     log = os.open('/dev/kmsg', os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
@@ -306,7 +357,8 @@ def run():
                       b'HEALTH': health}
             action = lab.link.ufs_device(
                 fd, token, checks, lab.previous_console, suspend=suspend,
-                platform=platform, latch=lab.previous_step if suspend else None)
+                platform=platform, serial=serial,
+                latch=lab.previous_step if suspend else None)
         if action is False:
             lab.bootloader()
             return
@@ -320,7 +372,7 @@ def run():
         lab.battery()
         try:
             text = trial(disk, rows, log, suspend=suspend,
-                         platform=platform)
+                         platform=platform, serial=serial)
         except Exception as exc:
             text = lab.rejection(exc)
     finally:

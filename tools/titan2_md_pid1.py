@@ -499,7 +499,8 @@ class Trial:
         return interval
 
 
-def timed_freeze():
+def timed_freeze(*, serial=False):
+    require(type(serial) is bool)
     require('[none]' in read(PM / 'pm_test').split())
     watch = nullcontext()
     if Path('/return-result').is_file():
@@ -516,7 +517,10 @@ def timed_freeze():
         require(deadline - int(read(RTC / 'since_epoch')) >= 18)
         write(PM / 'wakeup_count', count)
         with watch:
-            write(PM / 'state', 'freeze')
+            if serial:
+                require(read(PM / 'pm_async') == '0')
+                require(read(PM / 'mem_sleep') == '[s2idle]')
+            write(PM / 'state', 'mem' if serial else 'freeze')
         step('RESUMED')
     finally:
         if read(alarm) == str(deadline):
@@ -532,7 +536,7 @@ def timed_freeze():
 def summary(result, *, passive=False, detail='', ufs_path=None):
     label = 'passive' if passive else 'ready'
     if ufs_path is not None:
-        require(passive and detail and ufs_path in ('idle', 'suspend'))
+        require(passive and detail and ufs_path in ('idle', 'suspend', 'serial'))
         label = 'ufs_' + ufs_path
     elif detail and not passive:
         label = 'ready_idle'

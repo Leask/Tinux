@@ -223,6 +223,137 @@ class StorageTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 output.validate(text.replace(old, new))
 
+    def test_serial_profile_is_explicit(self):
+        arg = 'tinux.ufs_serial=1'
+        base = installed_menu()
+        entry = menu.config(base, ufs_serial=True)
+        self.assertIn(b'MENU LABEL RAM UFS serial\n', entry)
+        self.assertEqual(entry.count(arg.encode()), 1)
+        self.assertEqual(trial.profile(b'serial', arg), b'serial')
+        for bad in ('', arg + ' ' + arg, arg + ' tinux.ufs_suspend=1'):
+            with self.assertRaises(ValueError):
+                trial.profile(b'serial', bad)
+        with self.assertRaises(ValueError):
+            menu.config(base, ufs_serial=True, ufs_platform=True)
+        with self.assertRaises(ValueError):
+            link.ufs_greeting(True, serial=True)
+        with self.assertRaises(ValueError):
+            trial.trial(None, {}, 0, serial=True, suspend=True)
+        for message in (b'UFSPL\n', b'UFSID\n', b'UFSSP\n'):
+            a, b = socket.socketpair()
+            with a, b, self.assertRaises(ValueError):
+                b.sendall(message)
+                b.shutdown(socket.SHUT_WR)
+                link.ufs_device(a.fileno(), TOKEN, {}, self.fail, serial=True)
+
+    def test_serial_handoff(self):
+        first = {(n, 5): (2, 0) for n in range(8)}
+        last = {(n, 5): (3, 0) for n in range(8)}
+        wake = WAKE + 'bl31_entry 0x580ff001\n'
+        self.assertEqual(trial.handoff_cpu(wake, first, last), 5)
+        for bad in (WAKE, wake + wake, wake.replace('suspend', 'idle'),
+                    wake.replace('80ff', '00ff'), wake.replace('58', '88')):
+            with self.assertRaises(ValueError):
+                trial.handoff_cpu(bad, first, last)
+        with self.assertRaises(ValueError):
+            trial.handoff_cpu(wake, first, {**last, (7, 5): (2, 0)})
+
+    def test_serial_restores_after_failure(self):
+        lab = trial.lab
+        with (patch.object(trial, 'read', return_value='1') as read,
+              patch.object(lab, 'write') as write):
+            with self.assertRaises(ValueError), trial.serial_callbacks():
+                self.fail('failed write was ignored')
+            self.assertEqual([c.args[1] for c in write.call_args_list], [0, 1])
+            write.reset_mock()
+            read.return_value = '0'
+            with self.assertRaises(ValueError), trial.serial_callbacks():
+                self.fail('not an async baseline')
+            write.assert_not_called()
+
+    def test_serial_state_write_and_alarm_cleanup(self):
+        lab = trial.lab
+        alarm = lab.RTC / 'wakealarm'
+        pm = lab.PM
+        state = pm / 'state'
+        settings = {pm / 'pm_test': '[none] platform',
+                    pm / 'wakeup_count': '7', pm / 'pm_async': '0',
+                    pm / 'mem_sleep': '[s2idle]',
+                    lab.RTC / 'since_epoch': '200', alarm: ''}
+        requests = []
+
+        def record(path, value):
+            if path == state:
+                requests.append(value)
+                raise OSError(16, 'busy')
+            settings[path] = str(value) if value else ''
+
+        with (patch.object(lab, 'step'), patch.object(lab, 'write', record),
+              patch.object(lab, 'read', side_effect=settings.__getitem__),
+              patch.object(Path, 'is_file', return_value=False)):
+            with self.assertRaises(OSError):
+                lab.timed_freeze(serial=True)
+            self.assertEqual(settings[alarm], '')
+            self.assertEqual(requests, ['mem'])
+            for key, wrong in [('pm_async', '1'), ('mem_sleep', 's2idle [deep]')]:
+                with (patch.dict(settings, {pm / key: wrong}),
+                      self.assertRaises(ValueError)):
+                    lab.timed_freeze(serial=True)
+                self.assertEqual(settings[alarm], '')
+            with self.assertRaises(OSError):
+                lab.timed_freeze()
+            self.assertEqual(requests, ['mem', 'freeze'])
+
+    def test_serial_trial_and_result(self):
+        lab = trial.lab
+        md = lab.md
+        knob = lab.PM / 'pm_async'
+        settings = {knob: '1', trial.STATUS: 'suspended',
+                    lab.PM / 'state': 'freeze mem',
+                    md.PARAMS / 'suspend_src_all': 'Y'}
+        history = []
+
+        def set_value(path, value):
+            self.assertEqual(path, knob)
+            history.append(value)
+            settings[path] = str(value)
+
+        def sleep(*, serial):
+            self.assertTrue(serial)
+            self.assertEqual(settings[knob], '0')
+            return ENTRY, WAKE + 'bl31_entry 0x780ff002\n', 9
+
+        first = {(n, 5): (0, 0) for n in range(8)}
+        last = {(n, 5): (1, 0) for n in range(8)}
+        with (patch.object(trial, 'step'), patch.object(trial, 'check_log'),
+              patch.object(trial, 'suspended'), patch.object(lab, 'battery'),
+              patch.object(lab, 'parameters'), patch.object(lab, 'unused'),
+              patch.object(lab.Trial, 'fsm', return_value=PASSIVE),
+              patch.object(lab, 'kernel_health'),
+              patch.object(lab, 'timed_freeze', side_effect=sleep) as freeze,
+              patch.object(md, 'cpu_sample', side_effect=[first, last, first]),
+              patch.object(md, 'differences', return_value=[]),
+              patch.object(trial, 'read', side_effect=settings.__getitem__),
+              patch.object(trial, 'readback') as proof,
+              patch.object(lab, 'write', side_effect=set_value)):
+            text = trial.trial(None, {}, 0, serial=True)
+            self.assertEqual(proof.call_count, 2)
+            self.assertEqual(history, [0, 1])
+            freeze.side_effect = OSError(16, 'refused')
+            with self.assertRaises(OSError):
+                trial.trial(None, {}, 0, serial=True)
+            self.assertEqual(proof.call_count, 4)
+            self.assertEqual(history, [0, 1, 0, 1])
+        output.validate_ufs(text, 'serial')
+        self.assertIn('last_cpu 7 state 80ff', text)
+        for mode in ('idle', 'platform', 'suspend'):
+            with self.assertRaises(ValueError):
+                output.validate_ufs(text, mode)
+        for old, new in [('11111111', '11101111'), ('80ff', '00ff'),
+                         ('1>0>1', '1>0>0'), ('cpu 7', 'cpu 8')]:
+            with self.assertRaises(ValueError):
+                output.validate_ufs(text.replace(old, new), 'serial')
+
     def test_usb_paths_are_disjoint(self):
         for suspend, bad in [(False, b'UFSSP\n'), (True, b'UFSID\n'),
                              (True, b'LKRTC\n'), (True, b'START\n')]:

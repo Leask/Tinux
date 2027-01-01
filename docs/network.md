@@ -2804,3 +2804,9 @@ selected `ufs_mode` (`idle`, `suspend` or `platform`) to
 or permitted rejection stage before sending the USB acknowledgement.
 Replay of the handset idle and platform results passed only in their
 respective modes. A shared storage rejection cannot distinguish modes.
+
+The [serial callback trial](power.md#serial-device-callbacks-and-the-cpu-handoff)
+uses a separate `UFSSR` greeting and `UFS4` reply before the passive
+RTC exchange. Select `serial=True` on the host and `ufs_mode='serial'`
+in the collector. A timed report for another mode cannot acknowledge
+this trial. There is no payload or radio command.

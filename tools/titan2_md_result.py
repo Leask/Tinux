@@ -40,6 +40,11 @@ UFS_PLATFORM = re.compile(
 UFS_SUSPEND = re.compile(
     'ufs_ro 80 gpt 5/5 bl31_path suspend' + UFS
     + PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK ufs_suspend')
+# Only a matching MT6878 BL31 state and eight state-5 deltas qualify.
+UFS_SERIAL = re.compile(
+    'ufs_ro 80 gpt 5/5 bl31_path suspend' + UFS
+    + r'pm_async 1>0>1 s5 11111111 last_cpu [0-7] state 80ff\n'
+    + PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK ufs_serial')
 READY = (
     r'md_state ready ccif_request released ccif_wakes [01]\n'
     r'md_entry (?:asleep|awake|unknown) md_sleep_ms '
@@ -134,7 +139,7 @@ def validate(text):
         return
     match = (SUCCESS.fullmatch(text) or CONTROL.fullmatch(text)
              or READY_IDLE.fullmatch(text) or RETENTION.fullmatch(text)
-             or UFS_SUSPEND.fullmatch(text))
+             or UFS_SUSPEND.fullmatch(text) or UFS_SERIAL.fullmatch(text))
     link.require(match is not None)
     for line in match.group(1, 2):
         labels = [] if line == 'none' else line.split(',')
@@ -179,7 +184,8 @@ def platform_domains(text):
     return domains
 
 
-UFS_MODES = {'idle': RETENTION, 'suspend': UFS_SUSPEND, 'platform': UFS_PLATFORM}
+UFS_MODES = {'idle': RETENTION, 'suspend': UFS_SUSPEND,
+             'platform': UFS_PLATFORM, 'serial': UFS_SERIAL}
 
 
 def validate_ufs(text, mode):

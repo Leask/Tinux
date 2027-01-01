@@ -54,7 +54,18 @@ try:
     require('[none]' in read(test).split())
     require(control.profile(b'suspend', 'tinux.ufs_suspend=1') == b'suspend')
     require(control.profile(b'platform', 'tinux.ufs_platform=1') == b'platform')
-    for mode in ('idle', 'suspend', 'platform', 'latch'):
+    require(control.profile(b'serial', 'tinux.ufs_serial=1') == b'serial')
+    knob = Path('/sys/power/pm_async')
+    require(read(knob) == '1')
+    with control.serial_callbacks():
+        require(read(knob) == '0')
+    require(read(knob) == '1')
+    try:
+        with control.serial_callbacks():
+            raise RuntimeError('simulate a refused suspend')
+    except RuntimeError:
+        require(read(knob) == '1')
+    for mode in ('idle', 'suspend', 'platform', 'serial', 'latch'):
         m, s = os.openpty()
         tty.setraw(s)
         if not os.fork():
@@ -65,7 +76,8 @@ try:
             else:
                 link.ufs_host(m, b'0'*32, flags.append,
                               suspend=(mode == 'suspend'),
-                              platform=(mode == 'platform'))
+                              platform=(mode == 'platform'),
+                              serial=(mode == 'serial'))
                 require(flags == [b'0'*11])
             time.sleep(.2)
             os._exit(0)
@@ -73,13 +85,14 @@ try:
         action = link.ufs_device(
             s, b'0'*32, dict.fromkeys(link.STAGES, kernel_health),
             lambda: b'0'*11, suspend=mode in ('suspend', 'latch'),
-            platform=mode == 'platform',
+            platform=mode == 'platform', serial=mode == 'serial',
             latch=(lambda: b'0102') if mode == 'latch' else None)
         require(action is (False if mode == 'latch' else None))
         require(os.wait()[1] == 0)
         os.close(s)
     print('TINUX_UFS_SUSPEND_PROTOCOL_OK', flush=True)
     print('TINUX_UFS_PLATFORM_PROTOCOL_OK', flush=True)
+    print('TINUX_UFS_SERIAL_PROTOCOL_OK', flush=True)
     print('TINUX_UFS_PROTOCOL_OK', flush=True)
     disk, rows = control.inventory()
     log = os.open('/dev/kmsg', os.O_RDONLY | os.O_NONBLOCK)
@@ -157,6 +170,7 @@ def replay(args, folder, cpus):
     lines = log.read_bytes().splitlines()
     for marker in (b'TINUX_UFS_PROTOCOL_OK', b'TINUX_UFS_SUSPEND_PROTOCOL_OK',
                    b'TINUX_UFS_PLATFORM_PROTOCOL_OK',
+                   b'TINUX_UFS_SERIAL_PROTOCOL_OK',
                    b'TINUX_UFS_MISMATCH_REJECTED',
                    b'TINUX_UFS_REPLAY_OK'):
         require(lines.count(marker) == 1, 'missing guest evidence')
