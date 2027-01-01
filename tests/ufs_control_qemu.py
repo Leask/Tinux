@@ -14,7 +14,7 @@ from boot_ram import qemu  # noqa: E402
 from preflight_menu import profile  # noqa: E402
 from test_ufs import fragments, save  # noqa: E402
 from titan2_md_initrd import Archive, BOOTSTRAP  # noqa: E402
-from titan2_md_menu import UFS_KERNEL  # noqa: E402
+from titan2_md_menu import GPU_KERNEL, UFS_KERNEL  # noqa: E402
 from titan2_ufs_initrd import GUARD, stripped  # noqa: E402
 from ufs_inventory import Inputs, baseline, require  # noqa: E402
 from ufs_qemu import EVENTS, trace_check  # noqa: E402
@@ -56,6 +56,7 @@ try:
     require(control.profile(b'platform', 'tinux.ufs_platform=1') == b'platform')
     require(control.profile(b'serial', 'tinux.ufs_serial=1') == b'serial')
     require(control.profile(b'handoff', 'tinux.ufs_handoff=1') == b'handoff')
+    require(control.profile(b'gpu', 'tinux.ufs_gpu=1') == b'gpu')
     knob = Path('/sys/power/pm_async')
     require(read(knob) == '1')
     with control.serial_callbacks():
@@ -66,13 +67,18 @@ try:
             raise RuntimeError('simulate a refused suspend')
     except RuntimeError:
         require(read(knob) == '1')
-    for mode in ('idle', 'suspend', 'platform', 'serial', 'latch', 'handoff'):
+    for mode in ('idle', 'suspend', 'platform', 'serial', 'latch', 'handoff',
+                 'gpu', 'busy'):
         m, s = os.openpty()
         tty.setraw(s)
         if not os.fork():
             os.close(s)
             flags = []
-            if mode == 'handoff':
+            if mode in ('gpu', 'busy'):
+                allowed = link.gpu_host(m, b'0'*32, flags.append)
+                require(allowed is (mode == 'gpu'))
+                require(flags == [b'1111' if allowed else b'1110'])
+            elif mode == 'handoff':
                 row = link.handoff_host(m, b'0'*32)
                 require(row == b'221 1f223 11111111 100 00 0001')
             elif mode == 'latch':
@@ -87,7 +93,11 @@ try:
             os._exit(0)
         os.close(m)
         checks = dict.fromkeys(link.STAGES, kernel_health)
-        if mode == 'handoff':
+        if mode in ('gpu', 'busy'):
+            action = link.gpu_device(
+                s, b'0'*32, checks,
+                lambda: b'1111' if mode == 'gpu' else b'1110')
+        elif mode == 'handoff':
             action = link.handoff_device(
                 s, b'0'*32, checks, lambda: b'221 1f223 11111111 100 00 0001')
         else:
@@ -96,13 +106,15 @@ try:
                 suspend=mode in ('suspend', 'latch'),
                 platform=mode == 'platform', serial=mode == 'serial',
                 latch=(lambda: b'0102') if mode == 'latch' else None)
-        require(action is (False if mode in ('latch', 'handoff') else None))
+        back = mode in ('latch', 'handoff', 'busy')
+        require(action is (False if back else None))
         require(os.wait()[1] == 0)
         os.close(s)
     print('TINUX_UFS_SUSPEND_PROTOCOL_OK', flush=True)
     print('TINUX_UFS_PLATFORM_PROTOCOL_OK', flush=True)
     print('TINUX_UFS_SERIAL_PROTOCOL_OK', flush=True)
     print('TINUX_UFS_HANDOFF_PROTOCOL_OK', flush=True)
+    print('TINUX_UFS_GPU_PROTOCOL_OK', flush=True)
     print('TINUX_UFS_PROTOCOL_OK', flush=True)
     disk, rows = control.inventory()
     log = os.open('/dev/kmsg', os.O_RDONLY | os.O_NONBLOCK)
@@ -182,6 +194,7 @@ def replay(args, folder, cpus):
                    b'TINUX_UFS_PLATFORM_PROTOCOL_OK',
                    b'TINUX_UFS_SERIAL_PROTOCOL_OK',
                    b'TINUX_UFS_HANDOFF_PROTOCOL_OK',
+                   b'TINUX_UFS_GPU_PROTOCOL_OK',
                    b'TINUX_UFS_MISMATCH_REJECTED',
                    b'TINUX_UFS_REPLAY_OK'):
         require(lines.count(marker) == 1, 'missing guest evidence')
@@ -198,8 +211,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ('kernel', 'runtime', 'bootstrap', 'guard', 'output'):
         parser.add_argument(field, type=Path)
+    parser.add_argument('--gpu', action='store_true')
     args = parser.parse_args()
-    for path, pin in ((args.kernel, UFS_KERNEL), (args.bootstrap, BOOTSTRAP),
+    kernel = GPU_KERNEL if args.gpu else UFS_KERNEL
+    for path, pin in ((args.kernel, kernel), (args.bootstrap, BOOTSTRAP),
                       (args.guard, GUARD)):
         require(sha256(path.read_bytes()).hexdigest() == pin, 'wrong component')
     require(args.output.is_absolute() and ',' not in str(args.output)

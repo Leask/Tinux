@@ -536,7 +536,8 @@ def timed_freeze(*, serial=False):
 def summary(result, *, passive=False, detail='', ufs_path=None):
     label = 'passive' if passive else 'ready'
     if ufs_path is not None:
-        require(passive and detail and ufs_path in ('idle', 'suspend', 'serial'))
+        require(passive and detail and ufs_path in (
+            'idle', 'suspend', 'serial', 'gpu'))
         label = 'ufs_' + ufs_path
     elif detail and not passive:
         label = 'ready_idle'

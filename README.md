@@ -249,8 +249,10 @@ returned before CPU sleep with both GPT comparisons verified and all
 eight sampled domains off at entry. Deep sleep remains unverified.
 The [serial callback test](docs/power.md#serial-device-callbacks-and-the-cpu-handoff)
 also restarted after unplugging. No CPU or firmware result came back.
-The [wired probe](docs/power.md#wired-cpu-handoff-probe) reads initial
-power settings and returns to Fastboot without requesting sleep.
+The [wired probe](docs/power.md#wired-cpu-handoff-probe) found the GPU
+domain on without a driver and returned to Fastboot. The [Panthor
+comparison](docs/power.md#passive-ufs-comparison-with-panthor) requires
+the native driver to idle the GPU before attempting system sleep.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

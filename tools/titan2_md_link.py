@@ -164,6 +164,19 @@ def latch_host(fd, token):
     return divmod(int(code, 16), 256)
 
 
+def run_stages(fd, checks):
+    for stage, check in checks.items():
+        send(fd, stage + b'\n')
+        check()
+        send(fd, b'OK\n')
+
+
+def expect_stages(fd):
+    for stage in STAGES:
+        expect(fd, stage + b'\n')
+        expect(fd, b'OK\n', 130 if stage == b'APU' else 10)
+
+
 # Read-only wired profile. Every field has a fixed width and alphabet.
 # Probe CPU_PM_CTRL, mailbox 3, state 5 per CPU, MFG, watchdog, SPM step.
 HANDOFF = re.compile(
@@ -177,10 +190,7 @@ def handoff_device(fd, token, checks, snapshot):
     expect(fd, b'UFSHP\n', 120)
     send(fd, b'UFS5 ' + hello(token))
     expect(fd, b'SNAPSHOT ' + token + b'\n')
-    for stage, check in checks.items():
-        send(fd, stage + b'\n')
-        check()
-        send(fd, b'OK\n')
+    run_stages(fd, checks)
     row = snapshot()
     require(type(row) is bytes and HANDOFF.fullmatch(row))
     send(fd, b'PROBE ' + row + b'\n')
@@ -192,15 +202,52 @@ def handoff_host(fd, token):
     send(fd, b'UFSHP\n')
     expect(fd, b'UFS5 ' + hello(token))
     send(fd, b'SNAPSHOT ' + token + b'\n')
-    for stage in STAGES:
-        expect(fd, stage + b'\n')
-        expect(fd, b'OK\n', 130 if stage == b'APU' else 10)
+    expect_stages(fd)
     expect(fd, b'PROBE ')
     row = bytes(io(fd, HANDOFF_SIZE, 5))
     require(HANDOFF.fullmatch(row))
     expect(fd, b'\n')
     request_back(fd)
     return row
+
+
+# Only the GPU comparison may request an interval after this exchange.
+# Panthor bound, runtime suspended, single GPU consumer, domain off-0.
+GPU_IDLE = b'1111'
+
+
+def gpu_device(fd, token, checks, snapshot):
+    require(tuple(checks) == STAGES)
+    expect(fd, b'UFSGP\n', 120)
+    send(fd, b'UFS6 ' + hello(token))
+    expect(fd, b'GPU-PM ' + token + b'\n')
+    run_stages(fd, checks)
+    flags = snapshot()
+    require(type(flags) is bytes and re.fullmatch(rb'[01?]{4}', flags))
+    send(fd, b'GPU ' + flags + b'\n')
+    if flags != GPU_IDLE:
+        expect(fd, b'BACK!\n', 15)
+        return back(fd)
+    expect(fd, b'RTC20\n', 15)
+    send(fd, b'UNPLUG\n')
+
+
+def gpu_host(fd, token, report):
+    send(fd, b'UFSGP\n')
+    expect(fd, b'UFS6 ' + hello(token))
+    send(fd, b'GPU-PM ' + token + b'\n')
+    expect_stages(fd)
+    expect(fd, b'GPU ')
+    flags = bytes(io(fd, 4, 5))
+    require(re.fullmatch(rb'[01?]{4}', flags))
+    expect(fd, b'\n')
+    report(flags)
+    if flags != GPU_IDLE:
+        request_back(fd)
+        return False
+    send(fd, b'RTC20\n')
+    expect(fd, b'UNPLUG\n')
+    return True
 
 
 def ufs_greeting(suspend, platform=False, serial=False):
@@ -266,10 +313,7 @@ def platform_device(fd, token, checks, history, *, passive=False, latch=None):
     row = history()
     require(type(row) is bytes and HISTORY.fullmatch(row))
     send(fd, b'OLD ' + row + b'\n')
-    for stage, check in checks.items():
-        send(fd, stage + b'\n')
-        check()
-        send(fd, b'OK\n')
+    run_stages(fd, checks)
     expect(fd, b'RTC20\n' if passive else b'TEST\n', 15)
     send(fd, b'UNPLUG\n')
 
@@ -285,9 +329,7 @@ def platform_host(fd, token, report, *, passive=False):
     require(HISTORY.fullmatch(row))
     expect(fd, b'\n')
     report(row)
-    for stage in STAGES:
-        expect(fd, stage + b'\n')
-        expect(fd, b'OK\n', 130 if stage == b'APU' else 10)
+    expect_stages(fd)
     send(fd, b'RTC20\n' if passive else b'TEST\n')
     expect(fd, b'UNPLUG\n')
 

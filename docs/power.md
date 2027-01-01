@@ -1403,3 +1403,37 @@ The six fixed fields are, in order:
 Missing values use question marks, except for the domain status code.
 The report excludes raw logs, addresses and identifiers. Neither initial
 settings nor the retained step alone can establish a reset cause.
+
+The wired probe returned `000 00001 11111111 101 ?0 0001` and the
+host verified the same Fastboot device, port and slot A. The MCUPM
+probe caught task state 1 (init). The [probe order](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-mcupm.c#L410-L420)
+places this dump before the alive check and time synchronization.
+The zeros cannot diagnose an incomplete handoff at suspend. All eight
+state 5 entries were enabled. The watchdog state was unavailable,
+keep-in-sleep was off and the SPM step was again 0.1.
+
+#### Passive UFS comparison with Panthor
+
+The same wired snapshot found MFG on with no registered clients or
+subdomains, an unbound GPU and `pd_ignore_unused` present. Serlk's
+[MFG provider](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c#L1697-L1742)
+powers up the GPU during initialization. Whether this contributed
+to the resets is unknown.
+
+The separate `--ufs-panthor` build takes the locally verified GPU
+firmware as its final input. Keep both firmware and images private.
+It uses the same RAM DT, clock and domain checks, storage guard and
+serial callback procedure as the failed comparison. Audio remains
+disabled and the modem stays with LK. The switch does not change the
+diskless or regular UFS build. Do not remove the global unused-domain
+protection, access GPU PLL registers, or force any power switch.
+
+The manual `RAM UFS gpu` entry checks four conditions over the cable.
+Panthor must be bound, runtime power management must report suspended,
+the GPU must be the sole domain consumer and MFG must report off-0
+with no subdomains. Only `1111` can admit a timed attempt. On any
+other valid snapshot the host requests a return to Fastboot with the
+cable attached. The handset repeats all four checks before requesting
+sleep and after the second GPT verification. A successful report also
+requires eight new state 5 callbacks and a matching BL31 suspend record.
+Boundary checks cannot prove continuous GPU or system residency.

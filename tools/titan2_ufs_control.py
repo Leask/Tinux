@@ -17,6 +17,7 @@ import titan2_md_sleep as md  # noqa: E402
 from titan2_md_pid1 import read, require, step  # noqa: E402
 
 CONFIG = '101b4a508ef08be8e7217166c8c431d64f4e3621e1710c5cfa6d7c58bdc6fbb6'
+GPU_CONFIG = 'e320329abf86c84d971110473935f215417a374e7a73f9f0bc981ee3aae5d55b'
 HOST = Path('/sys/bus/platform/devices/112b0000.ufshci')
 STATUS = HOST / 'power/runtime_status'
 BLOCK = 4096
@@ -122,7 +123,8 @@ def readback(disk, rows, log):
 
 def profile(mode, cmdline):
     """The menu and signed archive must select the same single operation."""
-    require(mode in (b'idle', b'suspend', b'platform', b'serial', b'handoff'))
+    require(mode in (b'idle', b'suspend', b'platform', b'serial', b'handoff',
+                     b'gpu'))
     args = [arg for arg in cmdline.split() if arg.startswith('tinux.ufs_')]
     expected = [] if mode == b'idle' else [f'tinux.ufs_{mode.decode()}=1']
     require(args == expected)
@@ -265,9 +267,29 @@ def serial_suspend():
     return entry, wake, seq, cpu
 
 
-def trial(disk, rows, log, *, suspend=False, platform=False, serial=False):
-    flags = suspend, platform, serial
+def gpu_status():
+    """No GPU MMIO or clock reads. Only the native driver can idle MFG."""
+    gpu = lab.SYS / 'bus/platform/devices/13000000.gpu'
+    domain = lab.SYS / 'kernel/debug/pm_genpd/13c3fd1c.power-controller'
+    flags = ['?'] * 4
+    try:
+        driver = gpu / 'driver'
+        flags[0] = str(int(driver.is_symlink() and
+                           driver.resolve(strict=True).name == 'panthor'))
+        flags[1] = str(int(read(gpu / 'power/runtime_status') == 'suspended'))
+        devices = read(domain / 'devices').splitlines()
+        flags[2] = str(int(devices == [gpu.name]))
+        flags[3] = str(int(lab.leaf_flags(domain) == 4))
+    except (OSError, UnicodeError):
+        pass
+    return ''.join(flags).encode('ascii')
+
+
+def trial(disk, rows, log, *, suspend=False, platform=False, serial=False,
+          gpu=False):
+    flags = suspend, platform, serial, gpu
     require(all(type(x) is bool for x in flags) and sum(flags) <= 1)
+    serial = serial or gpu
     path = 'suspend' if suspend or serial else 'idle'
     step('UFS_BEFORE')
     readback(disk, rows, log)
@@ -286,6 +308,8 @@ def trial(disk, rows, log, *, suspend=False, platform=False, serial=False):
         if platform:
             report = platform_probe()
         elif serial:
+            if gpu:
+                require(gpu_status() == lab.link.GPU_IDLE)
             entry, wake, seq, cpu = serial_suspend()
         else:
             entry, wake, seq = lab.measured_freeze(not suspend)
@@ -315,6 +339,10 @@ def trial(disk, rows, log, *, suspend=False, platform=False, serial=False):
     if serial:
         detail += f'\npm_async 1>0>1 s5 11111111 last_cpu {cpu} state 80ff'
         path = 'serial'
+        if gpu:
+            require(gpu_status() == lab.link.GPU_IDLE)
+            detail += '\npanthor suspended mfg off before after'
+            path = 'gpu'
     report = lab.summary(result, passive=True, detail=detail, ufs_path=path)
     output.validate_ufs(report, path)
     return report
@@ -395,15 +423,16 @@ def handoff_snapshot():
 
 def run():
     step('platform')
-    dt = lab.check_platform(CONFIG)
+    mode = Path('/ufs-profile').read_bytes()
+    gpu = mode == b'gpu'
+    dt = lab.check_platform(GPU_CONFIG if gpu else CONFIG)
+    profile(mode, read(Path('/proc/cmdline')))
     require((dt / 'soc@0/ufshci@112b0000/status').read_bytes() == b'okay\0')
     step('UFS_LOCK')
     disk, rows = inventory()
     health()
     require(read(Path('/tinux-layout')).startswith('board '))
     require(Path('/passive-only').is_file() and Path('/return-result').is_file())
-    mode = profile(Path('/ufs-profile').read_bytes(),
-                   read(Path('/proc/cmdline')))
     suspend = mode == b'suspend'
     platform = mode == b'platform'
     serial = mode == b'serial'
@@ -418,7 +447,9 @@ def run():
             checks = {b'APU': lab.wait_apu, b'POLICY': lab.parameters,
                       b'RTC': lab.unused, b'MODEM': lab.check_owner,
                       b'HEALTH': health}
-            if mode == b'handoff':
+            if gpu:
+                action = lab.link.gpu_device(fd, token, checks, gpu_status)
+            elif mode == b'handoff':
                 action = lab.link.handoff_device(
                     fd, token, checks, handoff_snapshot)
                 require(action is False)
@@ -440,7 +471,7 @@ def run():
         lab.battery()
         try:
             text = trial(disk, rows, log, suspend=suspend,
-                         platform=platform, serial=serial)
+                         platform=platform, serial=serial, gpu=gpu)
         except Exception as exc:
             text = lab.rejection(exc)
     finally:

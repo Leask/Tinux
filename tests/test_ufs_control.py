@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import socket
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -321,6 +322,70 @@ class StorageTest(unittest.TestCase):
         with patch.object(trial, 'read', side_effect=FileNotFoundError):
             self.assertEqual(trial.status_bit(None, 'Y', 'N'), '?')
 
+    def test_gpu_gates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gpu = root / 'bus/platform/devices/13000000.gpu'
+            domain = root / 'kernel/debug/pm_genpd/13c3fd1c.power-controller'
+            driver = root / 'panthor'
+            driver.mkdir()
+            (gpu / 'power').mkdir(parents=True)
+            domain.mkdir(parents=True)
+            (gpu / 'driver').symlink_to(driver)
+            status = gpu / 'power/runtime_status'
+            status.write_text('suspended\n')
+            (domain / 'current_state').write_text('off-0\n')
+            (domain / 'devices').write_text(gpu.name + '\n')
+            (domain / 'sub_domains').write_text('')
+            with patch.object(trial.lab, 'SYS', root):
+                self.assertEqual(trial.gpu_status(), b'1111')
+                status.write_text('active\n')
+                self.assertEqual(trial.gpu_status(), b'1011')
+                (domain / 'current_state').write_text('on\n')
+                self.assertEqual(trial.gpu_status(), b'1010')
+                (domain / 'devices').write_text('unknown\n')
+                self.assertEqual(trial.gpu_status(), b'1000')
+                (gpu / 'driver').unlink()
+                self.assertEqual(trial.gpu_status(), b'0000')
+                status.unlink()
+                self.assertEqual(trial.gpu_status(), b'0???')
+
+    def test_gpu_profile(self):
+        entry = menu.config(installed_menu(), ufs_gpu=True)
+        self.assertIn(b'MENU LABEL RAM UFS gpu\n', entry)
+        self.assertIn(b'tinux.ufs_gpu=1', entry)
+        self.assertEqual(trial.profile(b'gpu', 'tinux.ufs_gpu=1'), b'gpu')
+        with self.assertRaises(ValueError):
+            menu.config(installed_menu(), ufs_gpu=True, ufs_serial=True)
+        with self.assertRaises(ValueError):
+            trial.profile(b'gpu', 'tinux.ufs_serial=1')
+        with self.assertRaises(ValueError):
+            trial.trial(None, {}, 0, gpu=True, serial=True)
+
+    def test_gpu_transport(self):
+        for flags in (b'1111', b'1110', b'?111', b'0111', b'1101', b'1011'):
+            reports = []
+            a, b = socket.socketpair()
+            with a, b, ThreadPoolExecutor(max_workers=1) as worker:
+                future = worker.submit(link.gpu_device, a.fileno(), TOKEN,
+                                       dict.fromkeys(link.STAGES, lambda: None),
+                                       lambda: flags)
+                result = link.gpu_host(b.fileno(), TOKEN, reports.append)
+                self.assertIs(result, flags == b'1111')
+                self.assertIs(future.result(), None if result else False)
+            self.assertEqual(reports, [flags])
+
+    def test_gpu_no_override(self):
+        for greeting in (b'UFSSR\n', b'UFSHP\n', b'MDCHK\n',
+                         b'UFSGP\nGPU-PM ' + TOKEN + b'\nRTC20\n'):
+            a, b = socket.socketpair()
+            with a, b, self.assertRaises(ValueError):
+                b.sendall(greeting)
+                b.shutdown(socket.SHUT_WR)
+                link.gpu_device(a.fileno(), TOKEN,
+                                dict.fromkeys(link.STAGES, lambda: None),
+                                lambda: b'1110')
+
     def test_serial_handoff(self):
         first = {(n, 5): (2, 0) for n in range(8)}
         last = {(n, 5): (3, 0) for n in range(8)}
@@ -406,7 +471,8 @@ class StorageTest(unittest.TestCase):
               patch.object(lab.Trial, 'fsm', return_value=PASSIVE),
               patch.object(lab, 'kernel_health'),
               patch.object(lab, 'timed_freeze', side_effect=sleep) as freeze,
-              patch.object(md, 'cpu_sample', side_effect=[first, last, first]),
+              patch.object(md, 'cpu_sample', side_effect=[
+                  first, last, first, last, first, last, first]),
               patch.object(md, 'differences', return_value=[]),
               patch.object(trial, 'read', side_effect=settings.__getitem__),
               patch.object(trial, 'readback') as proof,
@@ -414,11 +480,25 @@ class StorageTest(unittest.TestCase):
             text = trial.trial(None, {}, 0, serial=True)
             self.assertEqual(proof.call_count, 2)
             self.assertEqual(history, [0, 1])
+            with patch.object(trial, 'gpu_status', side_effect=[
+                    b'1110', b'1111', b'1110', b'1111', b'1111']):
+                with self.assertRaises(ValueError):
+                    trial.trial(None, {}, 0, gpu=True)
+                self.assertEqual(freeze.call_count, 1)
+                with self.assertRaises(ValueError):
+                    trial.trial(None, {}, 0, gpu=True)
+                self.assertEqual(freeze.call_count, 2)
+                gpu = trial.trial(None, {}, 0, gpu=True)
+                output.validate_ufs(gpu, 'gpu')
+                with self.assertRaises(ValueError):
+                    output.validate_ufs(gpu, 'serial')
+                with self.assertRaises(ValueError):
+                    output.validate_ufs(text, 'gpu')
             freeze.side_effect = OSError(16, 'refused')
             with self.assertRaises(OSError):
                 trial.trial(None, {}, 0, serial=True)
-            self.assertEqual(proof.call_count, 4)
-            self.assertEqual(history, [0, 1, 0, 1])
+            self.assertEqual(proof.call_count, 10)
+            self.assertEqual(history, [0, 1] * 4)
         output.validate_ufs(text, 'serial')
         self.assertIn('last_cpu 7 state 80ff', text)
         for mode in ('idle', 'platform', 'suspend'):

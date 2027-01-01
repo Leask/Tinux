@@ -5,7 +5,12 @@ umask 077
 export LC_ALL=C KBUILD_BUILD_USER=tinux KBUILD_BUILD_HOST=builder
 export KBUILD_BUILD_TIMESTAMP='1970-01-01 00:00:00 UTC' KBUILD_BUILD_VERSION=1
 profile=diskless
-if test "$#" = 4 && test "$4" = --ufs-control; then
+gpu=
+if test "$#" = 5 && test "$4" = --ufs-panthor; then
+    profile=ufs
+    gpu=$(realpath "$5")
+    test -f "$gpu"
+elif test "$#" = 4 && test "$4" = --ufs-control; then
     profile=ufs
 else
     test "$#" = 3
@@ -35,7 +40,8 @@ for fix in titan2_tphy titan2_boot_probes titan2_otg titan2_mbox \
     python3 -IB "$tools/$fix.py" "$out/src"
 done
 cp "$config" build/.config
-# Neither the GPU microcode nor speaker model belongs in this RAM image.
+# Only the dedicated UFS comparison includes the verified Mali firmware.
+# Leave the speaker model out of every RAM profile.
 # Keep the display controller, console, sensors and USB transport built in.
 if test "$profile" = ufs; then
     # Use the original MT6878 host and the synthetic PCI test host.
@@ -55,6 +61,14 @@ src/scripts/config --file build/.config \
     --disable DRM_PANTHOR --disable SND \
     --disable VIRTIO_BLK --disable VIRTIO_NET --disable LOCALVERSION_AUTO \
     --set-str EXTRA_FIRMWARE '' --set-str LOCALVERSION "$suffix"
+if test -n "$gpu"; then
+    csf=98ef32f43f05d03711580fb78f44a5b24dcd1f8a2f3ab09a25410fb3d39d7e1d
+    fw=arm/mali/arch11.8/mali_csffw.bin
+    install -D -m 0644 "$gpu" "src/tinux-firmware/$fw"
+    printf '%s  %s\n' "$csf" "src/tinux-firmware/$fw" | sha256sum -c -
+    src/scripts/config --file build/.config --enable DRM_PANTHOR \
+        --set-str EXTRA_FIRMWARE "$fw" --set-str EXTRA_FIRMWARE_DIR tinux-firmware
+fi
 build_kernel() {
     make -C src ARCH=arm64 LLVM=-21 O="$out/build" -j"$JOBS" "$@"
 }
@@ -67,9 +81,18 @@ for item in MTK_CCCI MTK_LPM BLK_DEV_INITRD RD_GZIP IKCONFIG_PROC \
             SERIAL_AMBA_PL011_CONSOLE UNIX98_PTYS DEVTMPFS TMPFS; do
     grep -Fxq "CONFIG_$item=y" build/.config
 done
-grep -Fxq 'CONFIG_EXTRA_FIRMWARE=""' build/.config
 grep -Fxq 'CONFIG_INITRAMFS_SOURCE=""' build/.config
-omit='VIRTIO_BLK|VIRTIO_NET|DRM_PANTHOR|SND|SND_SOC[^=]*'
+omit='VIRTIO_BLK|VIRTIO_NET|SND|SND_SOC[^=]*'
+if test -n "$gpu"; then
+    grep -Fxq "CONFIG_EXTRA_FIRMWARE=\"$fw\"" build/.config
+    grep -Fxq 'CONFIG_EXTRA_FIRMWARE_DIR="tinux-firmware"' build/.config
+    for item in DRM_PANTHOR MTK_GPUEB_MBOX MTK_MFG_PM_DOMAIN; do
+        grep -Fxq "CONFIG_$item=y" build/.config
+    done
+else
+    grep -Fxq 'CONFIG_EXTRA_FIRMWARE=""' build/.config
+    omit="DRM_PANTHOR|$omit"
+fi
 if test "$profile" = ufs; then
     for item in SCSI_UFSHCD SCSI_UFSHCD_PCI SCSI_UFSHCD_PLATFORM \
                 SCSI_UFS_MEDIATEK PHY_MTK_UFS BLK_DEV_SD EFI_PARTITION; do
@@ -93,11 +116,16 @@ gzip -t build/arch/arm64/boot/Image.gz
 llvm-nm-21 build/vmlinux.unstripped > symbols
 grep -F 'wwan/mtk_ccci/mtk_ccci.ko' build/modules.builtin
 grep -E ' [tT] mtk_ccci_probe([.]|$)' symbols
-if grep -E '^kernel/(drivers/gpu/drm/panthor/|sound/soc/)' \
-        build/modules.builtin; then
+if grep -E '^kernel/sound/soc/' build/modules.builtin ||
+    grep -E ' [tT] fs199x_probe([.]|$)' symbols; then
     exit 1
 fi
-if grep -E ' [tT] (panthor_fw_init|fs199x_probe)([.]|$)' symbols; then
+if test -n "$gpu"; then
+    grep -F 'drivers/gpu/drm/panthor/panthor.ko' build/modules.builtin
+    grep -E ' [tT] panthor_fw_init([.]|$)' symbols
+    echo TINUX_UFS_PANTHOR_OK
+elif grep -E '^kernel/drivers/gpu/drm/panthor/' build/modules.builtin ||
+    grep -E ' [tT] panthor_fw_init([.]|$)' symbols; then
     exit 1
 fi
 if test "$profile" = ufs; then
