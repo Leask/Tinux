@@ -246,6 +246,81 @@ class StorageTest(unittest.TestCase):
                 b.shutdown(socket.SHUT_WR)
                 link.ufs_device(a.fileno(), TOKEN, {}, self.fail, serial=True)
 
+    def test_wired_only_profile(self):
+        entry = menu.config(installed_menu(), ufs_handoff=True)
+        self.assertIn(b'MENU LABEL RAM UFS handoff\n', entry)
+        arg = 'tinux.ufs_handoff=1'
+        self.assertIn(arg.encode(), entry)
+        self.assertEqual(trial.profile(b'handoff', arg), b'handoff')
+        for mode in ('idle', 'platform', 'suspend', 'serial'):
+            with self.assertRaises(ValueError):
+                menu.config(installed_menu(), ufs_handoff=True,
+                            **{'ufs_' + mode: True})
+            with self.assertRaises(ValueError):
+                trial.profile(mode.encode(), arg)
+            with self.assertRaises(ValueError):
+                trial.profile(b'handoff', arg + ' tinux.ufs_' + mode + '=1')
+
+    def test_wired_handoff(self):
+        for row in (b'221 1f223 11111111 100 00 0001',
+                    b'??? ????? ???????? 3?0 ?? ????'):
+            ran = []
+            tasks = {k: lambda k=k: ran.append(k) for k in link.STAGES}
+            a, b = socket.socketpair()
+            with a, b, ThreadPoolExecutor(max_workers=1) as worker:
+                future = worker.submit(link.handoff_device, a.fileno(), TOKEN,
+                                       tasks, lambda: row)
+                self.assertEqual(link.handoff_host(b.fileno(), TOKEN), row)
+                self.assertIs(future.result(), False)
+            self.assertEqual(tuple(ran), link.STAGES)
+
+    def test_wired_handoff_rejects_other_protocols(self):
+        tasks = dict.fromkeys(link.STAGES, self.fail)
+        for message in (b'UFSSR\n', b'UFSSP\n', b'UFSPL\n', b'UFSID\n',
+                        b'MDCHK\n', b'UFSHP\nRTC20\n', b'UFSHP\nSTART\n',
+                        b'UFSHP\nSNAPSHOT ' + b'f' * 32 + b'\n'):
+            a, b = socket.socketpair()
+            with a, b, self.assertRaises(ValueError):
+                b.sendall(message)
+                b.shutdown(socket.SHUT_WR)
+                link.handoff_device(a.fileno(), TOKEN, tasks, self.fail)
+
+    def test_handoff_schema(self):
+        row = b'221 1f223 11111111 100 00 0001'
+        self.assertEqual(len(row), link.HANDOFF_SIZE)
+        for old, new in [(b'221', b'229'), (b'1f223', b'1f226'),
+                         (b'11111111', b'1111111'), (b'100', b'z00'),
+                         (b'0001', b'00??'), (b'0001', b'0001\n')]:
+            self.assertFalse(link.HANDOFF.fullmatch(row.replace(old, new)))
+
+    def test_cpu_probe_records(self):
+        cpu = (b'6,1,111,-;mtk-lpm 1c001000.syscon:low-power-manager: '
+               b'probe, CPU_PM_CTRL: buck mode 2, ARMPLL mode 2, CM notified 1')
+        box = (b'6,2,222,-;mtk-mcupm c540000.mcupm: probe, mailbox 3 '
+               b'(TF-A CPU power management): ap_ready 1, pwr_ctrl_en 0xf '
+               b'(mcusys buck armpll cm), l3_cache_mode 0, buck_mode 2 (off), '
+               b'armpll_mode 2 (off), task_sta 3 (waiting), wakeup_cpu? 0\n'
+               b' DEVICE=ignored')
+        self.assertEqual(trial.cpu_probes([cpu, box]), b'221 1f223')
+        self.assertEqual(trial.cpu_probes([box, cpu, cpu]), b'??? 1f223')
+        self.assertEqual(trial.cpu_probes([cpu, box, box]), b'221 ?????')
+        for bad in (cpu.replace(b'probe', b'suspend entry'),
+                    cpu.replace(b'6,1', b'14,1'), cpu + b' extra',
+                    box.replace(b'probe', b'resume'), b''):
+            self.assertEqual(trial.cpu_probes([bad]), b'??? ?????')
+
+    def test_handoff_limits(self):
+        md = trial.md
+        with (patch.object(md, 'differences', return_value=['validate']),
+              patch.object(trial.os, 'open') as opener,
+              self.assertRaises(ValueError)):
+            trial.handoff_snapshot()
+        opener.assert_not_called()
+        with (patch.object(trial, 'read', return_value='invalid')):
+            self.assertEqual(trial.status_bit(None, 'Y', 'N'), '?')
+        with patch.object(trial, 'read', side_effect=FileNotFoundError):
+            self.assertEqual(trial.status_bit(None, 'Y', 'N'), '?')
+
     def test_serial_handoff(self):
         first = {(n, 5): (2, 0) for n in range(8)}
         last = {(n, 5): (3, 0) for n in range(8)}

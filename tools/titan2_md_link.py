@@ -164,6 +164,45 @@ def latch_host(fd, token):
     return divmod(int(code, 16), 256)
 
 
+# Read-only wired profile. Every field has a fixed width and alphabet.
+# Probe CPU_PM_CTRL, mailbox 3, state 5 per CPU, MFG, watchdog, SPM step.
+HANDOFF = re.compile(
+    rb'([0-2][0-2][01]|\?{3}) ([01][0-9a-f][0-2][0-2][0-5]|\?{5}) '
+    rb'([01?]{8}) ([0-9a-f][01?][01]) ([01?]{2}) ([0-9a-f]{4}|\?{4})')
+HANDOFF_SIZE = len(b'??? ????? ???????? 3?0 ?? ????')
+
+
+def handoff_device(fd, token, checks, snapshot):
+    require(tuple(checks) == STAGES)
+    expect(fd, b'UFSHP\n', 120)
+    send(fd, b'UFS5 ' + hello(token))
+    expect(fd, b'SNAPSHOT ' + token + b'\n')
+    for stage, check in checks.items():
+        send(fd, stage + b'\n')
+        check()
+        send(fd, b'OK\n')
+    row = snapshot()
+    require(type(row) is bytes and HANDOFF.fullmatch(row))
+    send(fd, b'PROBE ' + row + b'\n')
+    expect(fd, b'BACK!\n', 15)
+    return back(fd)
+
+
+def handoff_host(fd, token):
+    send(fd, b'UFSHP\n')
+    expect(fd, b'UFS5 ' + hello(token))
+    send(fd, b'SNAPSHOT ' + token + b'\n')
+    for stage in STAGES:
+        expect(fd, stage + b'\n')
+        expect(fd, b'OK\n', 130 if stage == b'APU' else 10)
+    expect(fd, b'PROBE ')
+    row = bytes(io(fd, HANDOFF_SIZE, 5))
+    require(HANDOFF.fullmatch(row))
+    expect(fd, b'\n')
+    request_back(fd)
+    return row
+
+
 def ufs_greeting(suspend, platform=False, serial=False):
     flags = suspend, platform, serial
     require(all(type(x) is bool for x in flags) and sum(flags) <= 1)

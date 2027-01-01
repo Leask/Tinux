@@ -250,14 +250,15 @@ The step does not identify the reset.
 The [UFS platform check](power.md#ufs-platform-check-on-the-handset)
 returned before CPU sleep. Both GPT comparisons passed and all eight
 sampled domains were off at entry. The host verified the automatic
-return to the original Fastboot port on A. The last verified menu
-contains only USB Rescue and RAM UFS platform. Booting Debian requires
-restoring the verified stable boot image. Investigate the CPU handoff
-and early resume without assuming a firmware fault.
-The separate [serial comparison](power.md#serial-device-callbacks-and-the-cpu-handoff)
-uses Serlk's diagnostic device ordering for one passive attempt.
-It requires its own menu selection and USB protocol. Do not choose
-the previous suspend entry.
+return to the original Fastboot port on A.
+
+The [serial comparison](power.md#serial-device-callbacks-and-the-cpu-handoff)
+restarted after the unplug prompt. No result reached the host. The
+operator returned manually to Fastboot and the host checked the same
+unit, port and slot A. The last tested menu held USB Rescue and RAM
+UFS serial. Keep both failed suspend profiles stopped. The separate
+[wired probe](power.md#wired-cpu-handoff-probe) never requests sleep.
+Restoring the verified stable boot image is required to boot Debian.
 Preserve the shared parent, display
 and clock protections. Require a fresh nonce, matching
 runtime, two verified recovery copies and a new operator decision

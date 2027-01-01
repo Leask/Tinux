@@ -22,17 +22,19 @@ mtk_ccci.power_ctrl=1 mtk_ccci.runtime_data=1 mtk_ccci.exception_off=0
 
 
 def config(installed: bytes, *, ufs_idle=False, ufs_suspend=False,
-           ufs_platform=False, ufs_serial=False) -> bytes:
+           ufs_platform=False, ufs_serial=False, ufs_handoff=False) -> bytes:
     """Keep Rescue exactly as supplied by the verified installed builder."""
     from titan2_gpu import installed_menu
     if installed != installed_menu():
         raise ValueError('unexpected baseline')
-    flags = (ufs_idle, ufs_suspend, ufs_platform, ufs_serial)
+    flags = (ufs_idle, ufs_suspend, ufs_platform, ufs_serial,
+             ufs_handoff)
     if any(type(flag) is not bool for flag in flags) or sum(flags) > 1:
         raise ValueError('explicit profile required')
     entry = LAB
     if any(flags):
-        mode = (b'idle', b'suspend', b'platform', b'serial')[flags.index(True)]
+        modes = (b'idle', b'suspend', b'platform', b'serial', b'handoff')
+        mode = modes[flags.index(True)]
         entry = LAB.replace(b'RAM MD ready', b'RAM UFS ' + mode).rstrip()
         entry += b' tinux.ufs=board'
         if mode != b'idle':
@@ -49,11 +51,11 @@ def pack(output: Path, loader: Path, packer: Path, stock: Path,
          original: dict[str, bytes], kernel: bytes, tree: bytes,
          ram: bytes, *, ufs_idle=False,
          ufs_suspend=False, ufs_platform=False,
-         ufs_serial=False) -> dict[str, bytes]:
+         ufs_serial=False, ufs_handoff=False) -> dict[str, bytes]:
     conf = config(original['extlinux.conf'], ufs_idle=ufs_idle,
                   ufs_suspend=ufs_suspend, ufs_platform=ufs_platform,
-                  ufs_serial=ufs_serial)
-    ufs = ufs_idle or ufs_suspend or ufs_platform or ufs_serial
+                  ufs_serial=ufs_serial, ufs_handoff=ufs_handoff)
+    ufs = any((ufs_idle, ufs_suspend, ufs_platform, ufs_serial, ufs_handoff))
     pins = (UFS_KERNEL, UFS_TREE) if ufs else (KERNEL, TREE)
     if (sha256(kernel).hexdigest() != pins[0]
             or sha256(tree).hexdigest() != pins[1]

@@ -57,8 +57,8 @@ def profiles(verified_initrd):
 
 
 def assemble(runtime, bootstrap, guard, verified_initrd, nonce, *,
-             suspend=False, platform=False, serial=False):
-    flags = suspend, platform, serial
+             suspend=False, platform=False, serial=False, handoff=False):
+    flags = suspend, platform, serial, handoff
     require(all(type(x) is bool for x in flags) and sum(flags) <= 1)
     require(sha256(bootstrap).hexdigest() == BOOTSTRAP)
     require(sha256(guard).hexdigest() == GUARD)
@@ -74,6 +74,8 @@ def assemble(runtime, bootstrap, guard, verified_initrd, nonce, *,
     mode = b'suspend' if suspend else b'idle'
     if serial:
         mode = b'serial'
+    if handoff:
+        mode = b'handoff'
     files.put('ufs-profile', b'platform' if platform else mode)
     files.put('return-result')
     for module in ('md_bundle', 'ready', 'md_sleep', 'md_link', 'md_pid1',

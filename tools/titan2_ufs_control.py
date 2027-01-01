@@ -122,7 +122,7 @@ def readback(disk, rows, log):
 
 def profile(mode, cmdline):
     """The menu and signed archive must select the same single operation."""
-    require(mode in (b'idle', b'suspend', b'platform', b'serial'))
+    require(mode in (b'idle', b'suspend', b'platform', b'serial', b'handoff'))
     args = [arg for arg in cmdline.split() if arg.startswith('tinux.ufs_')]
     expected = [] if mode == b'idle' else [f'tinux.ufs_{mode.decode()}=1']
     require(args == expected)
@@ -330,6 +330,69 @@ def health():
     guard('check')
 
 
+# Pinned Serlk probe messages. Do not mistake a suspend or resume dump for
+# this boot's initial configuration. Never forward a line or register value.
+CPU_PROBE = re.compile(
+    rb'(?:mtk-lpm )?1c001000\.syscon:low-power-manager: probe, '
+    rb'CPU_PM_CTRL: buck mode ([0-2]), ARMPLL mode ([0-2]), CM notified ([01])')
+MBOX_PROBE = re.compile(
+    rb'(?:mtk-mcupm )?c540000\.mcupm: probe, mailbox 3 '
+    rb'\(TF-A CPU power management\): ap_ready ([01]), '
+    rb'pwr_ctrl_en (?:0x)?([0-9a-f]) \([a-z ]*\), l3_cache_mode [0-9]+, '
+    rb'buck_mode ([0-2]) \([a-z ]+\), armpll_mode ([0-2]) \([a-z ]+\), '
+    rb'task_sta ([0-5]) \([a-z ]+\), wakeup_cpu\? (?:0x)?[0-9a-f]+')
+
+
+def cpu_probes(records):
+    """Only unambiguous kernel INFO records, never user-written kmsg."""
+    fields = [b'???', b'?????']
+    seen = set()
+    for record in records:
+        header, sep, body = record.partition(b'\n')[0].partition(b';')
+        if not sep or not re.fullmatch(rb'6,[0-9]+,[0-9]+,-(?:,.*)?', header):
+            continue
+        for i, pattern in enumerate((CPU_PROBE, MBOX_PROBE)):
+            match = pattern.fullmatch(body)
+            if match:
+                if i in seen:
+                    fields[i] = b'?' * len(fields[i])
+                else:
+                    fields[i] = b''.join(match.groups())
+                    seen.add(i)
+    return b' '.join(fields)
+
+
+def status_bit(path, yes, no):
+    try:
+        return {yes: '1', no: '0'}.get(read(path), '?')
+    except (OSError, UnicodeError):
+        return '?'
+
+
+def handoff_snapshot():
+    """Observe existing kernel state. No watchdog device or MMIO access."""
+    require(not md.differences() and read(md.CPUS / 'online') == '0-7')
+    fd = os.open('/dev/kmsg', os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        cpu = cpu_probes(output.read_new(fd, limit=16384))
+    finally:
+        os.close(fd)
+    enabled = ''.join(status_bit(
+        md.CPUS / f'cpu{i}/cpuidle/state5/disable', '0', '1')
+        for i in range(8))
+    domain = lab.SYS / 'kernel/debug/pm_genpd/13c3fd1c.power-controller'
+    gpu = lab.SYS / 'bus/platform/devices/13000000.gpu'
+    bound = str(int((gpu / 'driver').exists())) if gpu.exists() else '?'
+    ignored = int('pd_ignore_unused' in read(Path('/proc/cmdline')).split())
+    mfg = f'{lab.leaf_flags(domain):x}{bound}{ignored}'
+    wdt = status_bit(lab.SYS / 'class/watchdog/watchdog0/state',
+                     'active', 'inactive')
+    keep = status_bit(lab.SYS / 'module/mtk_wdt/parameters/keep_in_sleep',
+                      'Y', 'N')
+    return b' '.join((cpu, enabled.encode(), mfg.encode(),
+                      (wdt + keep).encode(), lab.previous_step()))
+
+
 def run():
     step('platform')
     dt = lab.check_platform(CONFIG)
@@ -355,10 +418,15 @@ def run():
             checks = {b'APU': lab.wait_apu, b'POLICY': lab.parameters,
                       b'RTC': lab.unused, b'MODEM': lab.check_owner,
                       b'HEALTH': health}
-            action = lab.link.ufs_device(
-                fd, token, checks, lab.previous_console, suspend=suspend,
-                platform=platform, serial=serial,
-                latch=lab.previous_step if suspend else None)
+            if mode == b'handoff':
+                action = lab.link.handoff_device(
+                    fd, token, checks, handoff_snapshot)
+                require(action is False)
+            else:
+                action = lab.link.ufs_device(
+                    fd, token, checks, lab.previous_console, suspend=suspend,
+                    platform=platform, serial=serial,
+                    latch=lab.previous_step if suspend else None)
         if action is False:
             lab.bootloader()
             return

@@ -1364,3 +1364,42 @@ kernel, DT, request masks and PLL protections stay unchanged.
 - A matched return establishes a suspend interval. Use the two off-time
   counters and `deepest` separately to assess residency. An interrupted
   attempt with no report leaves the CPU state and reset location unknown.
+
+The serial trial reached the wired unplug prompt. The operator observed
+a restart, probably before 20 seconds had elapsed. Timing was uncertain.
+There was no return frame to establish whether the callback switch took
+effect, any CPU entered state 5, or BL31 ran the suspend program. The
+host verified a manual return to Fastboot. Do not repeat either failed
+suspend trial.
+
+#### Wired CPU handoff probe
+
+The separate `RAM UFS handoff` menu uses the same kernel and DT as the
+serial comparison. It locks the three LUNs and 77 partitions read-only
+and checks the idle APU, policy, unused RTC, LK modem owner and kernel
+health. It requires the pinned LPM defaults and eight CPUs online.
+Keep the cable attached. The only exchange after the fixed probe is
+the acknowledged return to Fastboot. Independently verify the return.
+No alarm, CPU suspend request, modem transfer or power override is
+available in this exchange.
+
+The six fixed fields are, in order:
+
+- Boot [CPU_PM_CTRL](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L1524-L1538)
+  buck mode, ARMPLL mode and CM notification.
+- [MCUPM mailbox 3](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-mcupm.c#L192-L218)
+  AP ready, control mask in hex, buck mode, ARMPLL mode and task state.
+  Both probes describe configuration at boot. Their sampling times differ.
+- State 5 enabled bits for CPUs 0 through 7. These describe availability
+  only. They cannot establish CPU entry.
+- MFG domain state and consumers in one hex digit (low two bits 0 off,
+  1 on, 2 other, 3 unavailable, bit 2 devices, bit 3 subdomains), GPU
+  driver bound and presence of `pd_ignore_unused`. The RAM kernel omits
+  Panthor but includes the [MFG provider](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c#L1697-L1742).
+  Generic domain state alone cannot establish physical rail state.
+- Watchdog 0 active and `keep_in_sleep` enabled. No watchdog is opened.
+- The retained SPM step in four hex digits. It may predate the trial.
+
+Missing values use question marks, except for the domain status code.
+The report excludes raw logs, addresses and identifiers. Neither initial
+settings nor the retained step alone can establish a reset cause.
