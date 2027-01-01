@@ -108,6 +108,8 @@ void mtk_ccci_hif_kick(struct mtk_ccci *ccci)
     struct mtk_ccci *ccci = s->private;
 
     seq_printf(s, "hif %s\\n", READ_ONCE(ccci->hif_on) ? "on" : "off");
+    /* Fixed cdev counters only. Never dereference a shared ring here. */
+    mtk_ccci_cdev_debugfs(ccci, s);
     return 0;
 }
 """)

@@ -420,6 +420,12 @@ The [FS and RPC helpers](network.md#checking-the-helpers-before-modem-startup)
 answered synthetic requests on ARM64. Both remain offline. Recovery
 with a live peer and a retained storage hold is unresolved.
 
+The [diskless Serlk replay](network.md#diskless-serlk-modem-replay)
+joins both helpers to a simulated first start and suspend on ARM64.
+The separate offline calibration compatibility check passed. Preserve
+the probe and rescue images. The synthetic replay is VM-only and has no
+UFS driver, handset credentials or modem start command for real hardware.
+
 The [installed measurement](power.md#passive-debian-entry-votes-on-the-handset)
 showed one 13.587 s MCUSYS interval, eight effective modem requests
 and other active clients at entry. Both off counters stayed at zero.

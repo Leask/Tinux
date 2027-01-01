@@ -80,6 +80,8 @@ sh tools/check.sh
 
 [被動掛接實測](docs/ram-window.md#handset-result-with-paired-clock-requests)顯示，入睡與喚醒時數據機側五路時鐘都有 FPM 請求，UFS 則沒有。兩次儲存讀回通過，26 MHz 與 Vcore 關閉計數仍為零。這次無法從韌體紀錄算出數據機睡眠時間。數據機仍由原廠開機程式管理。[後續測試](docs/ram-window.md#handset-attempt-with-separate-sleep-record-states)未能讀到結果，已還原兩項版並核驗。
 
+[Serlk 獨立 RAM 測試](docs/network.md#diskless-serlk-modem-replay)使用不含 UFS 驅動的核心，在 ARM64 虛擬機中把兩個服務、模擬握手和休眠串在同一次開機內。映像只含合成測試資料，實機數據機仍由原廠開機程式持有。
+
 [CCB 配置](docs/network.md#preparing-ccb-control-headers-before-handoff)已在實機核對，標頭寫入只在虛擬機驗證。[同次開機的時鐘紀錄](docs/power.md#clock-and-power-evidence-from-the-passive-handset)顯示入睡時計入十個已命名的時鐘，仍需確認對深睡的影響。[離線交接測試](docs/network.md#release-the-clock-before-publishing-ready)已在公布 READY 前檢查供電與 CCIF 時鐘回覆。[核心整合測試](docs/network.md#first-start-under-one-ufs-owner)使用模擬儲存與數據機硬體。[共享佇列測試](docs/network.md#delaying-shared-queue-writes)會等模擬的數據機停止存取，才初始化佇列。[傳輸測試](docs/network.md#draining-ccci-after-a-fault)已重現關閉後仍送出封包的情況，離線候選版能擋下該封包。蜂窩網路尚未測試。[感測器實驗版](docs/drivers.md#sensor-preflight)會導致實機反覆重啟，請勿刷入。
 
 [側鍵滑鼠模式](docs/graphics.md#physical-pointer-buttons)已在實機確認左鍵、按住拖曳、右鍵與短按電源鍵。鍵盤觸控板[停用點按](configs/20-pointer)後仍能移動和捲動。移除 20 ms 輪詢後，實機已確認上方側鍵和電源鍵透過 [MT6363 原生中斷](docs/graphics.md#mt6363-key-interrupts)運作。下方側鍵沿用 GPIO。[兩次拔線短暫休眠](docs/power.md#battery-suspend-and-wake)分別由 RTC 鬧鐘和電源鍵喚醒。均未進入最低功耗狀態。測試機登入 GNOME 後可[短按電源鍵休眠](docs/graphics.md#idle-and-lock-defaults)，仍關閉自動休眠。[SSPM、MCUPM](docs/power.md#mcupm-time-base) 和 [UFS 保留狀態版](docs/power.md#ufs-retention-trial)均能定時喚醒。UFS 已通過解鎖前讀回檢查，入睡時也不再阻擋時鐘關閉。最低功耗狀態的累積時間仍為零，待機耗電待測。

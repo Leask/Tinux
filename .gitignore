@@ -99,6 +99,12 @@
 !/tests/peripherals_arm64.sh
 !/tests/radio_replay.sh
 !/tests/modem_ready.py
+!/tests/ready_boot.py
+!/tests/ready_init.py
+!/tests/ready_ram.py
+!/tests/ready_pair.c
+!/tests/ready_pair.py
+!/tests/test_ready.py
 !/tests/sensor_modules.py
 !/tests/sensor_init.py
 !/tests/sensor_order.sh
@@ -169,6 +175,8 @@
 !/tools/titan2_sspm.py
 !/tools/titan2_ccci.py
 !/tools/titan2_modem_helpers.py
+!/tools/titan2_modem_tree.py
+!/tools/titan2_ready.py
 !/tools/titan2_md_lab.py
 !/tools/ram_window.py
 !/tools/ram_window.sh
@@ -195,6 +203,7 @@
 !/tools/boot_ext4.py
 !/tools/boot_ram.py
 !/tools/build_kernel.sh
+!/tools/build_modem_ram.sh
 !/tools/build_mesa.sh
 !/tools/with_mesa.sh
 !/tools/try_gnome.sh

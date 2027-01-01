@@ -1,6 +1,11 @@
 #!/bin/sh
 # Synthetic modem filesystem, RPC and speech tests in an offline ARM64 guest.
 set -eu
+paired=
+if [ "${1:-}" = --paired ]; then
+    paired=$(realpath "$2")
+    shift 2
+fi
 speech=yes
 if [ "${1:-}" = --modem-only ]; then
     speech=no
@@ -58,3 +63,6 @@ for name in ccci-fsd ccci-rpcd; do
     make -s -C "$target" LDFLAGS=-l:libsystemd.so.0
 done
 python3 -IB "$repo/tests/modem_ready.py"
+if [ -n "$paired" ]; then
+    python3 -IB "$repo/tests/ready_pair.py" "$paired"
+fi

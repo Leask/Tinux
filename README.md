@@ -196,6 +196,10 @@ until the simulated peer has stopped. [CCB headers](docs/network.md#preparing-cc
 were checked in the same diskless test. The [transport
 test](docs/network.md#draining-ccci-after-a-fault) reproduced a late packet
 and blocked it in the offline candidate. Cellular service remains untested.
+The [diskless Serlk replay](docs/network.md#diskless-serlk-modem-replay)
+runs both helpers during a simulated modem handshake and suspend cycle.
+Its kernel omits UFS. The lab image accepts only virtual hardware.
+
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
 Keep the SCP sensor experiment out of installed builds.

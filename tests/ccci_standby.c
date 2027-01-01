@@ -94,6 +94,17 @@ static int event(char c)
 #define mdelay(n) do { assert((n) == 4); jiffies += (n); } while (0)
 #define wait_event_timeout(q, cond, t) (advance(t), (long)!!(cond))
 
+#ifdef TINUX_PAIRED
+static void exchange(const char *event, const char *reply)
+{
+    char input[32];
+
+    puts(event);
+    fflush(stdout);
+    assert(fgets(input, sizeof(input), stdin) && !strcmp(input, reply));
+}
+#endif
+
 static void advance(unsigned long ms)
 {
     assert(md.ccif_clk_req && md.md_domain_held && md.fsm_lock);
@@ -107,6 +118,10 @@ static void advance(unsigned long ms)
         return;
     }
     assert(md.state == MTK_CCCI_FSM_WAIT_HS2);
+#ifdef TINUX_PAIRED
+    if (fault != HS2_LOST && fault != HS2_FAULT)
+        exchange("wait-hs2", "helpers-ok\n");
+#endif
     jiffies += ms;
     if ((fault == FS_BUSY && jiffies < 62000) ||
         (fault == BUSY_LIMIT && jiffies < 100000))
@@ -598,7 +613,11 @@ static void replay(enum failure inject)
     }
 }
 
+#ifdef TINUX_PAIRED
+int standby_suite(void)
+#else
 int main(void)
+#endif
 {
     for (int i = 0; i < LAST; i++)
         replay((enum failure)i);
