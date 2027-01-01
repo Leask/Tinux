@@ -219,12 +219,13 @@ with the same kernel returned `001`. Only MM_PROC_DORMANT reported
 Fastboot return and restore succeeded. Both full readbacks matched.
 This session is closed.
 
-The [check-only build](network.md#checking-the-handoff-to-linux-power-management)
-can now compare the initial switch requests and acknowledgements with
-provider synchronization, pending consumers and power-off results.
-It excludes the unbound audio front end and card in RAM only. Verify
-these observations before any new shipment or sleep test. Keep the
-shared parent and display under normal domain management. Require a fresh nonce, matching
+The [provider sync check](network.md#provider-sync-on-the-handset) passed
+with all three idle leaves off. Both stable readbacks passed. The next
+RAM transfer completed once, followed by a reported restart after
+unplugging. A new RAM receiver cannot supply the missing result.
+Keep the [platform test](network.md#isolating-platform-suspend)
+separate from any active handoff. Preserve the shared parent, display
+and clock protections. Require a fresh nonce, matching
 runtime, two verified recovery copies and a new operator decision
 before testing.
 Use the original cable when prompted. Keep the PLL abort guard enabled.

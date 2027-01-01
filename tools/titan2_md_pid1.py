@@ -292,6 +292,32 @@ def acm_port(product):
         path.rmdir()
 
 
+def previous_console():
+    """Read one retained console in RAM. No raw text or identifiers."""
+    unknown = b'?' * 11
+    try:
+        root = SYS / 'fs/pstore'
+        # MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC
+        mount(str(root), b'pstore', flags=15)
+        with (root / 'console-ramoops-0').open('rb') as stream:
+            data = stream.read(1048577)
+        if not data or len(data) > 1048576:
+            return unknown
+    except (ValueError, OSError):
+        return unknown
+    return stage_flags(data)
+
+
+def stage_flags(data):
+    """A missing bit means no matching marker in the retained fragment."""
+    stages = (b'USB_WAIT', b'digest', b'unplug USB now', b'start',
+              b'READY', b'SLEEP_20s', b'PM_TEST', b'RESUMED')
+    markers = [b'TINUX_MD ' + key for key in stages]
+    markers.extend((b'PM: suspend entry (s2idle)', b'PM: suspend exit',
+                    b'Kernel panic - not syncing'))
+    return bytes(49 if key in data else 48 for key in markers)
+
+
 def usb():
     token = Path('/nonce').read_bytes()
     digest = Path('/reference').read_text('ascii')
@@ -312,6 +338,10 @@ def usb():
             b'MODEM': check_owner,
             b'HEALTH': diskless,
         }
+        if Path('/platform-only').is_file():
+            step('PM_CHECK')
+            link.platform_device(fd, token, checks, previous_console)
+            return 'platform'
         shipment = link.device(fd, token, checks, step)
         if shipment:
             receive(fd, token, digest)
@@ -466,9 +496,11 @@ def run():
     diskless()
     step('gadget')
     kernel_health()
-    if not usb():
+    action = usb()
+    if action is False:
         bootloader()
         return
+    require(action is True or action == 'platform')
     step('unplug USB now')
     for _ in range(90):
         if only('class/usb_role/*/role') == 'none':
@@ -476,10 +508,49 @@ def run():
         time.sleep(1)
     time.sleep(4)
     battery()
+    if action == 'platform':
+        try:
+            text = platform_trial()
+        except Exception as exc:
+            text = rejection(exc)
+        finish(text, detached=True, auto_back=True)
+        return
     try:
         active_trial()
     except Exception as exc:
         finish(rejection(exc), detached=True)
+
+
+def platform_trial():
+    """Exercise device noirq callbacks, never the CPU sleep loop or MD start."""
+    import titan2_md_result as output
+    step('PM_TEST')
+    diskless()
+    parameters()
+    unused()
+    battery()
+    check_owner()
+    require(read(APU) == IDLE)
+    test = PM / 'pm_test'
+    require('[none]' in read(test).split())
+    before = md.cpu_sample()
+    try:
+        write(test, 'platform')
+        require('[platform]' in read(test).split())
+        count = read(PM / 'wakeup_count')
+        write(PM / 'wakeup_count', count)
+        with output.watch_pll():
+            write(PM / 'state', 'freeze')
+    finally:
+        write(test, 'none')
+        require('[none]' in read(test).split())
+    kernel_health()
+    require(before == md.cpu_sample())
+    require(read(md.STATS / 'success') == '1')
+    require(read(md.STATS / 'fail') == '0')
+    require(not read(RTC / 'wakealarm'))
+    battery()
+    return 'TINUX_PLATFORM_OK no_cpu_sleep'
 
 
 def active_trial():
@@ -505,18 +576,21 @@ def return_result(text, deadline):
             with acm_port('Tinux MD Result') as fd:
                 output.publish(fd, token, text, deadline)
             print('TINUX_MD result acknowledged', flush=True)
-            return
+            return True
         require(role == 'none')
         time.sleep(0.25)
 
 
-def finish(text, *, detached=False):
+def finish(text, *, detached=False, auto_back=False):
     print(text, flush=True)
     print('POWER OFF IN 60s', flush=True)
     deadline = time.monotonic() + 60
     try:
         if detached and Path('/return-result').is_file():
-            return_result(text, deadline)
+            received = return_result(text, deadline)
+            if received and auto_back and Path('/platform-only').is_file():
+                time.sleep(1)
+                bootloader()
     except Exception:
         # A failed optional read must not restart a test or kill PID 1.
         print('TINUX_MD no USB result', flush=True)

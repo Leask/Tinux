@@ -225,6 +225,9 @@ then stopped before transfer. A [cable-only follow-up](docs/network.md#cable-onl
 showed that only MM_PROC_DORMANT was active in Linux. The phone
 returned to Fastboot automatically. Both full reads of the restored
 boot partition matched the stable image.
+The [audio-node check](docs/network.md#provider-sync-on-the-handset)
+allowed all three idle domains to switch off. The following RAM trial
+restarted after unplugging without a verified sleep result.
 Deep sleep and cellular service remain unverified.
 
 The [combined sensor

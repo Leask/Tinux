@@ -462,6 +462,122 @@ class MenuTest(unittest.TestCase):
             menu.config(prior.replace(b'tinux.rescue=1', b'tinux.rescue=0'))
 
 
+class PlatformTest(unittest.TestCase):
+    token = b'6' * 32
+
+    def test_loader_is_exclusive(self):
+        import titan2_md_initrd as builder
+        with (patch.object(builder, 'RUNTIME', sha256(b'a').hexdigest()),
+              patch.object(builder, 'BOOTSTRAP', sha256(b'b').hexdigest())):
+            args = b'a', b'b', b'1' * 64, self.token
+            raw = builder.assemble(*args, platform_only=True)
+            archive = gzip.decompress(raw[1:])
+            self.assertIn(b'platform-only\0', archive)
+            self.assertIn(b'return-result\0', archive)
+            self.assertNotIn(b'probe-only\0', archive)
+            for mode in ({'platform_only': 1},
+                         {'platform_only': True, 'return_result': True},
+                         {'platform_only': True, 'probe_only': True}):
+                with self.assertRaises(ValueError):
+                    builder.assemble(*args, **mode)
+
+    def test_history_is_only_bits(self):
+        sample = (b'TINUX_MD USB_WAIT\nTINUX_MD SLEEP_20s\n'
+                  b'PM: suspend entry (s2idle)\nprivate text here')
+        self.assertEqual(pid.stage_flags(sample), b'10000100100')
+        with patch.object(pid, 'mount', side_effect=OSError):
+            self.assertEqual(pid.previous_console(), b'?' * 11)
+
+    def test_protocol(self):
+        from concurrent.futures import ThreadPoolExecutor
+        a, b = socket.socketpair()
+        with a, b, ThreadPoolExecutor(1) as pool:
+            called, history = [], []
+            checks = {s: lambda key=s: called.append(key) for s in link.STAGES}
+            future = pool.submit(link.platform_device, a.fileno(), self.token,
+                                 checks, lambda: b'?' * 11)
+            link.platform_host(b.fileno(), self.token, history.append)
+            self.assertIsNone(future.result(timeout=2))
+        self.assertEqual(called, list(link.STAGES))
+        self.assertEqual(history, [b'?' * 11])
+
+    def test_no_shipment_or_unfiltered_history(self):
+        for first, history in ((b'MDCHK\n', b'?' * 11),
+                               (b'PMCHK\n', b'?' * 11),
+                               (b'PMCHK\n', b'private')):
+            a, b = socket.socketpair()
+            with a, b:
+                b.sendall(first + b'PLATFORM ' + self.token + b'\nSTART\n')
+                b.shutdown(socket.SHUT_WR)
+                with self.assertRaises(ValueError):
+                    link.platform_device(a.fileno(), self.token,
+                                         dict.fromkeys(link.STAGES, lambda: None),
+                                         lambda: history)
+                a.shutdown(socket.SHUT_WR)
+                self.assertNotIn(b'private', b.recv(1024))
+
+    def test_platform_route_without_helpers(self):
+        with (patch.object(pid, 'step'), patch.object(pid, 'diskless'),
+              patch.object(pid, 'kernel_health'), patch.object(pid, 'battery'),
+              patch.object(pid, 'usb', return_value='platform'),
+              patch.object(pid, 'only', return_value='none'),
+              patch.object(pid.time, 'sleep'),
+              patch.object(pid, 'platform_trial', return_value='sample'),
+              patch.object(pid, 'finish') as finish,
+              patch.object(pid, 'active_trial') as active):
+            pid.run()
+            active.assert_not_called()
+            finish.assert_called_once_with('sample', detached=True,
+                                           auto_back=True)
+
+    def test_platform_reset_even_on_failure(self):
+        from contextlib import nullcontext
+        import titan2_md_result as output
+        for fail in (True, False):
+            test = pid.PM / 'pm_test'
+            table = {test: '[none] platform', pid.APU: pid.IDLE,
+                     pid.PM / 'wakeup_count': '11',
+                     pid.md.STATS / 'success': '1',
+                     pid.md.STATS / 'fail': '0', pid.RTC / 'wakealarm': ''}
+            writes = []
+
+            def write(path, value):
+                writes.append((path, value))
+                if path == test:
+                    table[test] = '[' + value + ']'
+                if path == pid.PM / 'state' and fail:
+                    raise OSError(16, 'busy')
+
+            with (patch.object(pid, 'diskless'), patch.object(pid, 'battery'),
+                  patch.object(pid, 'check_owner'), patch.object(pid, 'unused'),
+                  patch.object(pid, 'step'), patch.object(pid, 'parameters'),
+                  patch.object(pid, 'kernel_health'),
+                  patch.object(pid, 'write', write),
+                  patch.object(pid, 'read', table.__getitem__),
+                  patch.object(pid.md, 'cpu_sample', return_value={}),
+                  patch.object(output, 'watch_pll', return_value=nullcontext())):
+                if fail:
+                    with self.assertRaises(OSError):
+                        pid.platform_trial()
+                else:
+                    result = pid.platform_trial()
+                    output.validate(result)
+                    self.assertEqual(result, 'TINUX_PLATFORM_OK no_cpu_sleep')
+            self.assertEqual(writes, [(test, 'platform'),
+                                      (pid.PM / 'wakeup_count', '11'),
+                                      (pid.PM / 'state', 'freeze'),
+                                      (test, 'none')])
+
+    def test_no_active_success_in_platform_result(self):
+        import titan2_md_result as output
+        output.validate('TINUX_REJECT PM_TEST line 77 errno 16\n'
+                        'TINUX_PLL univpll=univpll_d4 mmpll=off')
+        for text in ('TINUX_PLATFORM_OK', 'TINUX_PLATFORM_OK no_cpu_sleep\n',
+                     'TINUX_PLATFORM_OK no_cpu_sleep\nTINUX_RAM_OK ready'):
+            with self.assertRaises(ValueError):
+                output.validate(text)
+
+
 class PowerAuditTest(unittest.TestCase):
     token = b'3' * 32
     row = b'001 fU______________ 0 paaaaaaaa.'

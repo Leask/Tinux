@@ -2571,3 +2571,53 @@ or raw register values leave the phone. A queued sync alone cannot
 establish successful power-down. Check the event sequence and leaf
 states too. A probe cannot establish sleep residency or cellular
 service.
+
+##### Provider sync on the handset
+
+On the worldwide Titan 2 with TEE V01.00.14, disabling the two
+unbound audio nodes in the diskless tree changed the cable check
+from `001` to `000`. Both power requests and acknowledgements were
+already set at the first sample. The normal power-on and power-off
+callbacks then completed in order (event history `fUD`). Linux reported
+provider synchronization and eight active links. The AFE link was
+absent. This is consistent with a delayed handoff. It does not
+identify the original owner or prove which consumer had delayed
+the callback. The wired check sent no payload and requested no
+sleep. Fastboot returned automatically. Both full reads of the
+restored stable boot partition matched. The installed sound card,
+PipeWire and WirePlumber were available in GNOME.
+
+An attended boot with the same kernel and tree passed the five checks
+twice. The host received one acknowledgement of the RAM transfer.
+The operator observed a restart after unplugging. The next USB device
+advertised the initial RAM receiver. The collector refused it without
+opening a port or sending a second payload. The later picture shows
+APU deep idle on the second boot. The first boot has no confirmed
+handshake, suspend entry, wake or counters. Leave those fields unknown.
+The operator returned to stock Fastboot to continue the same batch.
+
+##### Isolating platform suspend
+
+Build the separate `platform_only=True` image with a random placeholder
+digest. It accepts only the platform check on the original cable.
+There is no modem start, calibration delivery, RTC alarm or CPU sleep
+request in this mode. The initial report gives eleven presence flags
+from at most one MiB of the previous ramoops console, mounted read-only.
+Their order is USB wait, digest, unplug prompt, start, READY, 20 s
+request, platform test, resumed, kernel suspend entry, kernel suspend
+exit and panic. A question mark means unavailable. A zero only means
+the marker was absent from the fragment. A retained console can belong
+to an intervening boot. Never attribute it to a particular trial
+without separate evidence.
+
+After a positive check and a physical disconnect, the test requires
+battery power, the original three idle leaves, a quiescent APU and
+LK ownership. It selects `platform` in `pm_test`, checks the selection
+and makes one freeze request. The [pinned kernel](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/kernel/power/suspend.c#L391-L420)
+runs the noirq and platform callbacks and skips the s2idle loop.
+Restore the selector to `none` even on refusal. A pass requires one
+successful transition, no errors and unchanged per-CPU s2idle counters.
+The [result reader](../tools/titan2_md_result.py) distinguishes this
+from a residency measurement. Only an acknowledged platform result
+requests an automatic return to Fastboot. Check the physical device
+and port again before any further action.

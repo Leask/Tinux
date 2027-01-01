@@ -13,7 +13,7 @@ from titan2_md_sleep import DEVICE, MD_LINES
 MAX_SIZE = 384
 REQUEST = b'MDRESULT\n'
 REJECT = re.compile(
-    r'TINUX_REJECT (services|start|handshake|READY|alarm|SLEEP_20s|RESUMED)'
+    r'TINUX_REJECT (services|start|handshake|READY|alarm|SLEEP_20s|RESUMED|PM_TEST)'
     r' line [1-9][0-9]{0,3} errno (?:0|[1-9][0-9]{0,3})')
 SUCCESS = re.compile(
     r'md_state ready ccif_request released ccif_wakes [01]\n'
@@ -89,11 +89,14 @@ def check_snapshot(child, row):
 def validate(text):
     """Accept only the exact console summary, never logs or tracebacks."""
     link.require(0 < len(text) <= MAX_SIZE)
+    if text == 'TINUX_PLATFORM_OK no_cpu_sleep':
+        return
     first, _, extra = text.partition('\n')
     if REJECT.fullmatch(first):
         if first == text:
             return
-        link.require(first.startswith('TINUX_REJECT SLEEP_20s ')
+        link.require(first.startswith(('TINUX_REJECT SLEEP_20s ',
+                                       'TINUX_REJECT PM_TEST '))
                      and first.endswith(' errno 16'))
         pll, sep, snapshot = extra.partition('\n')
         pair = re.fullmatch(r'TINUX_PLL univpll=(\w+) mmpll=(\w+)', pll)
