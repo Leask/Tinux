@@ -1,6 +1,6 @@
 """One CCCI start and suspend interval. No direct hardware control here."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass
 import os
@@ -15,8 +15,13 @@ import titan2_md_sleep as md
 
 
 @contextmanager
-def service(args: list[str | Path]) -> Iterator[subprocess.Popen]:
+def service(args: list[str | Path], *, uid: int | None = None,
+            prepare: Callable[[], None] | None = None
+            ) -> Iterator[subprocess.Popen]:
     """Receive one authenticated notification from this foreground child."""
+    if (prepare is None) != (uid is None) or uid == 0:
+        raise ValueError('helper identity')
+    expected = (os.getuid(), os.getgid()) if uid is None else (uid, uid)
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
         sock.bind(b'')  # Linux abstract autobind, no filesystem name to clean up
@@ -25,11 +30,11 @@ def service(args: list[str | Path]) -> Iterator[subprocess.Popen]:
         child = subprocess.Popen(
             args, env={'LC_ALL': 'C', 'NOTIFY_SOCKET': address},
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL)
+            stderr=subprocess.DEVNULL, preexec_fn=prepare)
         try:
             body, info, flags, _ = sock.recvmsg(64, socket.CMSG_SPACE(12))
             creds = (socket.SOL_SOCKET, socket.SCM_CREDENTIALS,
-                     struct.pack('3i', child.pid, os.getuid(), os.getgid()))
+                     struct.pack('3i', child.pid, *expected))
             if (flags or info != [creds] or body != b'READY=1'
                     or child.poll() is not None):
                 raise ValueError('helper readiness')

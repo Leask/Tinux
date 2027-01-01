@@ -1,0 +1,80 @@
+"""Reproduce the two member newc archive for the attended RAM trial."""
+
+from hashlib import sha256
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / 'tests'))
+from ready_ram import Archive  # noqa: E402
+
+# Private builder inputs are never included in this common runtime.
+RUNTIME = '6b13933afad170f6d0f2e6359ea08ea02be751893d89eb1f8ee32bf9656f226e'
+
+
+def assemble(runtime: bytes, reference: bytes, nonce: bytes) -> bytes:
+    """Only a digest and a fresh USB correlation token enter the second cpio."""
+    if (sha256(runtime).hexdigest() != RUNTIME or
+            not re.fullmatch(b'[0-9a-f]{64}', reference) or
+            not re.fullmatch(b'[0-9a-f]{32}', nonce)):
+        raise ValueError('unexpected runtime or pins')
+    files = Archive()
+    for module in ('titan2_md_bundle.py', 'titan2_ready.py',
+                   'titan2_md_sleep.py'):
+        files.file('libexec/' + module, HERE / module)
+    files.file('init', HERE / 'titan2_md_pid1.py', executable=True)
+    files.put('nonce', nonce)
+    files.put('reference', reference)
+    with tempfile.TemporaryDirectory() as folder:
+        second = Path(folder) / 'init.cpio.gz'
+        files.write(second)
+        return runtime + second.read_bytes()
+
+
+def runtime(target: Path) -> None:
+    """Call under Debian 13 arm64 with -IBS after compiling both helpers."""
+    import os
+    if (os.uname().machine != 'aarch64' or os.geteuid() == 0
+            or sys.version_info[:2] != (3, 13)
+            or os.listdir('/sys/class/net') != ['lo']
+            or any(Path('/dev').glob('ccci*'))):
+        raise ValueError('requires isolated unprivileged ARM64 builder')
+
+    # Enumerate imports using a fresh interpreter, excluding builder modules.
+    import stat
+    import subprocess
+    import json
+    script = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import titan2_md_pid1 as md
+import _posixsubprocess, fcntl, encodings.ascii, encodings.utf_8
+import encodings.latin_1, signal, locale, select, pwd, grp, encodings.utf_8_sig
+md.sha256(b'')
+files = {str(mod.__file__) for mod in list(sys.modules.values())
+         if str(getattr(mod, '__file__', '')).startswith('/usr/lib/python3.13/')}
+import json
+print(json.dumps(sorted(files)))
+"""
+    paths = json.loads(subprocess.check_output(
+        [sys.executable, '-IBS', '-c', script, HERE], text=True))
+    files = Archive()
+    for folder in ('dev', 'proc', 'sys', 'run'):
+        files.directory(folder)
+    files.put('dev/console', mode=stat.S_IFCHR | 0o600, dev=0x501)
+    files.binary(Path('/usr/bin/python3.13'))
+    for name in ('fsd', 'rpcd'):
+        path = Path(f'tools/ccci-{name}/t2-ccci-{name}')
+        files.binary(path, name='bin/' + name)
+    for name in paths:
+        path = Path(name)
+        if path.suffix == '.so':
+            files.binary(path)
+        else:
+            files.file(name.lstrip('/'), path)
+    files.write(target)
+    if sha256(target.read_bytes()).hexdigest() != RUNTIME:
+        raise ValueError('review changed runtime before using it')

@@ -1,0 +1,363 @@
+#!/usr/bin/python3.13 -IBS
+"""Single-threaded, attended Titan 2 PID 1. Never run in installed Debian."""
+
+from contextlib import contextmanager
+import ctypes
+import gzip
+from hashlib import sha256
+import os
+from pathlib import Path
+import re
+import resource
+import select
+import sys
+import time
+import tty
+
+sys.path.insert(0, '/libexec')
+import titan2_md_bundle as bundle  # noqa: E402
+import titan2_md_sleep as md  # noqa: E402
+import titan2_ready as ready  # noqa: E402
+
+CONFIG = '2db700a7dbcbd304a532fe7030aae0371c728125c398cfe7632b06a28f4265e4'
+LIB = ctypes.CDLL(None, use_errno=True)
+SYS = Path('/sys')
+PM = SYS / 'power'
+RTC = SYS / 'class/rtc/rtc0'
+PARAMS = SYS / 'module/mtk_ccci/parameters'
+APU = SYS / 'bus/platform/drivers/mtk-apu-pwr/190f0000.system-controller/stage'
+IDLE = 'r done, w used, r used, RISC-V deep idle, automatic run'
+SPOOL = Path('/run/shipment')
+FS, RPC = 65534, 65533
+STAGE = 'init'
+
+
+def require(ok):
+    if not ok:
+        raise ValueError('precondition')
+
+
+def step(label):
+    global STAGE
+    STAGE = label
+    print('TINUX_MD', label, flush=True)
+
+
+def mount(path, kind, opts=None, flags=0):
+    require(LIB.mount(kind, os.fsencode(path), kind, flags, opts) == 0)
+
+
+def read(path):
+    return path.read_text('ascii').strip()
+
+
+def write(path, value):
+    line = (str(value) + '\n').encode('ascii')
+    with path.open('wb', buffering=0) as stream:
+        require(stream.write(line) == len(line))
+
+
+def only(pattern):
+    path, = SYS.glob(pattern)
+    return read(path)
+
+
+def diskless():
+    with gzip.open('/proc/config.gz') as stream:
+        require(sha256(stream.read()).hexdigest() == CONFIG)
+    dt = Path('/proc/device-tree')
+    hardware = (dt / 'compatible').read_bytes().split(b'\0')
+    require(b'unihertz,titan2' in hardware and b'mediatek,mt6878' in hardware)
+    status = dt / 'soc@0/ufshci@112b0000/status'
+    require(status.read_bytes() == b'disabled\0')
+    require(not list(SYS.glob('module/ufs*')))
+    require(all(p.name.startswith(('loop', 'ram', 'zram'))
+                for p in (SYS / 'block').iterdir()))
+    require(len(Path('/proc/swaps').read_text().splitlines()) == 1)
+    require(os.listdir('/sys/class/net') == ['lo'])
+    require(read(Path('/proc/sys/kernel/modules_disabled')) == '1')
+
+
+def parameters():
+    for key in ('power_ctrl', 'runtime_data'):
+        require(read(PARAMS / key) == 'Y')
+    for key in ('data', 'exception_off', 'wwan_ports', 'ccif_clk_hold',
+                'ccb_data_lk', 'ccb_init_every_start'):
+        require(read(PARAMS / key) == 'N')
+    require(not (SYS / 'bus/platform/devices/10014000.dpmaif/driver').exists())
+    require(read(SYS / 'bus/platform/devices/d180000.mddriver/power/wakeup')
+            == 'enabled')
+    require(read(PM / 'mem_sleep') == '[s2idle]')
+    require(read(md.PARAMS / 'sleep_pll_abort') == 'Y')
+    require(read(md.PARAMS / 'sleep_pll_force') == 'N')
+
+
+def battery():
+    require(only('class/usb_role/*/role') == 'none')
+    require(only('class/power_supply/mt6375*/online') == '0')
+    require(only('class/power_supply/sh366100-*/status') == 'Discharging')
+    require(25 < int(only('class/power_supply/sh366100-*/capacity')) <= 100)
+    require(150 < int(only('class/power_supply/sh366100-*/temp')) < 400)
+    require(read(APU) == IDLE)
+
+
+def io(fd, size, timeout, output=None):
+    end = time.monotonic() + timeout
+    received = bytearray()
+    while size:
+        left = end - time.monotonic()
+        require(left > 0)
+        if output is None:
+            require(select.select([fd], [], [], left)[0])
+            chunk = os.read(fd, min(size, 65536))
+            require(chunk)
+            received.extend(chunk)
+            size -= len(chunk)
+        else:
+            require(select.select([], [fd], [], left)[1])
+            sent = os.write(fd, output)
+            require(sent)
+            output = output[sent:]
+            size -= sent
+    return received
+
+
+def receive(fd, token, digest):
+    """Only expose the nonce after the host has opened the raw ACM port."""
+    require(io(fd, 6, 120) == b'MDRAM\n')
+    line = b'MD1 ' + token + b'\n'
+    io(fd, len(line), 10, line)
+    length = int.from_bytes(io(fd, 4, 30), 'big')
+    require(0 < length <= bundle.LIMIT)
+    step('transfer')
+    image = io(fd, bundle.IMAGE, 210)
+    data = io(fd, length, 210)
+    step('digest')
+    bundle.install(SPOOL, image, data, digest, FS, RPC)
+    io(fd, 3, 10, b'OK\n')
+    require(io(fd, 4, 15) == b'ARM\n')
+
+
+def usb():
+    token = Path('/nonce').read_bytes()
+    digest = Path('/reference').read_text('ascii')
+    require(re.fullmatch(b'[0-9a-f]{32}', token))
+    require(re.fullmatch('[0-9a-f]{64}', digest))
+    require(only('class/usb_role/*/role') == 'device')
+    udc, = (SYS / 'class/udc').iterdir()
+    require(udc.name == '11201000.usb0')
+    gadget = SYS / 'kernel/config/usb_gadget/md'
+    gadget.mkdir()
+    write(gadget / 'idVendor', '0x1209')
+    write(gadget / 'idProduct', '0x0001')
+    strings = gadget / 'strings/0x409'
+    strings.mkdir()
+    write(strings / 'manufacturer', 'Tinux')
+    write(strings / 'product', 'Tinux MD RAM')
+    config = gadget / 'configs/c.1'
+    config.mkdir()
+    acm = gadget / 'functions/acm.md'
+    acm.mkdir()
+    require(read(acm / 'port_num') == '0')
+    (config / 'acm.md').symlink_to(acm)
+    with open('/dev/ttyGS0', 'rb+', buffering=0) as port:
+        fd = port.fileno()
+        tty.setraw(fd)
+        os.set_blocking(fd, False)
+        write(gadget / 'UDC', udc.name)
+        try:
+            step('USB_WAIT')
+            receive(fd, token, digest)
+        finally:
+            write(gadget / 'UDC', '')
+    require(not read(gadget / 'UDC'))
+    (config / 'acm.md').unlink()
+    for path in (acm, config, strings, gadget):
+        path.rmdir()
+
+
+def drop(uid):
+    """Single-threaded child. Only RPC may hold the kernel wake lock."""
+    require(LIB.prctl(38, 1, 0, 0, 0) == 0)  # PR_SET_NO_NEW_PRIVS
+    if uid == RPC:
+        require(LIB.prctl(8, 1, 0, 0, 0) == 0)  # PR_SET_KEEPCAPS
+    os.setgroups([])
+    os.setgid(uid)
+    os.setuid(uid)
+    if uid == RPC:
+        # Linux v3 capability ABI, effective/permitted/inheritable, bit 36.
+        header = (ctypes.c_uint * 2)(0x20080522, 0)
+        masks = (ctypes.c_uint * 6)(0, 0, 0, 16, 16, 16)
+        require(LIB.capset(header, masks) == 0)
+        require(LIB.prctl(47, 2, 36, 0, 0) == 0)  # AMBIENT_RAISE
+
+
+@contextmanager
+def helpers():
+    for node, uid in (('/dev/ccci_fs', FS), ('/dev/ccci_rpc', RPC)):
+        require(Path(node).is_char_device())
+        os.chown(node, uid, uid)
+        os.chmod(node, 0o600)
+    for name in ('wake_lock', 'wake_unlock'):
+        os.chown(PM / name, 0, RPC)
+        (PM / name).chmod(0o620)
+    fs = ['/bin/fsd', '-r', SPOOL / 'store', '-d', '/dev/ccci_fs']
+    rpc = ['/bin/rpcd', '-m', SPOOL / 'modem.img', '-d', '/dev/ccci_rpc']
+    with ready.service(fs, uid=FS, prepare=lambda: drop(FS)) as a:
+        with ready.service(rpc, uid=RPC, prepare=lambda: drop(RPC)) as b:
+            for child, caps in ((a, 0), (b, 1 << 36)):
+                status = Path(f'/proc/{child.pid}/status').read_text()
+                value, = md.one(r'^CapEff:\s+([0-9a-f]+)$', status)
+                require(int(value, 16) == caps)
+            yield ready.Helpers(a, b)
+
+
+def unused():
+    require(read(RTC / 'device/power/wakeup') == 'enabled')
+    require(read(RTC / 'wakealarm') == '')
+    require(read(md.STATS / 'success') == read(md.STATS / 'fail') == '0')
+    require(read(md.LPM / 'suspends') == '0')
+    for name in ('last_entry', 'last_wake'):
+        require(md.field((md.LPM / name).read_text(), 'seq') == '0')
+
+
+class Trial:
+    checked = False
+
+    def __init__(self):
+        self.attempted = False
+        self.returned = False
+
+    def fsm(self):
+        return md.FSM.read_text('ascii')
+
+    def queues(self):
+        data = md.FSM.with_name('queues').read_text('ascii')
+        require(data.startswith('hif on, ' if self.attempted else 'hif off, '))
+        return data
+
+    def start_guarded(self):
+        require(not self.attempted)
+        diskless()
+        parameters()
+        unused()
+        battery()
+        self.attempted = True
+        step('start')
+        write(md.FSM, 'start')
+        step('handshake')
+
+    def suspend_once(self):
+        require(self.attempted and not self.returned)
+        step('READY')
+        time.sleep(5)
+        battery()
+        unused()
+        ready.state(self.fsm(), 'ready', checked=False)
+        ready.ports(self.queues(), fresh=False, checked=False)
+        self.pair.check()
+        step('alarm')
+        alarm = RTC / 'wakealarm'
+        deadline = int(read(RTC / 'since_epoch')) + 20
+        write(alarm, deadline)
+        try:
+            require(read(alarm) == str(deadline))
+            step('SLEEP_20s')
+            count = read(PM / 'wakeup_count')
+            require(deadline - int(read(RTC / 'since_epoch')) >= 18)
+            write(PM / 'wakeup_count', count)
+            write(PM / 'state', 'freeze')
+            self.returned = True
+            step('RESUMED')
+        finally:
+            if read(alarm) == str(deadline):
+                write(alarm, 0)
+        require(not read(alarm))
+        require(read(md.STATS / 'success') == '1')
+        require(read(md.STATS / 'fail') == '0')
+        require(read(md.LPM / 'suspends') == '1')
+        return ((md.LPM / 'last_entry').read_text(),
+                (md.LPM / 'last_wake').read_text(), 1)
+
+
+def report(result):
+    print(result.modem)
+    print('entry_md', ','.join(result.entry_votes) or 'none')
+    print('wake_md', ','.join(result.wake_votes) or 'none')
+    print('slept_ms', result.slept_ms)
+    print('26m_off_ticks', result.clock_ticks)
+    print('vcore_off_ticks', result.core_ticks)
+    print('deepest', int(result.deepest))
+    print('TINUX_RAM_OK ready', flush=True)
+
+
+def run():
+    step('platform')
+    diskless()
+    step('APU_WAIT')
+    for _ in range(120):
+        if APU.exists() and read(APU) == IDLE:
+            break
+        time.sleep(1)
+    require(read(APU) == IDLE)
+    step('prerequisites')
+    parameters()
+    unused()
+    trial = Trial()
+    ready.state(trial.fsm(), 'lk-owned', checked=False)
+    step('gadget')
+    usb()
+    step('unplug USB now')
+    for _ in range(90):
+        if only('class/usb_role/*/role') == 'none':
+            break
+        time.sleep(1)
+    time.sleep(4)
+    battery()
+    step('services')
+    with helpers() as pair:
+        trial.pair = pair
+        result = ready.trial(trial, pair)
+        report(result)
+        # Let both servers continue servicing requests until system shutdown.
+        finish()
+
+
+def finish():
+    print('POWER OFF IN 60s', flush=True)
+    time.sleep(60)
+    LIB.reboot(0x4321FEDC)
+    while True:
+        time.sleep(1)
+
+
+def main():
+    if os.getpid() != 1 or os.geteuid() != 0:
+        raise SystemExit('requires RAM PID 1')
+    os.umask(0o077)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    try:
+        mount('/proc', b'proc')
+        mount('/sys', b'sysfs')
+        mount('/dev', b'devtmpfs')
+        mount('/run', b'tmpfs', b'size=384m', flags=14)
+        mount('/sys/kernel/debug', b'debugfs')
+        mount('/sys/kernel/config', b'configfs')
+        write(Path('/proc/sys/kernel/modules_disabled'), 1)
+        run()
+    except Exception as exc:
+        # Only emit our own line numbers, never a filename, path or message.
+        tb = exc.__traceback__
+        line = 0
+        while tb:
+            if tb.tb_frame.f_globals.get('__name__') == __name__:
+                if tb.tb_frame.f_code.co_name != 'require':
+                    line = tb.tb_lineno
+            tb = tb.tb_next
+        err = exc.errno if isinstance(exc, OSError) else 0
+        print('TINUX_REJECT', STAGE, 'line', line, 'errno', err, flush=True)
+    finish()
+
+
+if __name__ == '__main__':
+    main()

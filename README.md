@@ -198,7 +198,9 @@ test](docs/network.md#draining-ccci-after-a-fault) reproduced a late packet
 and blocked it in the offline candidate. Cellular service remains untested.
 The [diskless Serlk replay](docs/network.md#diskless-serlk-modem-replay)
 runs both helpers during a simulated modem handshake and suspend cycle.
-Its kernel omits UFS. The lab image accepts only virtual hardware.
+Its kernel omits UFS. The replay accepts only virtual hardware.
+A separate [attended modem trial](docs/network.md#attended-diskless-modem-handoff)
+keeps USB Rescue available while the normal Debian entry is temporarily absent.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

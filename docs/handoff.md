@@ -182,6 +182,9 @@ Keep the previous UFS build for recovery. Review the verified
 [factory module dependency](network.md#modem-power-and-ufs) before
 any active modem trial. This passive probe leaves power to LK. Network
 attachment remains untested.
+The separate [attended RAM handoff](network.md#attended-diskless-modem-handoff)
+requires a fresh operator decision and a verified Fastboot restore.
+Keep its active kernel and private data out of installed and rescue builds.
 
 ## Evidence and limits
 

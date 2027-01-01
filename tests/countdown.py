@@ -16,6 +16,7 @@ TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS.parent / 'tools'))
 from crypt_menu import menu  # noqa: E402
 from menu_policy import display, installed  # noqa: E402
+from titan2_md_menu import config as md_config  # noqa: E402
 from ram_window import add_entry  # noqa: E402
 from titan2_gpu import display_menu, installed_menu  # noqa: E402
 
@@ -83,6 +84,11 @@ def replay(program: Path, native: bool) -> None:
             cases.append((0, 'none', changed, 'WAIT'))
 
     if not native:
+        ready = md_config(normal)
+        for mode in (0, 3, 2, 8, 9, 255, -1):
+            cases.append((mode, 'none', ready, 'WAIT'))
+        cases += [(0, 'confirm-twice', ready, 'RUN USB Rescue 500000'),
+                  (0, 'rescue', ready, 'RUN RAM MD ready 4100000')]
         for variant, title in (('guard', 'RAM UFS guard'),
                                ('attach', 'RAM MD attach'),
                                ('off', 'RAM MD power off')):
@@ -101,7 +107,7 @@ def replay(program: Path, native: bool) -> None:
         lines = log.decode().splitlines()
         if not lines or lines[-1] != expected:
             raise ValueError(f'case {index} expected {expected}, saw {lines}')
-        manual = b'LABEL ram\n' in content
+        manual = b'LABEL ram\n' in content or b'LABEL md\n' in content
         pauses = int(key != 'none' and not manual)
         if lines.count('Countdown stopped') != pauses:
             raise ValueError(f'case {index} missed pause')
