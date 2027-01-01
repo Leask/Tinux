@@ -147,4 +147,6 @@
 
 另一個[唯讀 UFS 閒置對照](power.md#passive-ufs-idle-control)保留原廠開機程式對數據機的控制。實機閒置 19.249 秒後返回，兩次 GPT 讀回通過，UFS 的 26 MHz 請求在前後取樣均已消失，數據機請求不變。主機已確認手機自動回到原廠 Fastboot。當時的暫時選單為救援和 RAM UFS idle。
 
-[完整休眠對照](power.md#ufs-system-suspend-comparison)在拔線後重啟，沒有收到結果，請勿重跑。另經同意保持接線重啟一次，讀到 [SPM 步驟碼 0.1](network.md#reading-the-spm-probe-after-a-restart)，與先前 35 次 Debian 開機相同，無法定位重啟。主機已驗證手機自動回到原埠 Fastboot，仍為 A 槽。最後核對的選單只有 USB Rescue 和 RAM UFS suspend。進 Debian 前須還原已驗證的穩定版開機映像。[UFS 平台檢查](power.md#ufs-platform-check)目前僅離線驗證，不設鬧鐘。
+[完整休眠對照](power.md#ufs-system-suspend-comparison)在拔線後重啟，沒有收到結果，請勿重跑。另經同意保持接線重啟一次，讀到 [SPM 步驟碼 0.1](network.md#reading-the-spm-probe-after-a-restart)，與先前 35 次 Debian 開機相同，無法定位重啟。主機已驗證手機自動回到原埠 Fastboot，仍為 A 槽。
+
+[UFS 平台檢查](power.md#ufs-platform-check-on-the-handset)已在實機通過。兩次 GPT 比對相符，入口取樣的八個電源域均已關閉。這次在 CPU 入睡前返回，沒有深睡計數。主機確認手機自動回到原埠 Fastboot，仍為 A 槽。最後核對的選單只有 USB Rescue 和 RAM UFS platform。進 Debian 前須還原已驗證的穩定版開機映像。下一步查 CPU 與韌體交接及喚醒初期，重啟原因尚未確定。

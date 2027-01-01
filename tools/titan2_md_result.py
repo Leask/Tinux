@@ -8,7 +8,7 @@ import time
 
 import titan2_md_link as link
 from titan2_md_names import CLOCKS, UNIV_CHILDREN, UNIV_NAMES
-from titan2_md_sleep import DEVICE, MD_LINES
+from titan2_md_sleep import DEVICE, MD_LINES, POWER_NAMES
 
 MAX_SIZE = 384
 REQUEST = b'MDRESULT\n'
@@ -28,11 +28,13 @@ CONTROL = re.compile(
 RETENTION = re.compile(
     'ufs_ro 80 gpt 5/5 hook_only bl31_path idle' + UFS
     + PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK ufs_idle')
+# Wire order of primary, secondary and ACK-difference columns.
+UFS_DOMAIN_BITS = (4, 5, 6, 14, 16, 28, 30, 31)
 UFS_PLATFORM = re.compile(
     r'ufs_ro 80 gpt 5/5 md_state lk-owned\n'
     r'entry_source all ufs_26m (?:00|01|10) md_26m [01] md_vcore [01]\n'
     r'entry_cg 26m [01] vcore [01] sspm_26m [01]\n'
-    r'entry_domains primary [01]{8} secondary [01]{8} ack_diff [01]{8}\n'
+    r'entry_domains primary ([01]{8}) secondary ([01]{8}) ack_diff ([01]{8})\n'
     r'entry_pll sleep_pattern [01] con0_clear [01] mdsrc [01]{3} apu [01]{5}\n'
     r'TINUX_UFS_PLATFORM_OK no_cpu_sleep')
 UFS_SUSPEND = re.compile(
@@ -163,8 +165,41 @@ def publish(fd, token, text, deadline):
     link.expect(fd, b'ACK\n', remaining())
 
 
-def collect(fd, token):
+def platform_domains(text):
+    """Decode only a complete UFS platform result, never infer residency."""
+    match = UFS_PLATFORM.fullmatch(text)
+    link.require(match is not None)
+    domains = {}
+    for bit, first, second, mismatch in zip(
+            UFS_DOMAIN_BITS, *match.groups(), strict=True):
+        state = 'unknown'
+        if first == second and mismatch == '0':
+            state = 'on' if first == '1' else 'off'
+        domains[POWER_NAMES[bit]] = state
+    return domains
+
+
+UFS_MODES = {'idle': RETENTION, 'suspend': UFS_SUSPEND, 'platform': UFS_PLATFORM}
+
+
+def validate_ufs(text, mode):
+    """Match one operator-selected profile before acknowledging the result."""
+    validate(text)
+    link.require(type(mode) is str and mode in UFS_MODES)
+    refusal = REJECT.fullmatch(text.partition('\n')[0])
+    if refusal:
+        shared = ('UFS_BEFORE', 'UFS_AFTER', 'UFS_PM')
+        specific = (('PM_TEST',) if mode == 'platform'
+                    else ('alarm', 'SLEEP_20s', 'RESUMED'))
+        link.require(refusal[1] in shared + specific)
+    else:
+        link.require(UFS_MODES[mode].fullmatch(text) is not None)
+
+
+def collect(fd, token, *, ufs_mode=None):
     """Caller must verify the physical port and open an exclusive raw fd."""
+    if ufs_mode is not None:
+        link.require(type(ufs_mode) is str and ufs_mode in UFS_MODES)
     header = greeting(token)
     link.send(fd, REQUEST)
     link.expect(fd, header)
@@ -174,7 +209,10 @@ def collect(fd, token):
     data = link.io(fd, size, 5)
     link.require(data.isascii())
     text = data.decode('ascii')
-    validate(text)
+    if ufs_mode is None:
+        validate(text)
+    else:
+        validate_ufs(text, ufs_mode)
     link.send(fd, b'ACK\n')
     return text
 

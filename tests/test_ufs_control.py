@@ -323,6 +323,57 @@ class StorageTest(unittest.TestCase):
         self.assertIn('secondary 00000000 ack_diff 10000000',
                       trial.platform_report(entry, messages))
 
+    def test_platform_domain_readback(self):
+        report = trial.platform_report(*self.entry())
+        states = output.platform_domains(report)
+        self.assertEqual(list(states), [
+            'ufs0', 'ufs0-phy', 'audio', 'vde0', 'ven0', 'disp',
+            'mm-infra', 'mm-proc'])
+        self.assertEqual(states['ufs0'], 'on')
+        self.assertEqual(list(states.values()).count('off'), 7)
+        report = report.replace('10000000', '00000000')
+        self.assertEqual(set(output.platform_domains(report).values()), {'off'})
+        for column in ('primary', 'secondary', 'ack_diff'):
+            bad = report.replace(column + ' 00000000', column + ' 00000010')
+            self.assertEqual(output.platform_domains(bad)['mm-infra'], 'unknown')
+        with self.assertRaises(ValueError):
+            output.platform_domains('TINUX_PLATFORM_OK no_cpu_sleep')
+
+    def test_ufs_result_bound_before_usb_ack(self):
+        report = trial.platform_report(*self.entry()).encode('ascii')
+        for mode in ('platform', 'idle', 'suspend'):
+            a, b = socket.socketpair()
+            with a, b:
+                a.sendall(output.greeting(TOKEN)
+                          + len(report).to_bytes(2, 'big') + report)
+                if mode == 'platform':
+                    text = output.collect(b.fileno(), TOKEN, ufs_mode=mode)
+                    self.assertEqual(text, report.decode('ascii'))
+                else:
+                    with self.assertRaises(ValueError):
+                        output.collect(b.fileno(), TOKEN, ufs_mode=mode)
+                b.shutdown(socket.SHUT_WR)
+                expected = output.REQUEST + b'READ ' + TOKEN + b'\n'
+                if mode == 'platform':
+                    expected += b'ACK\n'
+                with a.makefile('rb') as stream:
+                    self.assertEqual(stream.read(), expected)
+        with self.assertRaises(ValueError):
+            output.collect(-1, TOKEN, ufs_mode='unknown')
+
+    def test_ufs_refusal_is_scoped(self):
+        for mode in ('platform', 'idle', 'suspend'):
+            for stage in ('UFS_PM', 'UFS_BEFORE', 'UFS_AFTER'):
+                text = f'TINUX_REJECT {stage} line 38 errno 0'
+                output.validate_ufs(text, mode)
+            for stage in ('PM_TEST', 'SLEEP_20s', 'alarm', 'RESUMED', 'start'):
+                text = f'TINUX_REJECT {stage} line 26 errno 16'
+                if stage == 'start' or (mode == 'platform') != (stage == 'PM_TEST'):
+                    with self.assertRaises(ValueError):
+                        output.validate_ufs(text, mode)
+                else:
+                    output.validate_ufs(text, mode)
+
     def test_reject_ambiguous_entry(self):
         entry, lines = self.entry()
         for old, new in [('seq 1', 'seq 2'), ('vcore,vrf18', 'vcore')]:

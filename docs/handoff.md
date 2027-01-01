@@ -245,10 +245,15 @@ The [system suspend comparison](power.md#ufs-system-suspend-comparison)
 restarted after unplugging. Do not repeat it. A single separately
 approved tethered boot read [SPM step 0.1](network.md#reading-the-spm-probe-after-a-restart)
 and returned automatically to the same Fastboot device and port on A.
-The step does not identify the reset. The last verified menu still
-contains only USB Rescue and RAM UFS suspend. Booting Debian requires
-restoring the verified stable boot image. The [UFS platform check](power.md#ufs-platform-check)
-is an offline candidate. It has no RTC test.
+The step does not identify the reset.
+
+The [UFS platform check](power.md#ufs-platform-check-on-the-handset)
+returned before CPU sleep. Both GPT comparisons passed and all eight
+sampled domains were off at entry. The host verified the automatic
+return to the original Fastboot port on A. The last verified menu
+contains only USB Rescue and RAM UFS platform. Booting Debian requires
+restoring the verified stable boot image. Investigate the CPU handoff
+and early resume without assuming a firmware fault.
 Preserve the shared parent, display
 and clock protections. Require a fresh nonce, matching
 runtime, two verified recovery copies and a new operator decision

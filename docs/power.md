@@ -1268,7 +1268,7 @@ not isolate a single driver.
 
 #### UFS platform check
 
-The offline `RAM UFS platform` profile isolates device suspension,
+The `RAM UFS platform` profile isolates device suspension,
 late clock and power preparation and device recovery on the same
 UFS kernel and board tree. It preserves the storage guards and
 LK modem ownership. The archived profile and `tinux.ufs_platform=1`
@@ -1303,4 +1303,35 @@ before it can return the original rejection.
 A successful result ends in `TINUX_UFS_PLATFORM_OK no_cpu_sleep`.
 It cannot prove which transition caused the previous restart. One-
 and four-vCPU guests tested the selector round trip, USB protocol and
-synthetic UFS readbacks. The handset has not run this profile.
+synthetic UFS readbacks.
+
+#### UFS platform check on the handset
+
+The host verified identical kernel and DT bytes across the idle,
+system suspend and platform trials. The last trial returned
+`TINUX_UFS_PLATFORM_OK no_cpu_sleep` over USB and automatically
+returned to the same stock Fastboot device on the original port
+and slot A. The modem remained under LK control. No calibration
+payload was sent. All 80 block nodes remained read-only at the
+checks. Both sets of five direct GPT reads matched the reference.
+
+| Sample at platform entry | Result |
+| --- | --- |
+| UFS 26 MHz, honoured and masked | Neither asserted |
+| Honoured 26 MHz | MD, cg_check and SSPM asserted |
+| Honoured Vcore | MD and cg_check asserted |
+| Primary, secondary and ACK difference | All eight bits clear in all three columns |
+| PLL enable pattern and four CON0 checks | Passed |
+| MD source and APU vectors | `010` and `11000` |
+
+This sampled all eight listed domains off, including MM_INFRA and
+the UFS pair. The reported request and handshake subset also
+appeared in the [Debian trial](#paired-cpu-and-firmware-sleep-on-the-passive-handset)
+that returned from the suspend program. These values alone cannot
+identify the reset cause.
+
+Device preparation and recovery worked in this run. The CPU sleep
+loop did not run, so there is no RTC interval, firmware wake record,
+off time or `deepest` measurement. Investigate the handoff to the
+firmware suspend program and early resume next. Preserve the clock
+and domain checks and avoid repeating the uncontrolled reset.

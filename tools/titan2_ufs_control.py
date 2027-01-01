@@ -134,7 +134,7 @@ SOURCE = 'entry: suspend source '
 ENTRY_KEYS = ('entry' + md.REQUESTS, 'entry' + md.OSCILLATOR,
               'entry' + md.CLOCKS, 'entry' + md.DOMAINS, md.BLOCKERS,
               'entry' + md.PLL, SOURCE, 'entry' + md.HANDSHAKE)
-DOMAIN_BITS = (4, 5, 6, 14, 16, 28, 30, 31)
+DOMAIN_BITS = output.UFS_DOMAIN_BITS
 
 
 def entry_rows(records):
@@ -266,7 +266,7 @@ def trial(disk, rows, log, *, suspend=False, platform=False):
     else:
         detail += lab.hook_detail(entry, wake)
     report = lab.summary(result, passive=True, detail=detail, ufs_path=path)
-    output.validate(report)
+    output.validate_ufs(report, path)
     return report
 
 

@@ -244,6 +244,9 @@ request remained and both off-time counters stayed at zero.
 The [matched system suspend](docs/power.md#ufs-system-suspend-comparison)
 restarted after unplugging. No timed result was recovered. The
 subsequent tethered SPM probe returned the usual boot value `0.1`.
+The [platform check](docs/power.md#ufs-platform-check-on-the-handset)
+returned before CPU sleep with both GPT comparisons verified and all
+eight sampled domains off at entry. Deep sleep remains unverified.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.

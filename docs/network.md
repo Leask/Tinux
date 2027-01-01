@@ -2794,3 +2794,13 @@ the UFS vote at both boundaries. The honoured modem labels still
 included apsrc, ddren, emi, infra, 26m, 26m1, vcore and vrf18.
 The separate system-suspend check uses `UFSSP`. It also retains LK
 ownership and excludes calibration transfer and modem start.
+
+The [UFS platform trial](power.md#ufs-platform-check-on-the-handset)
+used `UFSPL` without a modem payload or RTC alarm. It returned
+`TINUX_UFS_PLATFORM_OK no_cpu_sleep`. The host confirmed Fastboot
+on the original port and slot. For subsequent UFS runs, pass the
+selected `ufs_mode` (`idle`, `suspend` or `platform`) to
+[collect](../tools/titan2_md_result.py) to check the success marker
+or permitted rejection stage before sending the USB acknowledgement.
+Replay of the handset idle and platform results passed only in their
+respective modes. A shared storage rejection cannot distinguish modes.
