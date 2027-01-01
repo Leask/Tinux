@@ -482,7 +482,19 @@ class PlatformTest(unittest.TestCase):
             idle = builder.assemble(*args, passive_only=True, idle_control=True)
             self.assertIn(b'idle-control\0', gzip.decompress(idle[1:]))
             self.assertNotIn(b'idle-control\0', overlay)
+            active = builder.assemble(*args, return_result=True,
+                                      ready_idle=True)
+            lab = gzip.decompress(active[1:])
+            self.assertIn(b'ready-idle\0', lab)
+            self.assertIn(b'return-result\0', lab)
+            self.assertNotIn(b'passive-only\0', lab)
+            self.assertNotIn(b'ready-idle\0', gzip.decompress(idle[1:]))
             for mode in ({'idle_control': True}, {'idle_control': 1},
+                         {'ready_idle': True}, {'ready_idle': 1},
+                         {'ready_idle': True, 'passive_only': True},
+                         {'ready_idle': True, 'probe_only': True},
+                         {'ready_idle': True, 'return_result': True,
+                          'idle_control': True},
                          {'platform_only': 1}, {'passive_only': 1},
                          {'passive_only': True, 'platform_only': True},
                          {'passive_only': True, 'return_result': True},
@@ -663,6 +675,64 @@ class PlatformTest(unittest.TestCase):
             with self.assertRaises(ValueError), pid.cpu_profile(True):
                 self.fail('should reject unexpected setting')
             self.assertEqual(len(writes), 2)
+
+    def test_ready_idle_needs_real_cpu_entry_and_restores(self):
+        from test_ready import ENTRY, WAKE
+        knob = pid.md.PARAMS / 'suspend_src_all'
+        values = {knob: 'Y'}
+        wake = WAKE.replace('bl31_path suspend', 'bl31_path idle')
+
+        def freeze():
+            self.assertEqual(values[knob], 'N')
+            return ENTRY, wake, 9
+
+        def write(path, value):
+            self.assertEqual(path, knob)
+            values[path] = {'0': 'N', '1': 'Y'}[value]
+
+        first = {(2, 5): (0, 0)}
+        with (patch.object(pid, 'write', write),
+              patch.object(pid, 'read', values.__getitem__),
+              patch.object(pid, 'timed_freeze', side_effect=freeze),
+              patch.object(pid, 'kernel_health'),
+              patch.object(pid.md, 'cpu_sample') as sample):
+            sample.side_effect = [first, first, first, {(2, 5): (1, 1)}]
+            with self.assertRaises(ValueError):
+                pid.measured_freeze(True)
+            self.assertEqual(values[knob], 'Y')
+            records = pid.measured_freeze(True)
+            self.assertEqual(values[knob], 'Y')
+            self.assertEqual(pid.hook_detail(*records[:2]),
+                             'hook_only bl31_path idle ufs_26m 00 00')
+
+    def test_ready_idle_is_a_distinct_measurement(self):
+        from test_ready import fixture, ENTRY, WAKE
+        from unittest.mock import Mock
+        import titan2_md_result as output
+        wake = WAKE.replace('bl31_path suspend', 'bl31_path idle')
+        board = fixture()
+        board.suspend_once.return_value = ENTRY, wake, 9
+        result = pid.ready.trial(board, Mock(), ready_idle=True)
+        board.start_guarded.assert_called_once_with()
+        board.suspend_once.assert_called_once_with()
+        text = pid.summary(result, detail=pid.hook_detail(ENTRY, wake))
+        output.validate(text)
+        self.assertTrue(text.endswith('TINUX_RAM_OK ready_idle'))
+        for invalid in (text.split('\n', 1)[1], text.removesuffix('_idle'),
+                        text.replace('path idle', 'path suspend'),
+                        text.replace('00 00', '00 11')):
+            with self.assertRaises(ValueError):
+                output.validate(invalid)
+        board = fixture()
+        board.suspend_once.return_value = ENTRY, wake, 9
+        with self.assertRaises(ValueError):
+            pid.ready.trial(board, Mock())
+        with self.assertRaises(ValueError):
+            pid.ready.trial(fixture(), Mock(), ready_idle=True)
+        board = fixture()
+        with self.assertRaises(ValueError):
+            pid.ready.trial(board, Mock(), ready_idle=1)
+        board.start_guarded.assert_not_called()
 
     def test_control_path_and_ufs(self):
         from test_ready import ENTRY, WAKE, FSM, ACTIVE

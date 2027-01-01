@@ -401,7 +401,9 @@ def unused():
 class Trial:
     checked = False
 
-    def __init__(self):
+    def __init__(self, *, ready_idle=False):
+        self.ready_idle = ready_idle
+        self.detail = ''
         self.attempted = False
         self.returned = False
 
@@ -433,7 +435,11 @@ class Trial:
         ready.state(self.fsm(), 'ready', checked=False)
         ready.ports(self.queues(), fresh=False, checked=False)
         self.pair.check()
-        interval = timed_freeze()
+        if self.ready_idle:
+            interval = measured_freeze(True)
+            self.detail = hook_detail(*interval[:2])
+        else:
+            interval = timed_freeze()
         self.returned = True
         return interval
 
@@ -468,11 +474,14 @@ def timed_freeze():
             (md.LPM / 'last_wake').read_text(), 1)
 
 
-def summary(result, *, passive=False):
+def summary(result, *, passive=False, detail=''):
     label = 'passive' if passive else 'ready'
+    if detail and not passive:
+        label = 'ready_idle'
+    prefix = detail + '\n' if detail else ''
     entry = ','.join(result.entry_votes) or 'none'
     wake = ','.join(result.wake_votes) or 'none'
-    return (f'{result.modem}\nentry_md {entry}\nwake_md {wake}\n'
+    return (f'{prefix}{result.modem}\nentry_md {entry}\nwake_md {wake}\n'
             f'slept_ms {result.slept_ms}\n26m_off_ticks {result.clock_ticks}\n'
             f'vcore_off_ticks {result.core_ticks}\ndeepest {int(result.deepest)}'
             f'\nTINUX_RAM_OK {label}')
@@ -538,7 +547,7 @@ def run():
 
 @contextmanager
 def cpu_profile(idle):
-    """Use the pinned driver's hook-only control for one passive freeze."""
+    """Use the pinned driver's hook-only control for one freeze."""
     if not idle:
         yield
         return
@@ -561,6 +570,24 @@ def ufs_clock(record):
         for key in ('spm_honours', 'spm_masked'))
 
 
+def measured_freeze(idle):
+    first = md.cpu_sample()
+    with cpu_profile(idle):
+        interval = timed_freeze()
+    kernel_health()
+    last = md.cpu_sample()
+    md.cpu_deltas(first, last)
+    require(any(last[key][0] > first[key][0] for key in first))
+    return interval
+
+
+def hook_detail(entry, wake):
+    path = md.field(wake, 'bl31_path')
+    require(path in ('suspend', 'idle'))
+    return (f'hook_only bl31_path {path} ufs_26m '
+            f'{ufs_clock(entry)} {ufs_clock(wake)}')
+
+
 def passive_trial(*, idle=False):
     """Keep the original owner and measure one CPU sleep interval."""
     step('LK_CONTROL')
@@ -571,23 +598,12 @@ def passive_trial(*, idle=False):
     require(read(APU) == IDLE)
     trial = Trial()
     before = ready.state(trial.fsm(), 'lk-owned', checked=False)
-    first = md.cpu_sample()
-    with cpu_profile(idle):
-        entry, wake, seq = timed_freeze()
-    kernel_health()
+    entry, wake, seq = measured_freeze(idle)
     after = ready.state(trial.fsm(), 'lk-owned', checked=False)
-    last = md.cpu_sample()
-    md.cpu_deltas(first, last)
-    require(any(last[key][0] > first[key][0] for key in first))
-    if not idle:
-        result = ready.interval(before, after, entry, wake, seq)
-        return summary(result, passive=True)
-    path = md.field(wake, 'bl31_path')
-    require(path in ('suspend', 'idle'))
+    path = md.field(wake, 'bl31_path') if idle else 'suspend'
     result = ready.interval(before, after, entry, wake, seq, path=path)
-    detail = (f'hook_only bl31_path {path} ufs_26m '
-              f'{ufs_clock(entry)} {ufs_clock(wake)}')
-    return detail + '\n' + summary(result, passive=True)
+    detail = hook_detail(entry, wake) if idle else ''
+    return summary(result, passive=True, detail=detail)
 
 
 def platform_trial():
@@ -624,12 +640,12 @@ def platform_trial():
 
 def active_trial():
     step('services')
-    trial = Trial()
+    trial = Trial(ready_idle=Path('/ready-idle').is_file())
     with helpers() as pair:
         trial.pair = pair
-        result = ready.trial(trial, pair)
+        result = ready.trial(trial, pair, ready_idle=trial.ready_idle)
         # Let both servers continue servicing requests until system shutdown.
-        finish(summary(result), detached=True)
+        finish(summary(result, detail=trial.detail), detached=True)
 
 
 def return_result(text, deadline):

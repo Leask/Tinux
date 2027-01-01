@@ -21,15 +21,17 @@ COUNTERS = (
     r'entry_md ([a-z0-9,]+)\nwake_md ([a-z0-9,]+)\n'
     r'slept_ms ([0-9]{1,10})\n26m_off_ticks ([0-9]{1,10})\n'
     r'vcore_off_ticks ([0-9]{1,10})\ndeepest [01]\n')
+UFS = r' ufs_26m (?:00|01|10) (?:00|01|10)\n'
 CONTROL = re.compile(
-    r'(?:hook_only bl31_path (?:suspend|idle) ufs_26m '
-    r'(?:00|01|10) (?:00|01|10)\n)?'
+    r'(?:hook_only bl31_path (?:suspend|idle)' + UFS + ')?'
     + PASSIVE + r'\n' + COUNTERS + 'TINUX_RAM_OK passive')
-SUCCESS = re.compile(
+READY = (
     r'md_state ready ccif_request released ccif_wakes [01]\n'
     r'md_entry (?:asleep|awake|unknown) md_sleep_ms '
     r'(?:unavailable|[1-9][0-9]{0,9})\n'
     + COUNTERS + 'TINUX_RAM_OK ready')
+SUCCESS = re.compile(READY)
+READY_IDLE = re.compile('hook_only bl31_path idle' + UFS + READY + '_idle')
 
 
 def d5_masks(line):
@@ -115,7 +117,8 @@ def validate(text):
         for name, value in zip(CHILDREN, pair.groups(), strict=True):
             link.require(value in labels or value in CHILDREN[name])
         return
-    match = SUCCESS.fullmatch(text) or CONTROL.fullmatch(text)
+    match = (SUCCESS.fullmatch(text) or CONTROL.fullmatch(text)
+             or READY_IDLE.fullmatch(text))
     link.require(match is not None)
     for line in match.group(1, 2):
         labels = [] if line == 'none' else line.split(',')

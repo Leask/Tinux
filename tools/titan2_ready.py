@@ -167,6 +167,13 @@ def result(before: md.Snapshot, after: md.Snapshot, entry: str,
 def interval(before: md.Snapshot, after: md.Snapshot, entry: str,
              wake: str, seq: int, *, path: str = 'suspend') -> Result:
     """Validate the paired firmware records for either explicit profile."""
+    if path != 'suspend' and (path != 'idle' or before.state != 'lk-owned'):
+        raise ValueError('unexpected control path')
+    return _measure(before, after, entry, wake, seq, path)
+
+
+def _measure(before: md.Snapshot, after: md.Snapshot, entry: str,
+             wake: str, seq: int, path: str) -> Result:
     def number(key: str) -> int:
         raw = md.field(wake, key)
         if not re.fullmatch('[0-9]{1,10}', raw):
@@ -175,8 +182,6 @@ def interval(before: md.Snapshot, after: md.Snapshot, entry: str,
 
     if (before.state not in ('lk-owned', 'ready') or seq <= 0
             or md.field(entry, 'seq') != str(seq) or number('seq') != seq
-            or (path != 'suspend' and
-                (path != 'idle' or before.state != 'lk-owned'))
             or md.field(wake, 'bl31_path') != path
             or number('abort_reason')):
         raise ValueError('unmatched suspend')
@@ -204,8 +209,10 @@ class Board(Protocol):
     def suspend_once(self) -> tuple[str, str, int]: ...
 
 
-def trial(board: Board, pair: Helpers) -> Result:
+def trial(board: Board, pair: Helpers, *, ready_idle: bool = False) -> Result:
     """No blind retry, forced power-off, AT commands or network activation."""
+    if type(ready_idle) is not bool:
+        raise ValueError('invalid READY profile')
     checked = board.checked
     state(board.fsm(), 'lk-owned', checked=checked)
     ports(board.queues(), fresh=True, checked=checked)
@@ -222,4 +229,6 @@ def trial(board: Board, pair: Helpers) -> Result:
     after = state(board.fsm(), 'ready', checked=checked)
     ports(board.queues(), fresh=False, checked=checked)
     pair.check()
+    if ready_idle:
+        return _measure(before, after, entry, wake, seq, 'idle')
     return result(before, after, entry, wake, seq)

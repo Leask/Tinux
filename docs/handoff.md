@@ -227,8 +227,11 @@ The [platform test](network.md#platform-test-on-the-handset) passed
 without CPU sleep. It returned to Fastboot and the retained console
 was unavailable. The [passive control](network.md#restart-after-unplugging-without-modem-startup)
 also restarted after unplugging. No evidence establishes the last
-stage. Fastboot was verified again. The next [comparison](network.md#comparing-the-cpu-suspend-source)
-changes only the CPU suspend source around a passive freeze. Preserve the shared parent, display
+stage. Fastboot was verified again. The [hook-only control](network.md#cpu-idle-on-the-handset)
+returned on the idle path after 19.026 s. The SPM honoured UFS and MD
+26 MHz requests at entry and wake. Neither off-time counter advanced.
+The host confirmed Fastboot again. The [READY comparison](network.md#comparing-a-ready-modem-on-the-idle-path)
+is a separate active profile. Preserve the shared parent, display
 and clock protections. Require a fresh nonce, matching
 runtime, two verified recovery copies and a new operator decision
 before testing.

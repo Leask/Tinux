@@ -232,6 +232,8 @@ The [platform test](docs/network.md#platform-test-on-the-handset)
 then completed device suspend and resume with CPU sleep excluded.
 A [separate control](docs/network.md#restart-after-unplugging-without-modem-startup)
 also restarted after unplugging with no modem start or transfer.
+The [CPU idle comparison](docs/network.md#cpu-idle-on-the-handset)
+returned after 19.026 s with both off-time counters at zero.
 Deep sleep and cellular service remain unverified.
 
 The [combined sensor

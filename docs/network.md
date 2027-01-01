@@ -2674,5 +2674,49 @@ ran. Check [the recorded BL31 path](https://github.com/Serlk/titan2-linux/blob/f
 and the paired clock counters. The `ufs_26m` pairs cover entry and wake
 in order. Within each pair the first digit indicates a request the SPM
 honours and the second a masked request. They do not measure physical
-power or identify a reset cause. The active test and the original
-passive measurement still require the suspend path.
+power or identify a reset cause. The standard active and passive
+measurements still require the suspend path.
+
+##### CPU idle on the handset
+
+On the same worldwide TEE V01.00.14 handset the hook-only trial
+returned a matching entry and wake pair with BL31 path `idle`.
+An RTC alarm was set for 20 seconds. The firmware recorded 19,026 ms.
+The host acknowledged the result and independently confirmed the
+automatic return to Fastboot on the original port. No calibration
+or firmware was sent and the modem remained under LK control.
+
+| Reading | At entry | At wake |
+| --- | --- | --- |
+| UFS 26 MHz request honoured / masked | 1 / 0 | 1 / 0 |
+| Honoured MD requests | apsrc, ddren, emi, infra, 26m, 26m1, vcore, vrf18 | Same |
+
+Both off-time counters and `deepest` were zero. The idle firmware
+program keeps 26 MHz. These snapshots cannot show which request
+lasted through the interval or why the earlier attempt restarted.
+No matched record from the failed attempt establishes its BL31 path.
+
+The [LK handoff](https://github.com/Serlk/titan2-boot/blob/main/spec/ufs-mt6878.md#L21-L29)
+can leave UFS clocks available with the host disabled. Serlk's
+[full system tree](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/arch/arm64/boot/dts/mediatek/mt6878-unihertz-titan2-all.dts#L113-L129)
+uses the Linux UFS driver and retention. The diskless image omits
+that driver. Compare a separate [read-only UFS trial](power.md#ufs-retention-trial)
+with LK ownership before attributing any difference to the host.
+Do not override UFS requests or turn off a clock by hand.
+
+##### Comparing a ready modem on the idle path
+
+For an independently authorized active comparison, explicitly select
+`return_result=True, ready_idle=True` in the diskless builder. This
+profile retains the two wired checks, one shipment to RAM, APU and
+power domain guards, both services and the single CCCI start. Only
+after READY does it change the suspend source for one timed freeze.
+It restores the setting on return and checks for new CPU callbacks,
+one modem suspend, a matched firmware interval and the idle path.
+
+The result must include `hook_only bl31_path idle`, both UFS request
+pairs and the distinct final marker `TINUX_RAM_OK ready_idle`. An
+unchanged modem sleep record still gives `md_sleep_ms unavailable`.
+A normal READY result or an LK result cannot certify this comparison.
+The active mode retains the timed shutdown and manual return to
+Fastboot. Do not infer deep sleep or cellular service from a pass.
