@@ -141,4 +141,6 @@
 
 [交接紀錄](power.md#modem-and-apu-handshakes-on-the-passive-handset)來自同一次休眠。入睡及喚醒時，主處理器均未要求數據機時鐘，振盪器仍有四組數據機相關請求，APU 的 ARE ACK 也為高。這兩次讀值無法證明整段休眠期間的狀態。[離線核心測試](network.md#checking-the-request-behind-each-protection-ack)在核對保護寫入、啟用位和回覆後，五種關閉故障都能在隔離前停止。另五種上電故障被識別時，供電命令已送出。狀態不明時必須繼續阻止 UFS 傳輸，實機復原方法仍待驗證。ARM64 離線編譯版與 KUnit 現在共用[隔離位即時讀回](network.md#checking-md-isolation-before-changing-power)。兩個判定舊數據機能否繼續寫入的檢查仍保留阻止啟動的預設值。
 
-[CCB 配置](network.md#preparing-ccb-control-headers-before-handoff)已核對，實際標頭寫入僅在無磁碟虛擬機測試。後續請保留量測失敗階段，`--last-seq` 只能補讀同次開機的平台紀錄。[退出測試](network.md#closing-exception-work-at-driver-exit)已涵蓋 Linux 端的例外工作。數據機端的 DMA、驅動移除和供電切換失敗後的復原仍待驗證。保留被動偵測、兩份回退檔與原有兩項選單。尚未在實機啟動數據機服務或行動網路。
+[CCB 配置](network.md#preparing-ccb-control-headers-before-handoff)已核對，實際標頭寫入僅在無磁碟虛擬機測試。後續請保留量測失敗階段，`--last-seq` 只能補讀同次開機的平台紀錄。[退出測試](network.md#closing-exception-work-at-driver-exit)已涵蓋 Linux 端的例外工作。數據機端的 DMA、驅動移除和供電切換失敗後的復原仍待驗證。保留被動偵測、兩份回退檔與原有兩項選單。安裝版仍只做被動偵測，尚未驗證行動網路。
+
+獨立的 RAM 測試曾在實機達到[數據機 READY](network.md#first-ready-on-the-handset)，但休眠入口因時鐘忙碌而中止。[後續追蹤](network.md#the-multimedia-infrastructure-clock)找到 `univpll_d4` 到 `top_mminfra_sel` 的路徑。[全程接線的診斷](network.md#cable-only-policy-result)回報 `001`，Linux 顯示 VEN0 和 VDE0 關閉，MM_PROC_DORMANT 開啟。這次未傳送韌體或校準資料，也未接管數據機或嘗試休眠。手機自動返回 Fastboot，主機還原穩定版 `boot_a` 後兩次完整讀回均相符。本輪已結束。下次先核對驅動初始化前的供電請求、硬體回覆和重試情形。保留共用電源域、顯示和時鐘保護設定。

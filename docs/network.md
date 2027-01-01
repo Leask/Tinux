@@ -2503,3 +2503,31 @@ still reports a failed check. In shipment mode it requests a stop.
 No retry or transfer is accepted after rejection. A broken exchange
 does not establish a Fastboot return. Verify the actual endpoint and
 the recovery images before restoring.
+
+##### Cable-only policy result
+
+On the standard Titan 2 (worldwide TEE V01.00.14), the check-only
+build from `a0b625b` reused the kernel and device tree of the previous
+trial. The first POLICY check returned `001`. Linux reported `off-0`
+for VEN0 and VDE0 and `on` for MM_PROC_DORMANT. Each domain had an
+empty list of devices and subdomains. The earlier refusal carried
+no digits, so only this run identifies the leaf.
+
+The check stopped before any firmware or calibration transfer, modem
+handoff or suspend. The host acknowledged the refusal and verified
+the automatic return to stock Fastboot on the same phone and port.
+Only `boot_a` changed. Two full reads after automatic restoration
+matched the stable image. The original kernel, passive CCCI, GNOME,
+SSH, UFS, LUKS, Btrfs, swap and RTC passed the restore checks. There
+were no failed units or kernel errors at verification.
+
+The result describes Linux's view after initialization. The
+[lab check](../tools/titan2_md_ven0.py) preserves a cold leaf only
+when both requests and both acknowledgements read clear. A read failure
+or any set bit leaves the [upstream initialization](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/pmdomain/mediatek/mtk-pm-domains.c#L1614-L1652)
+in place. That path can power up the domain. To distinguish these
+cases, capture the outcome of the existing read before initialization,
+including any deferred probe attempts, and compare it with the later
+Linux state. An empty device list does not establish ownership or
+whether power-down is safe. This run did not measure the PLL or sleep
+residency.

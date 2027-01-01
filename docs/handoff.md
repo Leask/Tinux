@@ -212,13 +212,18 @@ The [wider observer](network.md#following-sibling-dividers) returned
 a complete D4 to `top_mminfra_sel` path. D5 was inactive at this check.
 The stable image matched on both full reads after restoration. Close
 that trial. The [three-domain check](network.md#reporting-a-blocked-domain)
-rejected a power state on the first pass before shipment. The previous
-protocol cannot identify the leaf. Both stable readbacks passed.
-Use the fixed three-digit refusal in a check-only session with the
-same kernel before considering another shipment. Keep the shared
-parent and display under normal domain management. Require a fresh
-nonce, matching runtime, two
-verified recovery copies and a new operator decision before testing.
+rejected a power state on the first pass before shipment. Both stable
+readbacks passed. The [cable-only follow-up](network.md#cable-only-policy-result)
+with the same kernel returned `001`. Only MM_PROC_DORMANT reported
+`on`. No payload, modem handoff or sleep followed. The automatic
+Fastboot return and restore succeeded. Both full readbacks matched.
+This session is closed.
+
+Check the initial request and acknowledgement bits and any probe
+retries before considering a power change. Keep the shared parent and
+display under normal domain management. Require a fresh nonce, matching
+runtime, two verified recovery copies and a new operator decision
+before testing.
 Use the original cable when prompted. Keep the PLL abort guard enabled.
 Keep the stable baseline fixed across the batch and verify the actual
 Fastboot return before any new write.

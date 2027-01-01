@@ -221,9 +221,11 @@ the encoder domain stayed off through preflight. The guard reported
 `univpll_d4` and refused suspend again. A [follow-up trace](docs/network.md#the-multimedia-infrastructure-clock)
 located an extra reference at `top_mminfra_sel` and found D5 inactive.
 The [three-domain check](docs/network.md#reporting-a-blocked-domain)
-then stopped before transfer. All three restores matched the stable
-partition on two full reads each. Deep sleep and cellular service
-remain unverified.
+then stopped before transfer. A [cable-only follow-up](docs/network.md#cable-only-policy-result)
+showed that only MM_PROC_DORMANT was active in Linux. The phone
+returned to Fastboot automatically. Both full reads of the restored
+boot partition matched the stable image.
+Deep sleep and cellular service remain unverified.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
