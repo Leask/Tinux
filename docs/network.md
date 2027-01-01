@@ -2170,8 +2170,8 @@ build on this link. It provides no transport encryption.
 
 The new link passed socket tests and a two-pass pseudo-terminal exchange
 for each branch on one and four virtual ARM64 CPUs. The board initramfs
-rejected QEMU at the hardware check. Neither a physical return to
-Fastboot through this protocol nor active modem sleep is proven.
+rejected QEMU at the hardware check. The [later handset trial](#first-two-pass-return-on-the-handset)
+confirmed the physical return to Fastboot.
 
 
 ##### Isolating the combo chip
@@ -2241,3 +2241,93 @@ reproduced the fatal Python message and exit code 0x00000100. With the
 launcher, one and four virtual CPUs reached RANDOM_WAIT, kernel RNG
 initialization, RANDOM_READY, Python and the expected non-phone rejection
 in order. A guest with an early seed does not qualify for this check.
+
+##### First two-pass return on the handset
+
+The same diskless kernel and isolated tree booted with the static
+launcher. The Mac verified the USB device on its original physical
+port and observed **two complete passes in the same boot**. Both
+reported APU, POLICY, RTC, MODEM and HEALTH in order. The elapsed time
+from the first APU stage to the two-pass acknowledgement was about
+22 seconds. The host verified the handset again in stock Fastboot
+about 12 seconds later, including the original port, slot A and all
+14 expected variables. This was the first confirmed automatic return.
+
+The host used the check-only branch. It sent no firmware or calibration
+data and requested no modem start or suspend. MODEM confirms that the
+loader still owned the modem at that point. The next attempt reused the
+installed lab through a normal Fastboot reboot.
+
+##### First READY on the handset
+
+After the automatic Fastboot return the operator approved one active
+trial. The Mac rebooted the **same** lab without flashing it again.
+All five USB checks passed. The handset acknowledged the image-bound
+transfer and the Mac sent the one-shot arm message. The operator then
+unplugged the cable for a battery-only run.
+
+| Phase | Observed on the handset |
+| --- | --- |
+| CCCI | The driver reported HS2 about 632 ms after the runtime data, released its CCIF clock request and reached READY. |
+| Entry | Five seconds later the modem was awake at the suspend check. The low-power manager refused entry because a required PLL stayed enabled. |
+| Return | The driver reported no wake-up record, resumed with the modem ready and returned `TINUX_REJECT SLEEP_20s` with errno 16 (`EBUSY`). |
+
+This establishes a real bootloader-to-Linux handoff in the RAM lab.
+The request for a 20-second sleep ended at the entry guard. There is
+**no valid interval** for MD sleep, 26 MHz off time, Vcore off time
+or the deepest latch. Do not record zeros or a successful RTC wake.
+The image did not request registration, data or calls. No SIM or RF
+inactivity can be inferred from that fact.
+
+Fastboot restored the stable Debian and USB Rescue image. The fresh
+kernel matched its original build, the entire 64 MiB read-only
+`boot_a` matched the recovery copy and the passive CCCI profile was
+back. SSH, GNOME, LUKS, Btrfs, swap and RTC checks passed. There were
+no failed units or kernel errors. The installed system remains passive.
+
+##### Reading a refused suspend
+
+In the [pinned low-power manager](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/soc/mediatek/mtk-lpm.c#L2331-L2414)
+the off list contains UNIVPLL and MMPLL. The refusal is separate from
+the modem's CCIF handshake. The operator's photo cuts off the detailed
+`kept on` field. No consumer or outside voter has been identified.
+Keep the two-name list, abort enabled and force disabled together.
+[Serlk documents the watchdog risk](https://github.com/Serlk/titan2-linux/commit/15a27e9b)
+if the system advances with either PLL running.
+
+For a separately authorized diagnostic build, pass
+`return_result=True` to `assemble`. The default omits the endpoint
+and diagnostic module. When enabled, PID 1 opens a nonblocking read-only
+kernel message cursor at the end of the ring immediately before the one
+freeze request. Only an EBUSY causes it to read up to 512 new records.
+The [result filter](../tools/titan2_md_result.py) requires the clock
+detail, refusal and aborted-entry markers in order. Missing, stale,
+ambiguous or incomplete evidence leaves the original failure intact.
+It emits a short `TINUX_PLL` line for the screen and the USB result.
+
+| Value for each PLL | Interpretation |
+| --- | --- |
+| `off` | Driver read back that PLL as off. |
+| A known clock name or `other_child` | Linux found an enabled descendant. [The first enabled clock](https://github.com/Serlk/titan2-linux/blob/fbb73db066ac2a04eaaa7052e6f07fd2b10ea027/drivers/clk/clk.c#L1858-L1871) can be a divider. Trace its enabled children before attributing it to hardware. |
+| `other_vote` or `vote_remains` | The driver detected a hardware vote after a direct switch or after dropping the AP vote. Neither identifies the voter. |
+| `driver_error` | The clock operation itself failed. |
+
+As in [Serlk's test](https://github.com/Serlk/titan2-tools/blob/fd474ffcb63b75a736083e1a8ab9d86c9fefa7b2/tools/netroot/t2-s2idle-test#L118-L166),
+disconnect the gadget before sleep. In this lab the cable must also
+come out. After the battery check and a terminal result, the operator
+may reconnect at `Reconnect USB for result` during the existing 60 s
+shutdown countdown. Use the same trusted port. The product name is
+`Tinux MD Result`. Verify a fresh, unique ACM callout belonging to that
+device and open it exclusively in raw mode. Give `collect` its descriptor
+and the current image token. This is plaintext build correlation, with
+no transport security. Both ends validate the same limited fields.
+The result connection accepts a single read and acknowledgement. It
+cannot accept another shipment, a command shell or a retry. No raw
+logs, register contents, identifiers or calibration files are sent.
+If the cable stays out or the read fails, the on-screen result and
+original shutdown deadline remain. Follow the same Fastboot recovery
+procedure at batch end.
+
+The result exchange passed synthetic success and rejection tests on
+one and four ARM64 virtual CPUs over pseudo-terminals. The physical
+reconnection and the identity of the blocking clock remain unverified.

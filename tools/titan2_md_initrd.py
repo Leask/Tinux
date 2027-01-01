@@ -16,14 +16,19 @@ RUNTIME = '6b13933afad170f6d0f2e6359ea08ea02be751893d89eb1f8ee32bf9656f226e'
 
 
 def assemble(runtime: bytes, bootstrap: bytes, reference: bytes,
-             nonce: bytes) -> bytes:
+             nonce: bytes, *, return_result: bool = False) -> bytes:
     """Package a verified launcher. Include only the digest and token as pins."""
     if (sha256(bootstrap).hexdigest() != BOOTSTRAP or
             sha256(runtime).hexdigest() != RUNTIME or
             not re.fullmatch(b'[0-9a-f]{64}', reference) or
             not re.fullmatch(b'[0-9a-f]{32}', nonce)):
         raise ValueError('unexpected runtime or pins')
+    if type(return_result) is not bool:
+        raise ValueError('expected explicit return option')
     files = Archive()
+    if return_result:
+        files.put('return-result')
+        files.file('libexec/titan2_md_result.py', HERE / 'titan2_md_result.py')
     for module in ('titan2_md_bundle.py', 'titan2_ready.py',
                    'titan2_md_sleep.py', 'titan2_md_link.py'):
         files.file('libexec/' + module, HERE / module)

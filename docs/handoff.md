@@ -194,12 +194,20 @@ Retire all three failed images. The [isolated tree](network.md#isolating-the-com
 changes three radio statuses without changing the lab kernel.
 This fourth build identified a [Python startup panic](network.md#starting-pid-1-before-the-kernel-rng-is-ready).
 Retire it too. Require the pinned static launcher and a no-seed QEMU
-test of the actual lab archive. On the phone look for RANDOM_WAIT,
-RANDOM_READY and pid1 before the USB handshake.
-Keep the stable baseline fixed across the batch and
-verify the actual Fastboot return before any new write.
-Require a fresh nonce, matching runtime, two verified recovery copies
-and an operator decision. No modem sleep measurement was obtained.
+test of the actual lab archive. The [first physical two-pass run](network.md#first-two-pass-return-on-the-handset)
+completed with the launcher and returned automatically to the verified
+stock Fastboot endpoint. The next, separately approved boot of the
+same image reached [READY](network.md#first-ready-on-the-handset).
+The PLL guard rejected suspend with EBUSY. The operator returned to
+Fastboot and the stable partition matched on full readback. Close this
+batch. Keep its calibration transfer and start approvals single-use.
+
+The [optional result reader](network.md#reading-a-refused-suspend)
+has only been tested offline. Require a fresh nonce, matching runtime,
+two verified recovery copies and a new operator decision for a new lab.
+Capture the PLL cause before changing a clock or radio policy.
+Keep the stable baseline fixed across the batch and verify the actual
+Fastboot return before any new write.
 
 ## Evidence and limits
 

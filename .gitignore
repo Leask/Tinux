@@ -106,6 +106,7 @@
 !/tests/ready_pair.py
 !/tests/test_ready.py
 !/tests/test_md_ram.py
+!/tests/test_md_result.py
 !/tests/sensor_modules.py
 !/tests/sensor_init.py
 !/tests/sensor_order.sh
@@ -181,6 +182,7 @@
 !/tools/titan2_md_bundle.py
 !/tools/titan2_md_link.py
 !/tools/titan2_md_pid1.py
+!/tools/titan2_md_result.py
 !/tools/titan2_md_menu.py
 !/tools/titan2_md_init.c
 !/tools/titan2_md_initrd.py

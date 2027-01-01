@@ -291,6 +291,17 @@ class InitTest(unittest.TestCase):
             self.assertIn(b'libexec/tinux-md.py\0', archive)
             self.assertEqual(archive.count(Path(pid.__file__).read_bytes()), 1)
 
+            marker = b'return-result\0'
+            collector = b'libexec/titan2_md_result.py\0'
+            self.assertNotIn(marker, archive)
+            self.assertNotIn(collector, archive)
+            opted = builder.assemble(runtime, stub, *args, return_result=True)
+            extra = gzip.decompress(opted[len(runtime):])
+            self.assertIn(marker, extra)
+            self.assertIn(collector, extra)
+            with self.assertRaises(ValueError):
+                builder.assemble(runtime, stub, *args, return_result=1)
+
     def test_no_early_seed_or_hidden_platform_failure(self):
         from ready_boot import verify_lab
         text, start = inspect.getsourcelines(pid.diskless)

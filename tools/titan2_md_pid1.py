@@ -1,7 +1,7 @@
 #!/usr/bin/python3.13 -IBS
 """Single-threaded, attended Titan 2 PID 1. Never run in installed Debian."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import ctypes
 import gzip
 from hashlib import sha256
@@ -119,6 +119,7 @@ def parameters():
     require(read(SYS / 'bus/platform/devices/d180000.mddriver/power/wakeup')
             == 'enabled')
     require(read(PM / 'mem_sleep') == '[s2idle]')
+    require(read(md.PARAMS / 'sleep_pll_off') == 'univpll,mmpll')
     require(read(md.PARAMS / 'sleep_pll_abort') == 'Y')
     require(read(md.PARAMS / 'sleep_pll_force') == 'N')
 
@@ -160,12 +161,8 @@ def wait_usb():
     raise ValueError('device role timeout')
 
 
-def usb():
-    token = Path('/nonce').read_bytes()
-    digest = Path('/reference').read_text('ascii')
-    require(re.fullmatch(b'[0-9a-f]{32}', token))
-    require(re.fullmatch('[0-9a-f]{64}', digest))
-    wait_usb()
+@contextmanager
+def acm_port(product):
     udc, = (SYS / 'class/udc').iterdir()
     require(udc.name == '11201000.usb0')
     gadget = SYS / 'kernel/config/usb_gadget/md'
@@ -175,7 +172,7 @@ def usb():
     strings = gadget / 'strings/0x409'
     strings.mkdir()
     write(strings / 'manufacturer', 'Tinux')
-    write(strings / 'product', 'Tinux MD RAM')
+    write(strings / 'product', product)
     config = gadget / 'configs/c.1'
     config.mkdir()
     acm = gadget / 'functions/acm.md'
@@ -188,23 +185,33 @@ def usb():
         os.set_blocking(fd, False)
         write(gadget / 'UDC', udc.name)
         try:
-            step('USB_WAIT')
-            checks = {
-                b'APU': wait_apu,
-                b'POLICY': parameters,
-                b'RTC': unused,
-                b'MODEM': check_owner,
-                b'HEALTH': diskless,
-            }
-            shipment = link.device(fd, token, checks, step)
-            if shipment:
-                receive(fd, token, digest)
+            yield fd
         finally:
             write(gadget / 'UDC', '')
     require(not read(gadget / 'UDC'))
     (config / 'acm.md').unlink()
     for path in (acm, config, strings, gadget):
         path.rmdir()
+
+
+def usb():
+    token = Path('/nonce').read_bytes()
+    digest = Path('/reference').read_text('ascii')
+    require(re.fullmatch(b'[0-9a-f]{32}', token))
+    require(re.fullmatch('[0-9a-f]{64}', digest))
+    wait_usb()
+    with acm_port('Tinux MD RAM') as fd:
+        step('USB_WAIT')
+        checks = {
+            b'APU': wait_apu,
+            b'POLICY': parameters,
+            b'RTC': unused,
+            b'MODEM': check_owner,
+            b'HEALTH': diskless,
+        }
+        shipment = link.device(fd, token, checks, step)
+        if shipment:
+            receive(fd, token, digest)
     return shipment
 
 
@@ -288,6 +295,10 @@ class Trial:
         ready.state(self.fsm(), 'ready', checked=False)
         ready.ports(self.queues(), fresh=False, checked=False)
         self.pair.check()
+        watch = nullcontext()
+        if Path('/return-result').is_file():
+            import titan2_md_result as output
+            watch = output.watch_pll()
         step('alarm')
         alarm = RTC / 'wakealarm'
         deadline = int(read(RTC / 'since_epoch')) + 20
@@ -298,7 +309,8 @@ class Trial:
             count = read(PM / 'wakeup_count')
             require(deadline - int(read(RTC / 'since_epoch')) >= 18)
             write(PM / 'wakeup_count', count)
-            write(PM / 'state', 'freeze')
+            with watch:
+                write(PM / 'state', 'freeze')
             self.returned = True
             step('RESUMED')
         finally:
@@ -312,15 +324,13 @@ class Trial:
                 (md.LPM / 'last_wake').read_text(), 1)
 
 
-def report(result):
-    print(result.modem)
-    print('entry_md', ','.join(result.entry_votes) or 'none')
-    print('wake_md', ','.join(result.wake_votes) or 'none')
-    print('slept_ms', result.slept_ms)
-    print('26m_off_ticks', result.clock_ticks)
-    print('vcore_off_ticks', result.core_ticks)
-    print('deepest', int(result.deepest))
-    print('TINUX_RAM_OK ready', flush=True)
+def summary(result):
+    entry = ','.join(result.entry_votes) or 'none'
+    wake = ','.join(result.wake_votes) or 'none'
+    return (f'{result.modem}\nentry_md {entry}\nwake_md {wake}\n'
+            f'slept_ms {result.slept_ms}\n26m_off_ticks {result.clock_ticks}\n'
+            f'vcore_off_ticks {result.core_ticks}\ndeepest {int(result.deepest)}'
+            '\nTINUX_RAM_OK ready')
 
 
 def wait_apu():
@@ -363,19 +373,51 @@ def run():
         time.sleep(1)
     time.sleep(4)
     battery()
+    try:
+        active_trial()
+    except Exception as exc:
+        finish(rejection(exc), detached=True)
+
+
+def active_trial():
     step('services')
     trial = Trial()
     with helpers() as pair:
         trial.pair = pair
         result = ready.trial(trial, pair)
-        report(result)
         # Let both servers continue servicing requests until system shutdown.
-        finish()
+        finish(summary(result), detached=True)
 
 
-def finish():
+def return_result(text, deadline):
+    # The optional endpoint only exists after a battery-only trial.
+    import titan2_md_result as output
+    output.validate(text)
+    token = Path('/nonce').read_bytes()
+    print('Reconnect USB for result', flush=True)
+    while deadline - time.monotonic() > 5:
+        role = only('class/usb_role/*/role')
+        if role == 'device':
+            kernel_health()
+            with acm_port('Tinux MD Result') as fd:
+                output.publish(fd, token, text, deadline)
+            print('TINUX_MD result acknowledged', flush=True)
+            return
+        require(role == 'none')
+        time.sleep(0.25)
+
+
+def finish(text, *, detached=False):
+    print(text, flush=True)
     print('POWER OFF IN 60s', flush=True)
-    time.sleep(60)
+    deadline = time.monotonic() + 60
+    try:
+        if detached and Path('/return-result').is_file():
+            return_result(text, deadline)
+    except Exception:
+        # A failed optional read must not restart a test or kill PID 1.
+        print('TINUX_MD no USB result', flush=True)
+    time.sleep(max(0, deadline - time.monotonic()))
     LIB.reboot(0x4321FEDC)
     while True:
         time.sleep(1)
@@ -397,17 +439,23 @@ def main():
         write(Path('/proc/sys/kernel/modules_disabled'), 1)
         run()
     except Exception as exc:
-        # Only emit our own line numbers, never a filename, path or message.
-        tb = exc.__traceback__
-        line = 0
-        while tb:
-            if tb.tb_frame.f_globals.get('__name__') == __name__:
-                if tb.tb_frame.f_code.co_name != 'require':
-                    line = tb.tb_lineno
-            tb = tb.tb_next
-        err = exc.errno if isinstance(exc, OSError) else 0
-        print('TINUX_REJECT', STAGE, 'line', line, 'errno', err, flush=True)
-    finish()
+        finish(rejection(exc))
+
+
+def rejection(exc):
+    # Only emit our own line numbers, never a filename, path or message.
+    tb = exc.__traceback__
+    line = 0
+    while tb:
+        if tb.tb_frame.f_globals.get('__name__') == __name__:
+            if tb.tb_frame.f_code.co_name != 'require':
+                line = tb.tb_lineno
+        tb = tb.tb_next
+    err = exc.errno if isinstance(exc, OSError) else 0
+    text = f'TINUX_REJECT {STAGE} line {line} errno {err}'
+    if hasattr(exc, 'pll'):
+        text += '\n' + exc.pll
+    return text
 
 
 if __name__ == '__main__':

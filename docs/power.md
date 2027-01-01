@@ -625,7 +625,10 @@ and an independent wake test. Keep the PLL abort guard enabled.
 The [passive attachment on the phone](ram-window.md#passive-attachment-on-the-handset)
 also showed zero off-time for both resources. Registering the power
 domain without starting the transport leaves the LK requests visible
-at entry and return. There is still no READY-state sleep sample.
+at entry and return. The later [RAM handoff](network.md#first-ready-on-the-handset)
+reached READY and released the CCIF request. The PLL guard refused
+entry before there was a valid sleep interval. Check the
+[clock refusal reason](network.md#reading-a-refused-suspend) next.
 
 ### Passive CCCI sleep result
 

@@ -210,7 +210,11 @@ handshake. The [isolated lab tree](docs/network.md#isolating-the-combo-chip)
 keeps Wi-Fi and Bluetooth out of the experiment. That boot exposed
 a Python startup panic. A [static launcher](docs/network.md#starting-pid-1-before-the-kernel-rng-is-ready)
 waits for the kernel RNG and passed the delayed-start test in QEMU.
-Active modem sleep remains unverified.
+The [two-pass check](docs/network.md#first-two-pass-return-on-the-handset)
+returned the handset to Fastboot automatically. A reboot of that same
+lab reached [modem READY](docs/network.md#first-ready-on-the-handset).
+A PLL guard refused suspend. The stable boot partition was restored
+and read back. Deep sleep and cellular service remain unverified.
 
 The [combined sensor
 hub trial](docs/drivers.md#sensor-preflight) rebooted repeatedly on hardware.
